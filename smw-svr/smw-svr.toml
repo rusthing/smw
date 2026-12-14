@@ -1,0 +1,54 @@
+# 本地开发配置示例；生产配置由配置中心/环境注入，不要写入真实密钥。
+profile = "dev"
+
+[db]
+url = "postgresql://smw:smw@localhost:5432/smw"
+
+# 服务主体默认关闭。启用时只接受网关已认证的 service:<code>，且请求必须
+# 携带与 SMW_GATEWAY_SERVICE_TOKEN（或下方自定义环境变量）一致的网关密钥。
+# 网关必须剥离外部伪造的 X-SMW-Gateway-Token，不能把该头直接暴露给公网。
+# [auth]
+# trusted-services = ["order-worker"]
+# gateway-service-token-env = "SMW_GATEWAY_SERVICE_TOKEN"
+
+[worker]
+enabled = true
+timer-scan-interval-ms = 1000
+timer-batch-size = 50
+timer-lease-ms = 30000
+timer-recovery-batch-size = 100
+action-batch-size = 20
+action-lease-ms = 60000
+# action-app-code = "your-app"
+# 启用后事件动作通过 JetStream 发布；需同时提供 [nats] 配置。
+# nats-publisher-enabled = false
+# 启用后消费启动/事件命令，与 HTTP 共用 app_code + command_id 幂等台账。
+# nats-command-consumer-enabled = false
+# nats-command-stream = "SMW_COMMANDS"
+# nats-command-subject = "smw.commands.>"
+# nats-command-durable = "smw-commands"
+# 永久业务/格式拒绝首次转入 DLQ；临时故障重试到 max-deliver 后转入 DLQ。
+# nats-command-max-deliver = 20
+# nats-command-dlq-stream = "SMW_COMMAND_DLQ"
+# nats-command-dlq-subject = "smw.command-dlq"
+stuck-instance-ms = 600000
+
+# 历史保留清理默认关闭；开启后只处理已结束实例的历史/审计/已终结作业/命令。
+# [worker.retention]
+# enabled = true
+# scan-interval-ms = 3600000
+# batch-size = 200
+# max-batches-per-run = 10
+# history-retention-ms = 2592000000
+# audit-retention-ms = 7776000000
+# job-retention-ms = 2592000000
+# command-retention-ms = 2592000000
+
+# [nats]
+# servers = ["nats://127.0.0.1:4222"]
+# connection-timeout-ms = 5000
+# retry-on-initial-connect = false
+
+# 端口由框架分配并登记；如需固定端口可取消注释。
+# [web]
+# port = 9015

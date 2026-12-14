@@ -1,0 +1,18 @@
+[package]
+name = "smw-api"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Shared DTO, VO, MO and dictionary types for SMW"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+utoipa = { workspace = true }
+robotech = { workspace = true, features = ["macros", "db", "openapi"] }
+sea-orm = { workspace = true, optional = true }
+
+[features]
+default = []
+server = ["dep:sea-orm", "robotech/macros", "robotech/orm"]

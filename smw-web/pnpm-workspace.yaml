@@ -1,0 +1,6 @@
+# 单包工程也声明 packages，保持与现有控制台一致。
+packages:
+  - .
+
+allowBuilds:
+  esbuild: true

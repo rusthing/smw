@@ -1,0 +1,44 @@
+[package]
+name = "smw-svr"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+keywords = ["workflow", "state-machine", "statechart", "orchestration"]
+description = "State Machine Workflow service built on robotech-rs"
+
+[dependencies]
+anyhow = { workspace = true }
+arc-swap = { workspace = true }
+async-nats = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true, features = ["macros"] }
+clap = { workspace = true, features = ["derive"] }
+config = { workspace = true }
+futures-util = "0.3.31"
+linkme = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_urlencoded = "0.7"
+reqwest = { workspace = true }
+sea-orm = { workspace = true, features = ["sqlx-all", "runtime-tokio-rustls"] }
+sqlx = { workspace = true, features = ["runtime-tokio", "any", "all-databases"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "signal", "time"] }
+tracing = { workspace = true }
+utoipa = { workspace = true, features = ["axum_extras"] }
+utoipa-swagger-ui = { workspace = true, features = ["axum", "vendored"] }
+validator = { workspace = true, features = ["derive"] }
+
+wheel-rs = { workspace = true }
+idworker = { workspace = true, features = ["utils"] }
+robotech = { workspace = true, features = ["db", "config-center", "registry-center", "macros", "redis", "nats"] }
+smw-api = { workspace = true, features = ["server"] }
+smw-core = { workspace = true }
+smw-runtime = { workspace = true }
+
+[build-dependencies]
+openssl = { version = "0.10.81", features = ["vendored"] }
+
+[dev-dependencies]
+bytes = "1"
+tower = { version = "0.5.3", features = ["util"] }

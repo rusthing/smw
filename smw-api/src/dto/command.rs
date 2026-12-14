@@ -1,0 +1,94 @@
+//! 实例命令契约。`command_id` 由调用方生成并在重试期间保持不变。
+
+use robotech::api::U64;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct StartInstanceDto {
+    pub app_code: String,
+    pub process_key: String,
+    /// 不传时使用当前已发布版本；指定版本用于灰度/补单。
+    #[serde(default)]
+    pub definition_version: Option<u32>,
+    pub command_id: String,
+    #[serde(default)]
+    pub business_key: Option<String>,
+    #[serde(default)]
+    pub input: Value,
+    #[serde(default)]
+    pub variables: Value,
+    #[serde(default)]
+    pub expected_depth: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SendEventDto {
+    /// 应用域；必须与实例归属一致，防止跨域猜测实例 ID。
+    pub app_code: String,
+    pub command_id: String,
+    pub event: String,
+    #[serde(default)]
+    pub event_payload: Value,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TaskCompleteDto {
+    pub app_code: String,
+    pub command_id: String,
+    pub vote: TaskVoteDto,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub form_data: Value,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskVoteDto {
+    Approve,
+    Reject,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TaskOperationDto {
+    pub app_code: String,
+    pub command_id: String,
+    #[serde(default)]
+    pub target_subjects: Vec<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct RetrySubprocessResultDto {
+    /// 请求方声明的应用域；必须与 link、父实例一致。
+    pub app_code: String,
+    /// 本次人工运维命令的幂等 ID，不等于内部结果事件命令 ID。
+    pub command_id: String,
+    pub reason: String,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AdminCommandDto {
+    pub command_id: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+/// 路径中的实例 ID 在 JSON 响应里仍以字符串表示；路径参数由 axum 解析。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct InstancePathDto {
+    pub id: U64,
+}

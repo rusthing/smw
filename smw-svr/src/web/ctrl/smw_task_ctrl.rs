@@ -1,0 +1,415 @@
+use axum::Json;
+use axum::extract::{Path, Query};
+use axum::http::HeaderMap;
+use robotech::api::{Ro, U64};
+use robotech::web::CtrlError;
+use sea_orm::TransactionTrait;
+use serde_json::{Value, json};
+use smw_api::dto::{AppQuery, TaskCompleteDto, TaskOperationDto, TaskVoteDto, TodoQuery};
+use smw_runtime::actor::ActorContext;
+use smw_runtime::clock::{IdWorkerGenerator, SystemClock};
+use smw_runtime::task_ops::{TaskCommand, TaskOperation};
+use smw_runtime::task_query::{self, TodoFilter};
+
+use crate::error::http_error;
+
+#[utoipa::path(
+    get,
+    path = "/smw/task/page",
+    params(TodoQuery),
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn todo_page(
+    headers: HeaderMap,
+    Query(query): Query<TodoQuery>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let filter = match query.status.as_deref().unwrap_or("all") {
+        "candidate" => TodoFilter::Candidate,
+        "claimed" => TodoFilter::Claimed,
+        "all" => TodoFilter::All,
+        other => {
+            return Err(validation(
+                "invalid_task_status",
+                format!("不支持的待办状态 {other}"),
+            ));
+        }
+    };
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let result = task_query::todo_page(
+        db.as_ref(),
+        &query.app_code,
+        &actor,
+        filter,
+        query.process_key.as_deref(),
+        query.business_key.as_deref(),
+        query.limit,
+        query.offset,
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(Ro::success("待办查询成功".into()).extra(Some(result))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/smw/task/{id}",
+    params(
+        AppQuery,
+        ("id" = String, Path, description = "任务 ID")
+    ),
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn task_detail(
+    headers: HeaderMap,
+    Path(task_id): Path<U64>,
+    Query(query): Query<AppQuery>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    // 有任务查询 URN 不等于能看全部任务：详情仍按候选人、签收人或办理人校验。
+    let result = task_query::task_detail(
+        db.as_ref(),
+        &query.app_code,
+        task_id.value() as i64,
+        &actor,
+        false,
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(Ro::success("任务详情".into()).extra(Some(result))))
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/claim",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskOperationDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn claim_task(
+    headers: HeaderMap,
+    Path((instance_id, task_id)): Path<(U64, U64)>,
+    Json(dto): Json<TaskOperationDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    execute(
+        headers,
+        instance_id,
+        task_id,
+        dto,
+        TaskOperation::Claim,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/unclaim",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskOperationDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn unclaim_task(
+    headers: HeaderMap,
+    Path((instance_id, task_id)): Path<(U64, U64)>,
+    Json(dto): Json<TaskOperationDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    execute(
+        headers,
+        instance_id,
+        task_id,
+        dto,
+        TaskOperation::Unclaim,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/complete",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskCompleteDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn complete_task(
+    headers: HeaderMap,
+    Path((instance_id, task_id)): Path<(U64, U64)>,
+    Json(dto): Json<TaskCompleteDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let operation = TaskOperation::Complete;
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let command = TaskCommand {
+        command_id: dto.command_id,
+        operation,
+        targets: vec![],
+        reason: None,
+        vote: Some(match dto.vote {
+            TaskVoteDto::Approve => smw_core::tasks::Vote::Approve,
+            TaskVoteDto::Reject => smw_core::tasks::Vote::Reject,
+        }),
+        comment: dto.comment,
+        form_data: if dto.form_data.is_null() {
+            json!({})
+        } else {
+            dto.form_data
+        },
+        expected_revision: dto.expected_revision,
+    };
+    run_command(instance_id, task_id, &dto.app_code, command, actor, false).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/transfer",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskOperationDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn transfer_task(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+    Json(dto): Json<TaskOperationDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    execute(
+        headers,
+        path.0.0,
+        path.0.1,
+        dto,
+        TaskOperation::Transfer,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/delegate",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskOperationDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn delegate_task(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+    Json(dto): Json<TaskOperationDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    execute(
+        headers,
+        path.0.0,
+        path.0.1,
+        dto,
+        TaskOperation::Delegate,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/add-sign",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskOperationDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn add_sign(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+    Json(dto): Json<TaskOperationDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    execute(
+        headers,
+        path.0.0,
+        path.0.1,
+        dto,
+        TaskOperation::AddSign,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/remove-sign",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskOperationDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn remove_sign(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+    Json(dto): Json<TaskOperationDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    execute(
+        headers,
+        path.0.0,
+        path.0.1,
+        dto,
+        TaskOperation::RemoveSign,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/remind",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskOperationDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn remind_task(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+    Json(dto): Json<TaskOperationDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    execute(
+        headers,
+        path.0.0,
+        path.0.1,
+        dto,
+        TaskOperation::Remind,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/reassign",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskOperationDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn admin_reassign(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+    Json(dto): Json<TaskOperationDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    // 网关将该独立 URN 映射到「任务改派」权限点；普通任务办理权限不包含此入口。
+    execute(
+        headers,
+        path.0.0,
+        path.0.1,
+        dto,
+        TaskOperation::Reassign,
+        true,
+    )
+    .await
+}
+
+async fn execute(
+    headers: HeaderMap,
+    instance_id: U64,
+    task_id: U64,
+    dto: TaskOperationDto,
+    operation: TaskOperation,
+    admin: bool,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let app_code = dto.app_code.clone();
+    let command = TaskCommand {
+        command_id: dto.command_id,
+        operation,
+        targets: dto.target_subjects,
+        reason: dto.reason,
+        vote: None,
+        comment: None,
+        form_data: json!({}),
+        expected_revision: dto.expected_revision,
+    };
+    run_command(instance_id, task_id, &app_code, command, actor, admin).await
+}
+
+async fn run_command(
+    instance_id: U64,
+    task_id: U64,
+    app_code: &str,
+    command: TaskCommand,
+    actor: ActorContext,
+    admin: bool,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let runtime = smw_runtime::runtime::WorkflowRuntime::new(SystemClock, IdWorkerGenerator);
+    let tx = db
+        .begin()
+        .await
+        .map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let result = runtime
+        .execute_task(
+            &tx,
+            app_code,
+            instance_id.value() as i64,
+            task_id.value() as i64,
+            command,
+            &actor,
+            admin,
+        )
+        .await;
+    let outcome = match result {
+        Ok(outcome) => {
+            tx.commit()
+                .await
+                .map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+            outcome
+        }
+        Err(error) => {
+            if error.is_step_limit() {
+                tx.commit()
+                    .await
+                    .map_err(|commit_error| CtrlError::Runtime(anyhow::anyhow!(commit_error)))?;
+            } else {
+                let _ = tx.rollback().await;
+            }
+            return Err(http_error(error));
+        }
+    };
+    Ok(Json(
+        Ro::success("任务命令处理完成".into()).extra(Some(outcome.result)),
+    ))
+}
+
+fn validation(code: &'static str, message: String) -> CtrlError {
+    let mut error = validator::ValidationError::new(code);
+    error.message = Some(message.into());
+    CtrlError::Validation(error)
+}

@@ -1,0 +1,11 @@
+{
+  "app": "smw",
+  "components": [
+    "audit",
+    "authz",
+    "definitions",
+    "instances",
+    "ops",
+    "tasks"
+  ]
+}

@@ -1,0 +1,690 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Alert, App, Button, Card, Descriptions, Drawer, Form, Input, Modal,
+  Segmented, Select, Space, Table, Tag, Timeline, Typography,
+} from 'antd';
+import {
+  AuditOutlined, CheckOutlined, ClockCircleOutlined, ReloadOutlined,
+  SendOutlined, SwapOutlined, UserAddOutlined, UserDeleteOutlined,
+} from '@ant-design/icons';
+import type { ColumnsType } from 'antd/es/table';
+import { SmwApiError } from '../api/client';
+import { createCommandId, taskApi } from '../api/tasks';
+import type { TaskOperation, TaskStatusFilter } from '../api/tasks';
+import type {
+  TaskAudit, TaskDetail, TaskSubject, TaskSummary,
+} from '../api/types';
+import PermButton from '../auth/PermButton';
+import { PERM } from '../auth/permissions';
+
+const APP_CODE_KEY = 'smw.tasks.appCode';
+const PAGE_SIZE = 20;
+
+const TASK_STATUS: Record<number, { text: string; color: string }> = {
+  1: { text: '待签收', color: 'gold' },
+  2: { text: '已签收', color: 'processing' },
+  3: { text: '已通过', color: 'success' },
+  4: { text: '已驳回', color: 'error' },
+  5: { text: '已取消', color: 'default' },
+};
+
+const SUBJECT_STATUS: Record<number, { text: string; color: string }> = {
+  1: { text: '待响应', color: 'gold' },
+  2: { text: '已签收', color: 'processing' },
+  3: { text: '已响应', color: 'success' },
+  4: { text: '已减签', color: 'default' },
+  5: { text: '已替换', color: 'default' },
+};
+
+const AUDIT_LABELS: Record<string, string> = {
+  CLAIM: '签收',
+  UNCLAIM: '取消签收',
+  COMPLETE: '办理',
+  TRANSFER: '转办',
+  DELEGATE: '委派',
+  ADD_SIGN: '加签',
+  REMOVE_SIGN: '减签',
+  REMIND: '催办',
+  REASSIGN: '管理员改派',
+};
+
+const OPERATION_LABELS: Record<string, string> = {
+  transfer: '转办',
+  delegate: '委派',
+  'add-sign': '加签',
+  'remove-sign': '减签',
+};
+
+interface QueryValues {
+  app_code: string;
+  process_key?: string;
+  business_key?: string;
+}
+
+interface CompleteValues {
+  vote: 'approve' | 'reject';
+  comment?: string;
+  form_data?: string;
+}
+
+interface OperationValues {
+  targets?: string;
+  reason?: string;
+}
+
+interface LoadOverrides {
+  status?: TaskStatusFilter;
+  process_key?: string;
+  business_key?: string;
+}
+
+type TaskLike = TaskSummary | TaskDetail['task'];
+
+function storedAppCode(): string {
+  try {
+    return window.localStorage.getItem(APP_CODE_KEY)?.trim() || 'demo';
+  } catch {
+    return 'demo';
+  }
+}
+
+function errorText(cause: unknown): string {
+  return cause instanceof SmwApiError
+    ? `${cause.code}: ${cause.message}`
+    : cause instanceof Error ? cause.message : String(cause);
+}
+
+function formatMs(ms?: number): string {
+  return ms ? new Date(ms).toLocaleString() : '-';
+}
+
+function taskName(task: TaskLike): string {
+  return task.task_name ?? ('name' in task ? task.name : undefined) ?? task.task_definition_id;
+}
+
+function taskMode(task: TaskLike): string {
+  return task.task_mode ?? ('mode' in task ? task.mode : undefined) ?? '-';
+}
+
+function resultText(result?: number | string | null): string {
+  if (result === 1 || result === 'approve') return '通过';
+  if (result === 2 || result === 'reject') return '驳回';
+  return '-';
+}
+
+interface PendingCommand {
+  fingerprint: string;
+  commandId: string;
+  expectedRevision: number;
+}
+
+/** 同一任务同一操作及请求内容复用 command_id；成功后清除，失败重试仍使用原命令。 */
+function useTaskCommands() {
+  const commands = useRef(new Map<string, PendingCommand>());
+  return {
+    begin(key: string, fingerprint: string, expectedRevision: number): PendingCommand {
+      const existing = commands.current.get(key);
+      if (existing?.fingerprint === fingerprint && existing.expectedRevision === expectedRevision) return existing;
+      const pending = { fingerprint, commandId: createCommandId(), expectedRevision };
+      commands.current.set(key, pending);
+      return pending;
+    },
+    finish(key: string) {
+      commands.current.delete(key);
+    },
+  };
+}
+
+export default function TasksPage() {
+  const { message, modal } = App.useApp();
+  const [queryForm] = Form.useForm<QueryValues>();
+  const [completeForm] = Form.useForm<CompleteValues>();
+  const [operationForm] = Form.useForm<OperationValues>();
+  const [appCode, setAppCode] = useState(storedAppCode);
+  const [status, setStatus] = useState<TaskStatusFilter>('candidate');
+  const [processKey, setProcessKey] = useState<string>();
+  const [businessKey, setBusinessKey] = useState<string>();
+  const [offset, setOffset] = useState(0);
+  const [rows, setRows] = useState<TaskSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+  const [detail, setDetail] = useState<TaskDetail>();
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [activeTask, setActiveTask] = useState<TaskLike>();
+  const [drawerTask, setDrawerTask] = useState<TaskLike>();
+  const [completeOpen, setCompleteOpen] = useState(false);
+  const [operation, setOperation] = useState<'transfer' | 'delegate' | 'add-sign'>('transfer');
+  const [operationOpen, setOperationOpen] = useState(false);
+  const [busyKey, setBusyKey] = useState<string>();
+  const busyRef = useRef(false);
+  const commandStore = useTaskCommands();
+  const detailRequest = useRef(0);
+  const listRequest = useRef(0);
+
+  const load = useCallback(async (nextOffset = 0, overrides: LoadOverrides = {}) => {
+    const values = queryForm.getFieldsValue();
+    const targetApp = (values.app_code ?? appCode).trim();
+    if (!targetApp) {
+      message.warning('请输入应用域');
+      return;
+    }
+    const nextStatus = overrides.status ?? status;
+    const nextProcessKey = 'process_key' in overrides ? overrides.process_key : processKey;
+    const nextBusinessKey = 'business_key' in overrides ? overrides.business_key : businessKey;
+    setAppCode(targetApp);
+    setStatus(nextStatus);
+    setProcessKey(nextProcessKey);
+    setBusinessKey(nextBusinessKey);
+    try { window.localStorage.setItem(APP_CODE_KEY, targetApp); } catch { /* 忽略本地存储不可用。 */ }
+    const requestId = ++listRequest.current;
+    setLoading(true);
+    setError(undefined);
+    try {
+      const page = await taskApi.page({
+        app_code: targetApp,
+        status: nextStatus,
+        process_key: nextProcessKey,
+        business_key: nextBusinessKey,
+        limit: PAGE_SIZE,
+        offset: nextOffset,
+      });
+      if (requestId === listRequest.current) {
+        setRows(page.items);
+        setOffset(page.offset);
+      }
+    } catch (cause) {
+      if (requestId === listRequest.current) setError(errorText(cause));
+    } finally {
+      if (requestId === listRequest.current) setLoading(false);
+    }
+  }, [appCode, businessKey, message, processKey, queryForm, status]);
+
+  useEffect(() => { void load(0); }, []); // 首次加载；后续由查询和分页触发。
+
+  const refreshAfterCommand = useCallback(async (taskId: string) => {
+    if (detail?.task.id === taskId) {
+      try {
+        setDetail(await taskApi.detail(appCode, taskId));
+      } catch (cause) {
+        message.warning(`命令已提交，但详情刷新失败：${errorText(cause)}`);
+      }
+    }
+    await load(offset);
+  }, [appCode, detail?.task.id, load, message, offset]);
+
+  const runOperation = async (
+    task: TaskLike,
+    op: TaskOperation,
+    body: {
+      target_subjects?: string[];
+      reason?: string;
+      vote?: 'approve' | 'reject';
+      comment?: string;
+      form_data?: unknown;
+    },
+    successText: string,
+  ) => {
+    if (busyRef.current) return false;
+    const operationKey = `${task.id}:${op}`;
+    const latestRevision = detail?.task.id === task.id ? detail.task.revision : task.revision;
+    const pending = commandStore.begin(operationKey, JSON.stringify(body), latestRevision);
+    busyRef.current = true;
+    setBusyKey(operationKey);
+    try {
+      const input = {
+        app_code: appCode,
+        command_id: pending.commandId,
+        expected_revision: pending.expectedRevision,
+        ...body,
+      };
+      if (op === 'complete') {
+        await taskApi.complete(task.instance_id, task.id, {
+          ...input,
+          vote: body.vote ?? 'approve',
+        });
+      } else {
+        await taskApi.operate(task.instance_id, task.id, op, input);
+      }
+      commandStore.finish(operationKey);
+      message.success(successText);
+      if (op === 'complete') setCompleteOpen(false);
+      await refreshAfterCommand(task.id);
+      return true;
+    } catch (cause) {
+      message.error(errorText(cause));
+      return false;
+    } finally {
+      busyRef.current = false;
+      setBusyKey(undefined);
+    }
+  };
+
+  const openDetail = async (task: TaskSummary) => {
+    const requestId = ++detailRequest.current;
+    setDrawerTask(task);
+    setDetail(undefined);
+    setDetailLoading(true);
+    try {
+      const next = await taskApi.detail(appCode, task.id);
+      if (requestId === detailRequest.current) setDetail(next);
+    } catch (cause) {
+      if (requestId === detailRequest.current) message.error(errorText(cause));
+    } finally {
+      if (requestId === detailRequest.current) setDetailLoading(false);
+    }
+  };
+
+  const closeDetail = () => {
+    detailRequest.current += 1;
+    setDetail(undefined);
+    setDrawerTask(undefined);
+    setDetailLoading(false);
+  };
+
+  const openComplete = (task: TaskLike) => {
+    setActiveTask(task);
+    completeForm.setFieldsValue({ vote: 'approve', comment: undefined, form_data: undefined });
+    setCompleteOpen(true);
+  };
+
+  const submitComplete = async () => {
+    if (!activeTask || busyRef.current) return;
+    let values: CompleteValues;
+    try {
+      values = await completeForm.validateFields();
+    } catch {
+      return;
+    }
+    let formData: unknown;
+    if (values.form_data?.trim()) {
+      try {
+        formData = JSON.parse(values.form_data) as unknown;
+      } catch {
+        message.error('表单数据必须是合法 JSON');
+        return;
+      }
+      if (!formData || typeof formData !== 'object' || Array.isArray(formData)) {
+        message.error('表单数据必须是 JSON 对象');
+        return;
+      }
+    }
+    const submit = () => runOperation(activeTask, 'complete', {
+      vote: values.vote,
+      comment: values.comment?.trim() || undefined,
+      form_data: formData,
+    }, values.vote === 'reject' ? '已驳回' : '已通过');
+
+    if (values.vote === 'reject') {
+      modal.confirm({
+        title: '确认驳回该任务？',
+        content: '驳回将记录本次审批意见，并可能结束当前流程任务。',
+        okText: '确认驳回',
+        okButtonProps: { danger: true },
+        cancelText: '再想想',
+        onOk: async () => {
+          const ok = await submit();
+          if (!ok) throw new Error('驳回未完成，请重试');
+        },
+      });
+      return;
+    }
+    await submit();
+  };
+
+  const openTargets = (task: TaskLike, op: 'transfer' | 'delegate' | 'add-sign') => {
+    setActiveTask(task);
+    setOperation(op);
+    operationForm.resetFields();
+    setOperationOpen(true);
+  };
+
+  const submitTargets = async () => {
+    if (!activeTask || busyRef.current) return;
+    let values: OperationValues;
+    try {
+      values = await operationForm.validateFields();
+    } catch {
+      return;
+    }
+    const targets = parseSubjects(values.targets);
+    if (!targets.length) {
+      message.warning('请至少输入一个有效主体');
+      return;
+    }
+    const invalid = targets.find((target) => !/^(user|role|org|delegation|provider):\S+$/.test(target));
+    if (invalid) {
+      message.warning(`主体“${invalid}”格式不正确，应为 kind:id，例如 user:50`);
+      return;
+    }
+    const ok = await runOperation(activeTask, operation, {
+      target_subjects: targets,
+      reason: values.reason?.trim() || undefined,
+    }, `${OPERATION_LABELS[operation]}成功`);
+    if (ok) setOperationOpen(false);
+  };
+
+  const removeSubject = (task: TaskLike, subject: TaskSubject) => {
+    modal.confirm({
+      title: `确认减签 ${subject.subject}？`,
+      content: '仅可移除当前轮次中尚未响应的候选主体。',
+      okText: '确认减签',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        const ok = await runOperation(task, 'remove-sign', {
+          target_subjects: [subject.subject],
+          reason: '审批详情中减签',
+        }, '减签成功');
+        if (!ok) throw new Error('减签未完成，请重试');
+      },
+    });
+  };
+
+  const query = () => {
+    const values = queryForm.getFieldsValue();
+    void load(0, {
+      process_key: values.process_key?.trim() || undefined,
+      business_key: values.business_key?.trim() || undefined,
+    });
+  };
+
+  const currentTask = detail?.task ?? drawerTask;
+  const hasPrevious = offset > 0;
+
+  const columns: ColumnsType<TaskSummary> = [
+    {
+      title: '任务',
+      dataIndex: 'task_name',
+      width: 180,
+      render: (_, task) => <Space direction="vertical" size={0}>
+        <Typography.Link onClick={() => void openDetail(task)}>{taskName(task)}</Typography.Link>
+        <Typography.Text type="secondary" className="smw-task-id">#{task.id} · 第 {task.round_no} 轮</Typography.Text>
+      </Space>,
+    },
+    { title: '流程 / 状态', width: 190, render: (_, task) => <Space direction="vertical" size={2}>
+      <Typography.Text>{task.process_key}</Typography.Text>
+      <Tag color={TASK_STATUS[task.status]?.color}>{TASK_STATUS[task.status]?.text ?? task.status}</Tag>
+    </Space> },
+    { title: '业务键', dataIndex: 'business_key', ellipsis: true, render: (value?: string) => value || '-' },
+    { title: '办理模式', dataIndex: 'task_mode', width: 100, render: (value: string) => value || '-' },
+    { title: '签收人', dataIndex: 'assignee_id', width: 110, render: (value?: string) => value || '-' },
+    {
+      title: '到期时间',
+      dataIndex: 'due_ms',
+      width: 175,
+      render: (value?: number) => {
+        const overdue = !!value && value < Date.now();
+        return <Typography.Text type={overdue ? 'danger' : undefined}>
+          {overdue && <ClockCircleOutlined />} {formatMs(value)}
+        </Typography.Text>;
+      },
+    },
+    { title: '操作', key: 'actions', width: 330, fixed: 'right', render: (_, task) => {
+      const ended = ![1, 2].includes(task.status);
+      const busy = (op: TaskOperation) => busyKey === `${task.id}:${op}`;
+      const commandDisabled = !!busyKey;
+      return <Space size={4} wrap>
+        {task.status === 1 && <PermButton
+          type="primary" size="small" icon={<CheckOutlined />} perm={PERM.taskClaim}
+          loading={busy('claim')} disabled={commandDisabled}
+          onClick={() => void runOperation(task, 'claim', {}, '签收成功')}
+        >签收</PermButton>}
+        {!ended && <PermButton
+          type={task.status === 2 ? 'primary' : 'default'} size="small" perm={PERM.taskComplete}
+          icon={<AuditOutlined />} disabled={commandDisabled}
+          onClick={() => openComplete(task)}
+        >办理</PermButton>}
+        {task.status === 2 && <PermButton
+          size="small" perm={PERM.taskUnclaim} loading={busy('unclaim')} disabled={commandDisabled}
+          onClick={() => void runOperation(task, 'unclaim', {}, '已取消签收')}
+        >取消签收</PermButton>}
+        {!ended && <PermButton size="small" perm={PERM.taskTransfer} icon={<SwapOutlined />} disabled={commandDisabled} onClick={() => openTargets(task, 'transfer')}>转办</PermButton>}
+        {!ended && <PermButton size="small" perm={PERM.taskDelegate} icon={<SendOutlined />} disabled={commandDisabled} onClick={() => openTargets(task, 'delegate')}>委派</PermButton>}
+        {!ended && <PermButton size="small" perm={PERM.taskAddSign} icon={<UserAddOutlined />} disabled={commandDisabled} onClick={() => openTargets(task, 'add-sign')}>加签</PermButton>}
+        {!ended && <PermButton
+          size="small" perm={PERM.taskRemind} icon={<ClockCircleOutlined />} loading={busy('remind')} disabled={commandDisabled}
+          onClick={() => void runOperation(task, 'remind', {}, '催办已记录')}
+        >催办</PermButton>}
+        <Button size="small" type="link" onClick={() => void openDetail(task)}>审批记录</Button>
+      </Space>;
+    } },
+  ];
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Card>
+        <Form form={queryForm} layout="inline" initialValues={{ app_code: appCode }} onFinish={query}>
+          <Form.Item name="app_code" label="应用域" rules={[{ required: true, message: '请输入应用域' }]}>
+            <Input placeholder="demo" allowClear />
+          </Form.Item>
+          <Form.Item name="process_key" label="流程标识"><Input allowClear placeholder="精确匹配" /></Form.Item>
+          <Form.Item name="business_key" label="业务键"><Input allowClear placeholder="精确匹配" /></Form.Item>
+          <Form.Item>
+            <Space wrap>
+              <Button type="primary" htmlType="submit" loading={loading}>查询</Button>
+              <Button icon={<ReloadOutlined />} onClick={() => void load(offset)}>刷新</Button>
+            </Space>
+          </Form.Item>
+        </Form>
+        <div className="smw-task-filter">
+          <Typography.Text type="secondary">任务范围</Typography.Text>
+          <Segmented
+            value={status}
+            onChange={(value) => void load(0, { status: value as TaskStatusFilter })}
+            options={[
+              { value: 'candidate', label: '待签收' },
+              { value: 'claimed', label: '我已签收' },
+              { value: 'all', label: '全部待办' },
+            ]}
+          />
+          <Typography.Text type="secondary">切换后立即按当前流程与业务键筛选</Typography.Text>
+        </div>
+      </Card>
+
+      {error && <Alert
+        type="error" showIcon message="待办查询失败" description={error}
+        action={<Button size="small" onClick={() => void load(offset)}>重试</Button>}
+      />}
+
+      <Card
+        title="人工任务"
+        extra={<Typography.Text type="secondary">第 {Math.floor(offset / PAGE_SIZE) + 1} 页，每页 {PAGE_SIZE} 条</Typography.Text>}
+      >
+        <Table<TaskSummary>
+          rowKey="id"
+          columns={columns}
+          dataSource={rows}
+          loading={loading}
+          scroll={{ x: 1260 }}
+          locale={{ emptyText: error ? '查询失败，请重试' : '当前条件下暂无待办任务' }}
+          pagination={false}
+        />
+        <div className="smw-task-pagination">
+          <Space>
+            <Button disabled={!hasPrevious || loading} onClick={() => void load(Math.max(0, offset - PAGE_SIZE))}>上一页</Button>
+            <Button
+              disabled={rows.length < PAGE_SIZE || loading}
+              onClick={() => void load(offset + PAGE_SIZE)}
+            >下一页</Button>
+            <Typography.Text type="secondary">偏移量 {offset}</Typography.Text>
+          </Space>
+        </div>
+      </Card>
+
+      <Drawer
+        width={760}
+        open={!!currentTask || detailLoading}
+        onClose={closeDetail}
+        title={currentTask ? `任务 · ${taskName(currentTask)}` : '任务详情'}
+        loading={detailLoading}
+      >
+        {currentTask && <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Descriptions column={2} size="small" bordered>
+            <Descriptions.Item label="任务 ID">{currentTask.id}</Descriptions.Item>
+            <Descriptions.Item label="实例 ID">{currentTask.instance_id}</Descriptions.Item>
+            <Descriptions.Item label="流程">{currentTask.process_key}</Descriptions.Item>
+            <Descriptions.Item label="业务键">{currentTask.business_key || '-'}</Descriptions.Item>
+            <Descriptions.Item label="状态">
+              <Tag color={TASK_STATUS[currentTask.status]?.color}>{TASK_STATUS[currentTask.status]?.text ?? currentTask.status}</Tag>
+            </Descriptions.Item>
+            <Descriptions.Item label="轮次 / 模式">第 {currentTask.round_no} 轮 / {taskMode(currentTask)}</Descriptions.Item>
+            <Descriptions.Item label="签收人">{currentTask.assignee_id || '-'}</Descriptions.Item>
+            <Descriptions.Item label="办理人">{detail?.task.handled_by || '-'}</Descriptions.Item>
+            <Descriptions.Item label="到期时间">{formatMs(currentTask.due_ms)}</Descriptions.Item>
+            <Descriptions.Item label="revision">{currentTask.revision}</Descriptions.Item>
+            {detail?.task.handle_result !== undefined && <Descriptions.Item label="办理结果">{resultText(detail.task.handle_result)}</Descriptions.Item>}
+            {detail?.task.handle_comment && <Descriptions.Item label="办理意见" span={2}>{detail.task.handle_comment}</Descriptions.Item>}
+          </Descriptions>
+
+          {[1, 2].includes(currentTask.status) && <Space wrap>
+            {currentTask.status === 1 && <PermButton
+              type="primary" perm={PERM.taskClaim} loading={busyKey === `${currentTask.id}:claim`} disabled={!!busyKey}
+              onClick={() => void runOperation(currentTask, 'claim', {}, '签收成功')}
+            >签收</PermButton>}
+            <PermButton type="primary" ghost perm={PERM.taskComplete} disabled={!!busyKey} onClick={() => openComplete(currentTask)}>办理</PermButton>
+            <PermButton icon={<SwapOutlined />} perm={PERM.taskTransfer} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'transfer')}>转办</PermButton>
+            <PermButton icon={<SendOutlined />} perm={PERM.taskDelegate} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'delegate')}>委派</PermButton>
+            <PermButton icon={<UserAddOutlined />} perm={PERM.taskAddSign} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'add-sign')}>加签</PermButton>
+          </Space>}
+
+          <Card size="small" title="候选主体 / 响应情况" extra={<Typography.Text type="secondary">仅当前轮次未响应主体可减签</Typography.Text>}>
+            <Table<TaskSubject>
+              rowKey={(subject) => subject.id ?? `${subject.round_no}-${subject.subject}-${subject.responded_by ?? ''}`}
+              size="small"
+              pagination={false}
+              dataSource={detail?.subjects ?? []}
+              locale={{ emptyText: '暂无主体记录' }}
+              columns={[
+                { title: '主体', dataIndex: 'subject', render: (value: string, subject) => <Space size={4} wrap>{value}{subject.is_current && <Tag color="blue">当前</Tag>}</Space> },
+                { title: '轮次', dataIndex: 'round_no', width: 65 },
+                { title: '状态', dataIndex: 'status', width: 95, render: (value: number) => <Tag color={SUBJECT_STATUS[value]?.color}>{SUBJECT_STATUS[value]?.text ?? value}</Tag> },
+                { title: '响应', width: 90, render: (_, subject) => resultText(subject.response_result) },
+                { title: '办理人', dataIndex: 'responded_by', width: 100, render: (value?: string) => value || '-' },
+                { title: '备注', dataIndex: 'remark', ellipsis: true, render: (value?: string) => value || '-' },
+                { title: '操作', width: 80, render: (_, subject) => subject.is_current
+                  && subject.response_result == null
+                  && [1, 2].includes(currentTask.status)
+                  ? <PermButton
+                    type="link" size="small" danger icon={<UserDeleteOutlined />}
+                    loading={busyKey === `${currentTask.id}:remove-sign`}
+                    perm={PERM.taskRemoveSign}
+                    disabled={!!busyKey}
+                    onClick={() => removeSubject(currentTask, subject)}
+                  >减签</PermButton>
+                  : '-' },
+              ]}
+            />
+          </Card>
+
+          {detail?.task.form_data !== undefined && detail.task.form_data !== null && <Card size="small" title="表单数据">
+            <pre className="smw-json-view">{JSON.stringify(detail.task.form_data, null, 2)}</pre>
+          </Card>}
+
+          <Card size="small" title="审批记录">
+            {detail?.audits.length ? <Timeline
+              items={[...detail.audits].reverse().map((audit: TaskAudit) => ({
+                color: audit.action === 'COMPLETE' ? 'green' : 'blue',
+                children: <div className="smw-audit-item">
+                  <Space wrap>
+                    <Typography.Text strong>{AUDIT_LABELS[audit.action] ?? audit.action}</Typography.Text>
+                    <Typography.Text type="secondary">操作人 {audit.actor_id}</Typography.Text>
+                    <Typography.Text type="secondary">{formatMs(audit.occurred_ms)}</Typography.Text>
+                  </Space>
+                  {audit.reason && <div><Typography.Text type="secondary">原因：{audit.reason}</Typography.Text></div>}
+                  {audit.action === 'COMPLETE' && audit.after !== undefined
+                    && audit.after !== null && typeof audit.after === 'object'
+                    ? <AuditAfter after={audit.after} />
+                    : null}
+                  {audit.detail !== undefined && audit.detail !== null && <pre className="smw-json-view smw-audit-json">{JSON.stringify(audit.detail, null, 2)}</pre>}
+                </div>,
+              }))}
+            /> : <Typography.Text type="secondary">暂无审计记录</Typography.Text>}
+          </Card>
+        </Space>}
+      </Drawer>
+
+      <Modal
+        open={completeOpen}
+        title={activeTask ? `办理：${taskName(activeTask)}` : '办理任务'}
+        okText="提交办理"
+        cancelText="取消"
+        confirmLoading={busyKey === `${activeTask?.id}:complete`}
+        cancelButtonProps={{ disabled: !!busyKey }}
+        closable={!busyKey}
+        maskClosable={!busyKey}
+        keyboard={!busyKey}
+        onOk={() => void submitComplete()}
+        onCancel={() => { if (!busyKey) setCompleteOpen(false); }}
+        destroyOnHidden
+      >
+        <Form form={completeForm} layout="vertical" preserve={false}>
+          <Form.Item name="vote" label="审批结论" rules={[{ required: true }]}>
+            <Select options={[
+              { value: 'approve', label: '通过' },
+              { value: 'reject', label: '驳回' },
+            ]} />
+          </Form.Item>
+          <Form.Item name="comment" label="审批意见">
+            <Input.TextArea rows={3} maxLength={1000} showCount placeholder="请输入审批意见（可选）" />
+          </Form.Item>
+          <Form.Item name="form_data" label="表单数据 JSON">
+            <Input.TextArea rows={4} placeholder='可选，例如 {"amount": 100}' />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={operationOpen}
+        title={activeTask ? `${OPERATION_LABELS[operation]}：${taskName(activeTask)}` : '任务操作'}
+        okText={`确认${OPERATION_LABELS[operation]}`}
+        cancelText="取消"
+        confirmLoading={!!activeTask && busyKey === `${activeTask.id}:${operation}`}
+        cancelButtonProps={{ disabled: !!busyKey }}
+        closable={!busyKey}
+        maskClosable={!busyKey}
+        keyboard={!busyKey}
+        onOk={() => void submitTargets()}
+        onCancel={() => { if (!busyKey) setOperationOpen(false); }}
+        destroyOnHidden
+      >
+        <Alert
+          type="info" showIcon
+          message="主体格式为 kind:id，例如 user:50、role:approver"
+          description="多个主体可用逗号、空格或换行分隔。转办/委派会替换当前候选；加签会保留已有候选。"
+          style={{ marginBottom: 16 }}
+        />
+        <Form form={operationForm} layout="vertical" preserve={false}>
+          <Form.Item
+            name="targets" label="目标主体"
+            rules={[{ required: true, message: '请输入至少一个 kind:id 主体' }]}
+          >
+            <Input.TextArea rows={3} placeholder={'user:50\nrole:finance'} />
+          </Form.Item>
+          <Form.Item name="reason" label="操作原因">
+            <Input.TextArea rows={2} maxLength={500} showCount placeholder="可选，将写入审批记录" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Space>
+  );
+}
+
+function parseSubjects(value?: string): string[] {
+  if (!value) return [];
+  return [...new Set(value.split(/[\s,，;；]+/).map((item) => item.trim()).filter(Boolean))];
+}
+
+function AuditAfter({ after }: { after: unknown }) {
+  if (!after || typeof after !== 'object') return null;
+  const snapshot = after as {
+    task?: { handle_comment?: string; handle_result?: number | string };
+    handle_comment?: string;
+    handle_result?: number | string;
+  };
+  const record = snapshot.task ?? snapshot;
+  if (!record.handle_comment && record.handle_result === undefined) return null;
+  return <Typography.Paragraph className="smw-audit-comment" type="secondary">
+    {record.handle_result !== undefined && <>结论：{resultText(record.handle_result)}　</>}
+    {record.handle_comment && <>意见：{record.handle_comment}</>}
+  </Typography.Paragraph>;
+}

@@ -1,0 +1,104 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { matchPermUrn } from './permissions';
+
+interface AuthzCache {
+  permUrns?: unknown;
+}
+
+export interface PermissionContextValue {
+  permUrns: string[];
+  loading: boolean;
+  error?: string;
+  /** 仅用于显式本地开发配置；生产缺权限数据必须默认拒绝。 */
+  permissive: boolean;
+  can: (urn: string) => boolean;
+  refresh: () => Promise<void>;
+}
+
+const PermissionContext = createContext<PermissionContextValue | null>(null);
+const AUTHZ_CACHE_KEY = 'adm.auth.authz';
+const AUTH_BASE = String(import.meta.env.VITE_AUTH_BASE ?? '').trim().replace(/\/+$/, '');
+const DEV_PERMISSIVE = String(import.meta.env.VITE_DEV_PERMISSIVE ?? '').toLowerCase() === 'true';
+
+function readCachedUrns(): string[] {
+  try {
+    const raw = globalThis.localStorage?.getItem(AUTHZ_CACHE_KEY);
+    if (!raw) return [];
+    const value = JSON.parse(raw) as AuthzCache;
+    return Array.isArray(value.permUrns) ? value.permUrns.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function PermissionProvider({ children, initialPermUrns }: {
+  children: ReactNode;
+  /** 联邦宿主注入的 URN 优先；未注入时复用 adm 缓存/会话接口。 */
+  initialPermUrns?: readonly string[];
+}) {
+  const [cached, setCached] = useState<string[]>(() => initialPermUrns ? [...initialPermUrns] : readCachedUrns());
+  const [remote, setRemote] = useState<string[]>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+  const injected = initialPermUrns !== undefined;
+
+  const refresh = useCallback(async () => {
+    if (injected) return;
+    if (!AUTH_BASE) {
+      setCached(readCachedUrns());
+      return;
+    }
+    setLoading(true);
+    setError(undefined);
+    try {
+      const response = await fetch(`${AUTH_BASE}/adm/auth/me`, {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      const body = await response.json() as { result?: number; code?: string; detail?: string; msg?: string; extra?: { permUrns?: string[] } };
+      if (response.status === 401 || response.status === 403) {
+        globalThis.dispatchEvent(new CustomEvent('smw:unauthorized', { detail: { status: response.status } }));
+      }
+      if (!response.ok || body.result !== 1) throw new Error(body.detail || body.msg || `权限服务 HTTP ${response.status}`);
+      const urns = Array.isArray(body.extra?.permUrns) ? body.extra!.permUrns! : [];
+      setRemote(urns);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [injected]);
+
+  useEffect(() => {
+    if (injected) { setCached([...initialPermUrns]); return; }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === AUTHZ_CACHE_KEY) setCached(readCachedUrns());
+    };
+    globalThis.addEventListener('storage', onStorage);
+    void refresh();
+    return () => globalThis.removeEventListener('storage', onStorage);
+  }, [injected, initialPermUrns, refresh]);
+
+  const permUrns = injected ? cached : remote ?? cached;
+  const can = useCallback((urn: string) => DEV_PERMISSIVE || matchPermUrn(permUrns, urn), [permUrns]);
+  const value = useMemo(() => ({
+    permUrns, loading, error, permissive: DEV_PERMISSIVE, can, refresh,
+  }), [permUrns, loading, error, can, refresh]);
+  return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
+}
+
+export function useCan(urn: string): boolean {
+  return usePermission().can(urn);
+}
+
+export function usePermission(): PermissionContextValue {
+  const value = useContext(PermissionContext);
+  if (!value) throw new Error('usePermission 必须在 PermissionProvider 内使用');
+  return value;
+}
+
+/** 写按钮统一提示；不禁用只读操作。 */
+export function permissionTitle(canPerform: boolean, loading = false): string | undefined {
+  if (loading) return '正在加载权限…';
+  return canPerform ? undefined : '当前账号缺少该操作权限（后端仍会再次校验）';
+}

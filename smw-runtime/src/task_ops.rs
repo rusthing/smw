@@ -1,0 +1,696 @@
+//! 人工任务命令：签收、办理、转办、委派、加减签和管理员改派。
+//!
+//! 生命周期状态只能由本模块的明确命令改变；不提供通用实体更新接口。调用方
+//! 必须传入事务，运行时不提交。任务行使用乐观 revision，实例行锁由命令服务
+//! 先获取，从而与流程事件和计时器串行。
+
+use sea_orm::sea_query::Expr;
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
+};
+use serde_json::{Value, json};
+use smw_api::mo::{smw_audit_log, smw_task, smw_task_subject};
+use smw_core::tasks::{Vote, VoteRecord};
+
+use crate::actor::ActorContext;
+use crate::error::WorkflowError;
+use crate::task_runtime::{self, TASK_CLAIMED, TASK_COMPLETED, TASK_PENDING, TASK_REJECTED};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskOperation {
+    Claim,
+    Unclaim,
+    Complete,
+    Transfer,
+    Delegate,
+    AddSign,
+    RemoveSign,
+    Reassign,
+    Remind,
+}
+
+impl TaskOperation {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Claim => "CLAIM",
+            Self::Unclaim => "UNCLAIM",
+            Self::Complete => "COMPLETE",
+            Self::Transfer => "TRANSFER",
+            Self::Delegate => "DELEGATE",
+            Self::AddSign => "ADD_SIGN",
+            Self::RemoveSign => "REMOVE_SIGN",
+            Self::Reassign => "REASSIGN",
+            Self::Remind => "REMIND",
+        }
+    }
+
+    pub fn command_type(self) -> i16 {
+        match self {
+            Self::Claim => 10,
+            Self::Unclaim => 11,
+            Self::Complete => 12,
+            Self::Transfer => 13,
+            Self::Delegate => 14,
+            Self::AddSign => 15,
+            Self::RemoveSign => 16,
+            Self::Reassign => 17,
+            Self::Remind => 18,
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TaskCommand {
+    pub command_id: String,
+    pub operation: TaskOperation,
+    pub targets: Vec<String>,
+    pub reason: Option<String>,
+    pub vote: Option<Vote>,
+    pub comment: Option<String>,
+    pub form_data: Value,
+    pub expected_revision: Option<u64>,
+}
+
+pub fn parse_subject(value: &str) -> Result<(i16, String), WorkflowError> {
+    let (kind, id) = value.split_once(':').ok_or_else(|| {
+        WorkflowError::TaskOperationInvalid(format!("主体必须使用 kind:id 格式: {value}"))
+    })?;
+    let kind = match kind.trim() {
+        "user" => 1,
+        "role" => 2,
+        "org" => 3,
+        "delegation" => 4,
+        "provider" => 5,
+        _ => {
+            return Err(WorkflowError::TaskOperationInvalid(format!(
+                "不支持的主体类型: {kind}"
+            )));
+        }
+    };
+    let id = id.trim();
+    if id.is_empty() || id.len() > 128 {
+        return Err(WorkflowError::TaskOperationInvalid(
+            "主体 ID 长度必须在 1..=128".into(),
+        ));
+    }
+    Ok((kind, id.to_string()))
+}
+
+pub async fn lock_task<C: ConnectionTrait>(
+    db: &C,
+    task_id: i64,
+) -> Result<smw_task::Model, WorkflowError> {
+    let sql = "SELECT * FROM smw_task WHERE id = $1 FOR UPDATE";
+    let statement = sea_orm::Statement::from_sql_and_values(
+        sea_orm::DatabaseBackend::Postgres,
+        sql,
+        [task_id.into()],
+    );
+    smw_task::Entity::find()
+        .from_raw_sql(statement)
+        .one(db)
+        .await?
+        .ok_or_else(|| WorkflowError::TaskNotFound(task_id.to_string()))
+}
+
+pub async fn current_subjects<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+) -> Result<Vec<smw_task_subject::Model>, WorkflowError> {
+    smw_task_subject::Entity::find()
+        .filter(smw_task_subject::Column::TaskId.eq(task.id))
+        .filter(smw_task_subject::Column::RoundNo.eq(task.round_no))
+        .filter(smw_task_subject::Column::IsCurrent.eq(true))
+        .order_by_asc(smw_task_subject::Column::Id)
+        .all(db)
+        .await
+        .map_err(WorkflowError::from)
+}
+
+pub async fn assert_can_operate<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    actor: &ActorContext,
+    admin: bool,
+) -> Result<Vec<smw_task_subject::Model>, WorkflowError> {
+    if !matches!(task.task_status, TASK_PENDING | TASK_CLAIMED) {
+        return Err(WorkflowError::TaskNotFound(format!("{} 已结束", task.id)));
+    }
+    if task
+        .assignee_id
+        .is_some_and(|id| id != actor.user_id as i64)
+        && !admin
+    {
+        return Err(WorkflowError::Forbidden);
+    }
+    let subjects = current_subjects(db, task).await?;
+    if admin {
+        return Ok(subjects);
+    }
+    let allowed = subjects.iter().any(|subject| {
+        let kind = subject_kind_name(subject.subject_kind);
+        actor
+            .subjects
+            .contains(&format!("{kind}:{}", subject.subject_id))
+            || subject.responded_by == Some(actor.user_id as i64)
+    });
+    if allowed {
+        Ok(subjects)
+    } else {
+        Err(WorkflowError::Forbidden)
+    }
+}
+
+pub fn subject_kind_name(kind: i16) -> &'static str {
+    match kind {
+        1 => "user",
+        2 => "role",
+        3 => "org",
+        4 => "delegation",
+        _ => "provider",
+    }
+}
+
+pub async fn claim<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    actor: &ActorContext,
+    now: i64,
+) -> Result<smw_task::Model, WorkflowError> {
+    if task.task_status != TASK_PENDING {
+        return Err(WorkflowError::TaskOperationInvalid(
+            "只有待签收任务可以签收".into(),
+        ));
+    }
+    if task.assignee_id.is_some() {
+        return Err(WorkflowError::TaskOperationInvalid("任务已被签收".into()));
+    }
+    update_task_status(db, task, TASK_CLAIMED, Some(actor.user_id as i64), now).await?;
+    let subjects = current_subjects(db, task).await?;
+    for subject in subjects
+        .iter()
+        .filter(|subject| subject_matches_actor(subject, actor))
+    {
+        smw_task_subject::Entity::update_many()
+            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(2))
+            .col_expr(
+                smw_task_subject::Column::RespondedBy,
+                Expr::value(actor.user_id as i64),
+            )
+            .col_expr(smw_task_subject::Column::RespondedMs, Expr::value(now))
+            .col_expr(
+                smw_task_subject::Column::Remark,
+                Expr::value(Option::<String>::None),
+            )
+            .filter(smw_task_subject::Column::Id.eq(subject.id))
+            .exec(db)
+            .await?;
+    }
+    lock_task(db, task.id).await
+}
+
+pub async fn unclaim<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    actor: &ActorContext,
+    now: i64,
+) -> Result<smw_task::Model, WorkflowError> {
+    if task.task_status != TASK_CLAIMED || task.assignee_id != Some(actor.user_id as i64) {
+        return Err(WorkflowError::TaskOperationInvalid(
+            "只有当前签收人可以取消签收".into(),
+        ));
+    }
+    let result = smw_task::Entity::update_many()
+        .col_expr(smw_task::Column::TaskStatus, Expr::value(TASK_PENDING))
+        .col_expr(
+            smw_task::Column::AssigneeId,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(
+            smw_task::Column::ClaimedMs,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(smw_task::Column::Revision, Expr::value(task.revision + 1))
+        .col_expr(smw_task::Column::UpdateMs, Expr::value(now))
+        .filter(smw_task::Column::Id.eq(task.id))
+        .filter(smw_task::Column::Revision.eq(task.revision))
+        .exec(db)
+        .await?;
+    ensure_revision(result.rows_affected)?;
+    smw_task_subject::Entity::update_many()
+        .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(1))
+        .col_expr(
+            smw_task_subject::Column::RespondedBy,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(
+            smw_task_subject::Column::RespondedMs,
+            Expr::value(Option::<i64>::None),
+        )
+        .filter(smw_task_subject::Column::TaskId.eq(task.id))
+        .filter(smw_task_subject::Column::RoundNo.eq(task.round_no))
+        .filter(smw_task_subject::Column::RespondedBy.eq(actor.user_id as i64))
+        .filter(smw_task_subject::Column::ResponseResult.is_null())
+        .exec(db)
+        .await?;
+    lock_task(db, task.id).await
+}
+
+pub async fn record_vote<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    actor: &ActorContext,
+    subjects: &[smw_task_subject::Model],
+    vote: Vote,
+    comment: Option<&str>,
+    form_data: Value,
+    now: i64,
+) -> Result<(Vec<VoteRecord>, bool), WorkflowError> {
+    let response_result = if vote == Vote::Approve { 1 } else { 2 };
+    let matching: Vec<_> = subjects
+        .iter()
+        .filter(|subject| {
+            subject.is_current
+                && subject.round_no == task.round_no
+                && subject.response_result.is_none()
+                && subject_matches_actor(subject, actor)
+        })
+        .collect();
+    if matching.is_empty() {
+        let already = subjects.iter().any(|subject| {
+            subject_matches_actor(subject, actor) && subject.response_result.is_some()
+        });
+        return if already {
+            Err(WorkflowError::TaskAlreadyResponded(task.id.to_string()))
+        } else {
+            Err(WorkflowError::Forbidden)
+        };
+    }
+    if task
+        .assignee_id
+        .is_some_and(|id| id != actor.user_id as i64)
+    {
+        return Err(WorkflowError::Forbidden);
+    }
+
+    // 同一用户通过多个角色候选时只投一票；更新所有匹配候选，保证待办状态一致。
+    for subject in &matching {
+        let result = smw_task_subject::Entity::update_many()
+            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(3))
+            .col_expr(
+                smw_task_subject::Column::RespondedBy,
+                Expr::value(actor.user_id as i64),
+            )
+            .col_expr(smw_task_subject::Column::RespondedMs, Expr::value(now))
+            .col_expr(
+                smw_task_subject::Column::ResponseResult,
+                Expr::value(response_result),
+            )
+            .filter(smw_task_subject::Column::Id.eq(subject.id))
+            .filter(smw_task_subject::Column::ResponseResult.is_null())
+            .exec(db)
+            .await?;
+        ensure_revision(result.rows_affected)?;
+    }
+
+    let result = smw_task::Entity::update_many()
+        .col_expr(
+            smw_task::Column::HandledBy,
+            Expr::value(actor.user_id as i64),
+        )
+        .col_expr(smw_task::Column::HandledMs, Expr::value(now))
+        .col_expr(smw_task::Column::HandleResult, Expr::value(response_result))
+        .col_expr(smw_task::Column::HandleComment, Expr::value(comment))
+        .col_expr(smw_task::Column::FormDataJson, Expr::value(form_data))
+        .col_expr(smw_task::Column::Revision, Expr::value(task.revision + 1))
+        .col_expr(smw_task::Column::UpdateMs, Expr::value(now))
+        .filter(smw_task::Column::Id.eq(task.id))
+        .filter(smw_task::Column::Revision.eq(task.revision))
+        .exec(db)
+        .await?;
+    ensure_revision(result.rows_affected)?;
+
+    let rows = smw_task_subject::Entity::find()
+        .filter(smw_task_subject::Column::TaskId.eq(task.id))
+        .filter(smw_task_subject::Column::ResponseResult.is_not_null())
+        .all(db)
+        .await?;
+    let votes = rows
+        .into_iter()
+        .filter_map(|row| {
+            let vote = match row.response_result? {
+                1 => Vote::Approve,
+                2 => Vote::Reject,
+                _ => return None,
+            };
+            Some(VoteRecord {
+                // 完成条件按候选主体计数；真实办理人单独保存在 responded_by，
+                // 因而同一角色的多个用户不会重复计算多个候选票数。
+                subject: format!("{}:{}", subject_kind_name(row.subject_kind), row.subject_id),
+                round: row.round_no as u32,
+                vote,
+            })
+        })
+        .collect();
+    Ok((votes, matching.len() > 1))
+}
+
+pub async fn finish_task<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    rejected: bool,
+    result_code: i16,
+    now: i64,
+) -> Result<(), WorkflowError> {
+    let status = if rejected {
+        TASK_REJECTED
+    } else {
+        TASK_COMPLETED
+    };
+    smw_task::Entity::update_many()
+        .col_expr(smw_task::Column::TaskStatus, Expr::value(status))
+        .col_expr(smw_task::Column::HandleResult, Expr::value(result_code))
+        .col_expr(smw_task::Column::UpdateMs, Expr::value(now))
+        .filter(smw_task::Column::Id.eq(task.id))
+        .filter(smw_task::Column::TaskStatus.is_in([TASK_PENDING, TASK_CLAIMED]))
+        .exec(db)
+        .await?;
+    smw_task_subject::Entity::update_many()
+        .col_expr(smw_task_subject::Column::IsCurrent, Expr::value(false))
+        .filter(smw_task_subject::Column::TaskId.eq(task.id))
+        .filter(smw_task_subject::Column::IsCurrent.eq(true))
+        .filter(smw_task_subject::Column::ResponseResult.is_null())
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn advance_round<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    next_round: i32,
+    targets: &[(i16, String)],
+    id_for_subject: impl FnMut() -> Result<i64, WorkflowError>,
+    now: i64,
+) -> Result<(), WorkflowError> {
+    smw_task_subject::Entity::update_many()
+        .col_expr(smw_task_subject::Column::IsCurrent, Expr::value(false))
+        .filter(smw_task_subject::Column::TaskId.eq(task.id))
+        .filter(smw_task_subject::Column::RoundNo.eq(task.round_no))
+        .filter(smw_task_subject::Column::IsCurrent.eq(true))
+        .exec(db)
+        .await?;
+    smw_task::Entity::update_many()
+        .col_expr(smw_task::Column::RoundNo, Expr::value(next_round))
+        .col_expr(smw_task::Column::TaskStatus, Expr::value(TASK_PENDING))
+        .col_expr(
+            smw_task::Column::AssigneeId,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(
+            smw_task::Column::ClaimedMs,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(
+            smw_task::Column::HandledBy,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(
+            smw_task::Column::HandledMs,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(
+            smw_task::Column::HandleResult,
+            Expr::value(Option::<i16>::None),
+        )
+        .col_expr(
+            smw_task::Column::HandleComment,
+            Expr::value(Option::<String>::None),
+        )
+        .col_expr(
+            smw_task::Column::FormDataJson,
+            Expr::value(Option::<Value>::None),
+        )
+        .col_expr(smw_task::Column::Revision, Expr::value(task.revision + 2))
+        .col_expr(smw_task::Column::UpdateMs, Expr::value(now))
+        .filter(smw_task::Column::Id.eq(task.id))
+        .exec(db)
+        .await?;
+    let mut ids = id_for_subject;
+    for (kind, subject_id) in targets {
+        task_runtime::add_subject_with_source(
+            db,
+            ids()?,
+            task.id,
+            *kind,
+            subject_id,
+            next_round,
+            1,
+            1,
+            now,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn replace_candidates<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    targets: &[(i16, String)],
+    source: i16,
+    remark: Option<&str>,
+    id_for_subject: impl FnMut() -> Result<i64, WorkflowError>,
+    now: i64,
+) -> Result<(), WorkflowError> {
+    smw_task_subject::Entity::update_many()
+        .col_expr(smw_task_subject::Column::IsCurrent, Expr::value(false))
+        .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(5))
+        .col_expr(smw_task_subject::Column::Remark, Expr::value(remark))
+        .filter(smw_task_subject::Column::TaskId.eq(task.id))
+        .filter(smw_task_subject::Column::RoundNo.eq(task.round_no))
+        .filter(smw_task_subject::Column::IsCurrent.eq(true))
+        .exec(db)
+        .await?;
+    smw_task::Entity::update_many()
+        .col_expr(smw_task::Column::TaskStatus, Expr::value(TASK_PENDING))
+        .col_expr(
+            smw_task::Column::AssigneeId,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(
+            smw_task::Column::ClaimedMs,
+            Expr::value(Option::<i64>::None),
+        )
+        .col_expr(smw_task::Column::Revision, Expr::value(task.revision + 1))
+        .col_expr(smw_task::Column::UpdateMs, Expr::value(now))
+        .filter(smw_task::Column::Id.eq(task.id))
+        .exec(db)
+        .await?;
+    let mut ids = id_for_subject;
+    for (kind, subject_id) in targets {
+        task_runtime::add_subject_with_source(
+            db,
+            ids()?,
+            task.id,
+            *kind,
+            subject_id,
+            task.round_no,
+            1,
+            source,
+            now,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn append_candidates<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    targets: &[(i16, String)],
+    source: i16,
+    now: i64,
+    id_for_subject: impl FnMut() -> Result<i64, WorkflowError>,
+) -> Result<u64, WorkflowError> {
+    let mut added = 0;
+    let mut ids = id_for_subject;
+    for (kind, subject_id) in targets {
+        let exists = smw_task_subject::Entity::find()
+            .filter(smw_task_subject::Column::TaskId.eq(task.id))
+            .filter(smw_task_subject::Column::RoundNo.eq(task.round_no))
+            .filter(smw_task_subject::Column::SubjectKind.eq(*kind))
+            .filter(smw_task_subject::Column::SubjectId.eq(subject_id))
+            .one(db)
+            .await?;
+        if exists.is_some() {
+            continue;
+        }
+        task_runtime::add_subject_with_source(
+            db,
+            ids()?,
+            task.id,
+            *kind,
+            subject_id,
+            task.round_no,
+            1,
+            source,
+            now,
+        )
+        .await?;
+        added += 1;
+    }
+    Ok(added)
+}
+
+pub async fn remove_candidates<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    targets: &[(i16, String)],
+    now: i64,
+) -> Result<u64, WorkflowError> {
+    if targets.is_empty() {
+        return Err(WorkflowError::TaskOperationInvalid(
+            "减签至少指定一个主体".into(),
+        ));
+    }
+    let mut removed = 0;
+    for (kind, subject_id) in targets {
+        let result = smw_task_subject::Entity::update_many()
+            .col_expr(smw_task_subject::Column::IsCurrent, Expr::value(false))
+            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(4))
+            .col_expr(smw_task_subject::Column::UpdateMs, Expr::value(now))
+            .filter(smw_task_subject::Column::TaskId.eq(task.id))
+            .filter(smw_task_subject::Column::RoundNo.eq(task.round_no))
+            .filter(smw_task_subject::Column::SubjectKind.eq(*kind))
+            .filter(smw_task_subject::Column::SubjectId.eq(subject_id))
+            .filter(smw_task_subject::Column::IsCurrent.eq(true))
+            .filter(smw_task_subject::Column::ResponseResult.is_null())
+            .exec(db)
+            .await?;
+        removed += result.rows_affected;
+    }
+    if removed == 0 {
+        return Err(WorkflowError::TaskOperationInvalid(
+            "没有可移除的未响应候选".into(),
+        ));
+    }
+    let remaining = current_subjects(db, task).await?;
+    if remaining
+        .iter()
+        .filter(|subject| subject.response_result.is_none())
+        .count()
+        == 0
+    {
+        return Err(WorkflowError::TaskOperationInvalid(
+            "减签后不能没有有效候选".into(),
+        ));
+    }
+    Ok(removed)
+}
+
+pub async fn audit<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    app_code: &str,
+    instance_id: i64,
+    task: &smw_task::Model,
+    command_record_id: i64,
+    operation: TaskOperation,
+    actor: &ActorContext,
+    reason: Option<&str>,
+    before: Value,
+    after: Value,
+    detail: Value,
+    now: i64,
+) -> Result<(), WorkflowError> {
+    smw_audit_log::ActiveModel {
+        id: sea_orm::ActiveValue::Set(id),
+        app_code: sea_orm::ActiveValue::Set(app_code.into()),
+        instance_id: sea_orm::ActiveValue::Set(Some(instance_id)),
+        definition_id: sea_orm::ActiveValue::Set(None),
+        definition_version_id: sea_orm::ActiveValue::Set(Some(task.definition_version_id)),
+        task_id: sea_orm::ActiveValue::Set(Some(task.id)),
+        job_id: sea_orm::ActiveValue::Set(None),
+        command_record_id: sea_orm::ActiveValue::Set(Some(command_record_id)),
+        audit_category: sea_orm::ActiveValue::Set(3),
+        audit_action: sea_orm::ActiveValue::Set(operation.code().into()),
+        actor_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
+        actor_subject: sea_orm::ActiveValue::Set(actor.subjects.iter().next().cloned()),
+        source: sea_orm::ActiveValue::Set("task_command".into()),
+        reason: sea_orm::ActiveValue::Set(reason.map(str::to_string)),
+        before_json: sea_orm::ActiveValue::Set(Some(before)),
+        after_json: sea_orm::ActiveValue::Set(Some(after)),
+        detail_json: sea_orm::ActiveValue::Set(Some(detail)),
+        trace_id: sea_orm::ActiveValue::Set(None),
+        occurred_ms: sea_orm::ActiveValue::Set(now),
+        creater_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
+        create_ms: sea_orm::ActiveValue::Set(now),
+        updater_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
+        update_ms: sea_orm::ActiveValue::Set(now),
+    }
+    .insert(db)
+    .await?;
+    Ok(())
+}
+
+pub fn subject_snapshots(subjects: &[smw_task_subject::Model]) -> Vec<Value> {
+    subjects.iter().map(|subject| json!({
+        "subject": format!("{}:{}", subject_kind_name(subject.subject_kind), subject.subject_id),
+        "round_no": subject.round_no,
+        "status": subject.subject_status,
+        "is_current": subject.is_current,
+        "responded_by": subject.responded_by.map(|id| id.to_string()),
+        "response_result": subject.response_result,
+        "remark": subject.remark,
+    })).collect()
+}
+
+pub fn task_snapshot(task: &smw_task::Model) -> Value {
+    json!({
+        "id": task.id.to_string(),
+        "status": task.task_status,
+        "round_no": task.round_no,
+        "assignee_id": task.assignee_id.map(|id| id.to_string()),
+        "handled_by": task.handled_by.map(|id| id.to_string()),
+        "handle_result": task.handle_result,
+        "revision": task.revision,
+    })
+}
+
+pub fn subject_matches_actor(subject: &smw_task_subject::Model, actor: &ActorContext) -> bool {
+    actor.subjects.contains(&format!(
+        "{}:{}",
+        subject_kind_name(subject.subject_kind),
+        subject.subject_id
+    ))
+}
+
+async fn update_task_status<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    status: i16,
+    assignee: Option<i64>,
+    now: i64,
+) -> Result<(), WorkflowError> {
+    let result = smw_task::Entity::update_many()
+        .col_expr(smw_task::Column::TaskStatus, Expr::value(status))
+        .col_expr(smw_task::Column::AssigneeId, Expr::value(assignee))
+        .col_expr(smw_task::Column::ClaimedMs, Expr::value(now))
+        .col_expr(smw_task::Column::Revision, Expr::value(task.revision + 1))
+        .col_expr(smw_task::Column::UpdateMs, Expr::value(now))
+        .filter(smw_task::Column::Id.eq(task.id))
+        .filter(smw_task::Column::Revision.eq(task.revision))
+        .exec(db)
+        .await?;
+    ensure_revision(result.rows_affected)
+}
+
+fn ensure_revision(rows: u64) -> Result<(), WorkflowError> {
+    if rows == 1 {
+        Ok(())
+    } else {
+        Err(WorkflowError::RevisionConflict)
+    }
+}

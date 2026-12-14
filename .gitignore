@@ -1,0 +1,11 @@
+/target/
+**/target/
+node_modules/
+dist/
+.DS_Store
+.mf/
+*.local
+smw-svr/smw-svr-dev.toml
+smw-svr/smw-svr-prod.toml
+smw-svr/smw-svr-test.toml
+smw-svr/log.toml

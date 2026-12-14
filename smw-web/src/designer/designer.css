@@ -1,0 +1,282 @@
+.smw-designer {
+  display: grid;
+  grid-template-columns: 148px minmax(420px, 1fr) 280px;
+  border: 1px solid #dfe5ec;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.smw-designer-palette,
+.smw-designer-props {
+  padding: 12px;
+  overflow: auto;
+  background: #fbfcfe;
+}
+
+.smw-designer-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-right: 1px solid #e8edf3;
+}
+
+.smw-designer-hint {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.smw-designer-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.smw-designer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid #e8edf3;
+}
+
+.smw-designer-canvas {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background-color: #f5f8fc;
+  background-image: radial-gradient(#cbd5e1 0.7px, transparent 0.7px);
+  background-size: 18px 18px;
+  touch-action: none;
+}
+
+.smw-designer-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+.smw-designer-canvas:active { cursor: grabbing; }
+
+.smw-designer-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 4px 16px rgb(15 23 42 / 14%);
+  cursor: pointer;
+}
+
+.smw-minimap-state { fill: #dbeafe; stroke: #6488ad; stroke-width: 0.7; }
+.smw-minimap-compound,
+.smw-minimap-parallel,
+.smw-minimap-region { fill: #eff6ff; stroke: #3973ac; }
+.smw-minimap-final { fill: #dcfce7; stroke: #389e0d; }
+.smw-minimap-viewport {
+  fill: rgb(22 119 255 / 8%);
+  stroke: #1677ff;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.smw-designer-edges {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.smw-designer-edges g {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.smw-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.smw-edge-line {
+  fill: none;
+  stroke: #8c9aab;
+  stroke-width: 1.6;
+}
+
+.smw-designer-edges g.selected .smw-edge-line {
+  stroke: #1677ff;
+  stroke-width: 2.4;
+}
+
+.smw-designer-edges g.recent .smw-edge-line {
+  stroke: #fa8c16;
+  stroke-width: 3;
+  stroke-dasharray: 7 4;
+  animation: smw-edge-flow 1s linear infinite;
+}
+
+.smw-designer-edges g.recent.selected .smw-edge-line { stroke: #1677ff; }
+
+@keyframes smw-edge-flow {
+  to { stroke-dashoffset: -22; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smw-designer-edges g.recent .smw-edge-line { animation: none; }
+}
+
+.smw-designer-edges text {
+  fill: #526174;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.smw-edge-preview {
+  fill: none;
+  stroke: #1677ff;
+  stroke-dasharray: 5 4;
+}
+
+.smw-state {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px 14px;
+  border: 1.5px solid #9bb4cf;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 3px 10px rgb(30 64 175 / 8%);
+  cursor: grab;
+  user-select: none;
+}
+
+.smw-state:active { cursor: grabbing; }
+.smw-state.selected { border-color: #1677ff; box-shadow: 0 0 0 3px rgb(22 119 255 / 14%); }
+.smw-state.has-issue { border-color: #ff4d4f; }
+.smw-state.active-leaf {
+  border-color: #389e0d;
+  background: #f6ffed;
+  box-shadow: 0 0 0 3px rgb(82 196 26 / 22%), 0 4px 12px rgb(56 158 13 / 16%);
+}
+.smw-state.active-container { border-color: #73d13d; box-shadow: inset 0 0 0 2px rgb(82 196 26 / 12%); }
+.smw-state.waiting-resource { outline: 2px dashed #fa8c16; outline-offset: 3px; }
+.smw-state.active-leaf.waiting-resource { border-color: #389e0d; }
+.smw-designer-readonly .smw-state,
+.smw-designer-readonly .smw-state:active { cursor: pointer; }
+.smw-designer-readonly .smw-state-port:disabled { cursor: not-allowed; }
+.smw-state small { margin-top: 4px; color: #8492a6; font-size: 10px; }
+
+.smw-state-compound,
+.smw-state-parallel,
+.smw-state-region {
+  justify-content: flex-start;
+  background: rgb(239 246 255 / 72%);
+}
+
+.smw-state-parallel { border-style: double; border-width: 4px; }
+.smw-state-region { border-style: dashed; }
+.smw-state-final { border-radius: 50%; background: #f0f5ff; }
+.smw-state-choice { transform: rotate(45deg); border-radius: 4px; }
+.smw-state-choice > * { transform: rotate(-45deg); }
+.smw-state-history { border-radius: 50%; }
+
+.smw-state-port {
+  position: absolute;
+  right: -7px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 2px solid #1677ff;
+  border-radius: 50%;
+  background: #fff;
+  cursor: crosshair;
+}
+
+.smw-designer-props {
+  min-width: 0;
+  border-left: 1px solid #e8edf3;
+}
+
+.smw-designer-props .ant-card-body,
+.smw-designer-props .ant-space-item,
+.smw-designer-props .ant-input-number,
+.smw-designer-props .ant-input-group-wrapper,
+.smw-designer-props .ant-input-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.smw-designer-props .ant-input-group-wrapper,
+.smw-designer-props .ant-input-affix-wrapper,
+.smw-designer-props .ant-select {
+  width: 100%;
+}
+
+.smw-state-xy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.smw-state-xy .ant-input-number {
+  width: 100%;
+}
+
+.smw-condition-node {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #e4eaf1;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.smw-condition-children {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-left: 8px;
+  border-left: 2px solid #dce8f7;
+}
+
+.smw-condition-unknown {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.smw-designer-props .ant-tabs-content-holder {
+  overflow: visible;
+}
+
+.smw-designer-props .ant-input-textarea textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.smw-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  color: #526174;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.smw-switch-row .ant-switch {
+  cursor: pointer;
+}
+
+.smw-switch-row .ant-switch-disabled,
+.smw-switch-row .ant-switch-disabled .ant-switch-handle {
+  cursor: not-allowed;
+}

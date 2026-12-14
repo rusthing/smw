@@ -1,0 +1,29 @@
+[package]
+name = "smw-runtime"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "SeaORM persistence and transactional runtime for SMW"
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+smw-api = { workspace = true, features = ["server"] }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["time", "sync"] }
+tracing = { workspace = true }
+wheel-rs = { workspace = true }
+idworker = { workspace = true, features = ["utils"] }
+sea-orm = { workspace = true, features = ["sqlx-all", "runtime-tokio-rustls"] }
+sqlx = { workspace = true, features = ["runtime-tokio", "any", "all-databases", "migrate"] }
+reqwest = { workspace = true, features = ["json"] }
+async-nats = { workspace = true }
+bytes = { workspace = true }
+smw-core = { workspace = true }
+
+[dev-dependencies]
+futures-util = "0.3.31"

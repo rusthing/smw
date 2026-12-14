@@ -1,0 +1,6 @@
+{"a":"smw","t":"001","c":"tasks","n":"待办中心","p":"/tasks","cp":"tasks","lt":1,"ic":"unordered-list","v":true,"k":false,"en":true,"rm":null}
+{"a":"smw","t":"002","c":"instances","n":"实例中心","p":"/instances","cp":"instances","lt":1,"ic":"profile","v":true,"k":false,"en":true,"rm":null}
+{"a":"smw","t":"003","c":"definitions","n":"流程定义","p":"/definitions","cp":"definitions","lt":1,"ic":"deployment-unit","v":true,"k":false,"en":true,"rm":null}
+{"a":"smw","t":"004","c":"ops","n":"运维中心","p":"/ops","cp":"ops","lt":1,"ic":"tool","v":true,"k":false,"en":true,"rm":null}
+{"a":"smw","t":"005","c":"audit","n":"审计日志","p":"/audit","cp":"audit","lt":1,"ic":"audit","v":true,"k":false,"en":true,"rm":null}
+{"a":"smw","t":"006","c":"authz","n":"域授权","p":"/authz","cp":"authz","lt":1,"ic":"safety-certificate","v":true,"k":false,"en":true,"rm":null}
