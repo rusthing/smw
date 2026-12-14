@@ -8,7 +8,8 @@ use sea_orm::sea_query::{Expr, OnConflict};
 use std::collections::HashSet;
 
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait, QueryFilter,
+    QueryOrder,
 };
 use serde_json::{Value, json};
 use smw_api::mo::{smw_audit_log, smw_job};
@@ -17,15 +18,114 @@ use smw_core::compensation::{CompletedAction, build_plan};
 use crate::error::WorkflowError;
 use crate::store;
 
+/// 手工生成补偿原因的最大 Unicode 字符数（按 trim 后的 Rust char 计数）。
+pub const COMPENSATION_CREATE_REASON_MAX: usize = 500;
+
+/// Unicode White_Space 属性集。显式列出以保证与前端完全一致；
+/// 特别注意 U+0085 属于该集合，而 U+FEFF 不属于（尽管 JS 原生 trim 会移除后者）。
+pub fn is_compensation_reason_whitespace(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0009}'..='\u{000D}'
+            | '\u{0020}'
+            | '\u{0085}'
+            | '\u{00A0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200A}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202F}'
+            | '\u{205F}'
+            | '\u{3000}'
+    )
+}
+
+/// 只移除显式 Unicode White_Space 首尾字符，不使用 Rust/JS 原生 trim。
+pub fn normalize_compensation_reason(reason: &str) -> &str {
+    reason.trim_matches(is_compensation_reason_whitespace)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CompensationCreation {
+    /// 本次实际插入的补偿作业。
+    pub job_ids: Vec<i64>,
+    /// 创建请求开始前已经存在的补偿作业，包含无 source 的历史作业。
+    pub existing_job_ids: Vec<i64>,
+}
+
+/// HTTP 手工创建补偿的审计上下文；自动失败/子流程规划不得使用该结构。
+#[derive(Debug, Clone, Copy)]
+pub struct CompensationCreateAudit<'a> {
+    pub audit_id: i64,
+    pub actor_id: i64,
+    pub actor_subject: &'a str,
+    pub reason: &'a str,
+}
+
 pub async fn create_for_instance<C: ConnectionTrait>(
     db: &C,
     instance_id: i64,
-    mut next_id: impl FnMut() -> Result<i64, WorkflowError>,
+    next_id: impl FnMut() -> Result<i64, WorkflowError>,
     now_ms: i64,
 ) -> Result<Vec<i64>, WorkflowError> {
+    create_for_instance_inner(db, instance_id, None, next_id, now_ms)
+        .await
+        .map(|created| created.job_ids)
+}
+
+/// 手工生成补偿计划，并在调用方事务内写入请求审计。
+pub async fn create_for_instance_manual(
+    db: &DatabaseTransaction,
+    app_code: &str,
+    instance_id: i64,
+    audit: CompensationCreateAudit<'_>,
+    next_id: impl FnMut() -> Result<i64, WorkflowError>,
+    now_ms: i64,
+) -> Result<CompensationCreation, WorkflowError> {
+    let reason = normalize_compensation_reason(audit.reason);
+    if reason.is_empty() {
+        return Err(WorkflowError::TaskOperationInvalid(
+            "生成补偿必须填写原因".into(),
+        ));
+    }
+    if reason.chars().count() > COMPENSATION_CREATE_REASON_MAX {
+        return Err(WorkflowError::TaskOperationInvalid(format!(
+            "生成补偿原因不能超过 {COMPENSATION_CREATE_REASON_MAX} 字"
+        )));
+    }
+    create_for_instance_inner(db, instance_id, Some((app_code, audit)), next_id, now_ms).await
+}
+
+async fn create_for_instance_inner<C: ConnectionTrait>(
+    db: &C,
+    instance_id: i64,
+    manual: Option<(&str, CompensationCreateAudit<'_>)>,
+    mut next_id: impl FnMut() -> Result<i64, WorkflowError>,
+    now_ms: i64,
+) -> Result<CompensationCreation, WorkflowError> {
     let instance = store::lock_instance(db, instance_id).await?;
+    if let Some((app_code, _)) = manual
+        && instance.app_code != app_code
+    {
+        return Err(WorkflowError::AppDomainForbidden(app_code.into()));
+    }
     let (_version, definition) =
         store::load_version_by_id(db, instance.definition_version_id).await?;
+
+    let existing_job_ids = if manual.is_some() {
+        smw_job::Entity::find()
+            .filter(smw_job::Column::InstanceId.eq(instance_id))
+            .filter(smw_job::Column::JobKind.eq(4))
+            .order_by_asc(smw_job::Column::Id)
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|job| job.id)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+
     // 每次都扫描全部真实成功的正向动作。已有计划/skip 只用于来源级去重，
     // 不能让此前的一条补偿或审计永久阻塞之后才可见的成功动作。
     let completed_jobs = smw_job::Entity::find()
@@ -50,7 +150,24 @@ pub async fn create_for_instance<C: ConnectionTrait>(
         .all(db)
         .await?;
     if completed_jobs.is_empty() {
-        return Ok(Vec::new());
+        if let Some((_, audit)) = manual {
+            write_created_audit(
+                db,
+                &instance.app_code,
+                instance.definition_version_id,
+                instance_id,
+                &existing_job_ids,
+                &[],
+                &completed_jobs,
+                audit,
+                now_ms,
+            )
+            .await?;
+        }
+        return Ok(CompensationCreation {
+            job_ids: Vec::new(),
+            existing_job_ids,
+        });
     }
 
     // sequence 对应未过滤的 completed_jobs 下标。plan 可能因已计划/已审计
@@ -190,7 +307,95 @@ pub async fn create_for_instance<C: ConnectionTrait>(
             job_ids.push(job_id);
         }
     }
-    Ok(job_ids)
+    if let Some((_, audit)) = manual {
+        write_created_audit(
+            db,
+            &instance.app_code,
+            instance.definition_version_id,
+            instance_id,
+            &existing_job_ids,
+            &job_ids,
+            &completed_jobs,
+            audit,
+            now_ms,
+        )
+        .await?;
+    }
+    Ok(CompensationCreation {
+        job_ids,
+        existing_job_ids,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn write_created_audit<C: ConnectionTrait>(
+    db: &C,
+    app_code: &str,
+    definition_version_id: i64,
+    instance_id: i64,
+    existing_job_ids: &[i64],
+    created_job_ids: &[i64],
+    completed_jobs: &[smw_job::Model],
+    audit: CompensationCreateAudit<'_>,
+    now_ms: i64,
+) -> Result<(), WorkflowError> {
+    let string_ids = |ids: &[i64]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    let mut after_job_ids = existing_job_ids.to_vec();
+    after_job_ids.extend_from_slice(created_job_ids);
+    let mut command_record_ids = completed_jobs
+        .iter()
+        .filter_map(|job| job.command_record_id)
+        .collect::<Vec<_>>();
+    command_record_ids.sort_unstable();
+    command_record_ids.dedup();
+    let primary_command_record_id = if command_record_ids.len() == 1 {
+        Some(command_record_ids[0])
+    } else {
+        None
+    };
+    let detail_json = json!({
+        "source_job_ids": completed_jobs.iter().map(|job| job.id.to_string()).collect::<Vec<_>>(),
+        "command_record_ids": string_ids(&command_record_ids),
+    });
+    smw_audit_log::ActiveModel {
+        id: sea_orm::ActiveValue::Set(audit.audit_id),
+        app_code: sea_orm::ActiveValue::Set(app_code.into()),
+        instance_id: sea_orm::ActiveValue::Set(Some(instance_id)),
+        definition_id: sea_orm::ActiveValue::Set(None),
+        definition_version_id: sea_orm::ActiveValue::Set(Some(definition_version_id)),
+        task_id: sea_orm::ActiveValue::Set(None),
+        job_id: sea_orm::ActiveValue::Set(None),
+        command_record_id: sea_orm::ActiveValue::Set(primary_command_record_id),
+        audit_category: sea_orm::ActiveValue::Set(7),
+        audit_action: sea_orm::ActiveValue::Set("COMPENSATION_CREATED".into()),
+        actor_id: sea_orm::ActiveValue::Set(audit.actor_id),
+        actor_subject: sea_orm::ActiveValue::Set(Some(audit.actor_subject.into())),
+        source: sea_orm::ActiveValue::Set("compensation_admin".into()),
+        reason: sea_orm::ActiveValue::Set(Some(
+            normalize_compensation_reason(audit.reason).to_string(),
+        )),
+        before_json: sea_orm::ActiveValue::Set(Some(json!({
+            "job_ids": string_ids(existing_job_ids),
+            "count": existing_job_ids.len(),
+        }))),
+        after_json: sea_orm::ActiveValue::Set(Some(json!({
+            "job_ids": string_ids(&after_job_ids),
+            "created_job_ids": string_ids(created_job_ids),
+            "existing_job_ids": string_ids(existing_job_ids),
+            "created_count": created_job_ids.len(),
+            "count": after_job_ids.len(),
+        }))),
+        detail_json: sea_orm::ActiveValue::Set(Some(detail_json)),
+        trace_id: sea_orm::ActiveValue::Set(None),
+        occurred_ms: sea_orm::ActiveValue::Set(now_ms),
+        creater_id: sea_orm::ActiveValue::Set(audit.actor_id),
+        create_ms: sea_orm::ActiveValue::Set(now_ms),
+        updater_id: sea_orm::ActiveValue::Set(audit.actor_id),
+        update_ms: sea_orm::ActiveValue::Set(now_ms),
+    }
+    .insert(db)
+    .await?;
+    Ok(())
 }
 
 async fn write_skip_audit<C: ConnectionTrait>(

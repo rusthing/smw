@@ -19,4 +19,13 @@ describe('permission URN matching', () => {
     expect(matchPermUrn(urns, 'POST:/smw/compensation/4250138501381091328/skip')).toBe(false);
     expect(matchPermUrn([], PERM.definitionPublish)).toBe(false);
   });
+
+  it('maps manual compensation creation to the instance compensate endpoint', () => {
+    expect(PERM.compensationCreate).toBe('POST:/smw/instance/{id}/compensate');
+    expect(matchPermUrn([PERM.compensationCreate], PERM.compensationCreate)).toBe(true);
+    expect(matchPermUrn(['POST:/smw/instance/{id}/compensate'], PERM.compensationCreate)).toBe(true);
+    expect(matchPermUrn(['POST:/smw/instance/{id}/compensate-extra'], PERM.compensationCreate)).toBe(false);
+    expect(matchPermUrn(['GET:/smw/instance/{id}/compensate'], PERM.compensationCreate)).toBe(false);
+    expect(matchPermUrn(['POST:/smw/compensation/{job_id}/pause'], PERM.compensationCreate)).toBe(false);
+  });
 });

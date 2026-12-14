@@ -14,6 +14,13 @@ import CompensationJobModal from './CompensationJobModal';
 import CommandHistoryPanel from './CommandHistoryPanel';
 import type { InstanceFilters } from './instanceQueryModel';
 import { createResultRetryCommandId, retryResultAvailability } from './subprocessResultRetry';
+import {
+  COMPENSATION_CREATE_BUSY_KEY, COMPENSATION_CREATE_BUSY_MESSAGE,
+  COMPENSATION_CREATE_REASON_MAX, COMPENSATION_CREATE_REASON_REQUIRED,
+  compensationReasonLength, normalizeCompensationReason,
+  compensationCreateDisabled, compensationCreateFailureText,
+  compensationCreateSuccessText, executeCompensationCreate, validateCompensationReason,
+} from './compensationCreate';
 import type {
   CommandResult, CompensationJob, CompensationOperation, InstanceDetail,
   InstanceLink, InstanceSummary,
@@ -134,6 +141,7 @@ export default function InstancesPage() {
   const [form] = Form.useForm<InstanceFormValues>();
   const [eventForm] = Form.useForm<{ event: string; payload: string }>();
   const [reasonForm] = Form.useForm<OperationValues>();
+  const [createReasonForm] = Form.useForm<OperationValues>();
   const [appCode, setAppCode] = useState('demo');
   const [rows, setRows] = useState<InstanceSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -147,6 +155,7 @@ export default function InstancesPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string>();
   const [detailVersion, setDetailVersion] = useState(0);
+  const [auditVersion, setAuditVersion] = useState(0);
   const [command, setCommand] = useState<CommandResult>();
   const [submitting, setSubmitting] = useState(false);
   const [compensations, setCompensations] = useState<CompensationJob[]>([]);
@@ -166,6 +175,8 @@ export default function InstancesPage() {
   const parentInstanceId = instancePath.length > 1 ? instancePath[instancePath.length - 2] : undefined;
   const currentInstanceIdRef = useRef<string | undefined>(undefined);
   currentInstanceIdRef.current = currentInstanceId;
+  const appCodeRef = useRef(appCode);
+  appCodeRef.current = appCode;
 
   const load = useCallback(async () => {
     const requestId = ++listRequest.current;
@@ -328,6 +339,94 @@ export default function InstancesPage() {
   const backToParent = () => {
     setCompensationDetail(undefined);
     setInstancePath((path) => path.slice(0, -1));
+  };
+
+  const createCompensations = () => {
+    const instanceId = currentInstanceIdRef.current;
+    if (!instanceId || operationInFlight.current) return;
+    modal.confirm({
+      title: '生成补偿计划？',
+      okText: '确认生成',
+      cancelText: '取消',
+      okButtonProps: { danger: true },
+      destroyOnHidden: true,
+      width: 560,
+      afterOpenChange: (open) => { if (open) createReasonForm.resetFields(); },
+      content: <Space direction="vertical" size={12} style={{ width: '100%', paddingTop: 12 }}>
+        <Alert
+          type="warning"
+          showIcon
+          message="扫描该实例已成功的正向动作，并按 LIFO 生成补偿计划"
+          description="已计划或已跳过的来源动作会自动去重；重复确认不会重复创建补偿作业。生成结果和本次原因将写入审计。"
+        />
+        <Typography.Text type="secondary">实例 ID：<MonoText value={instanceId} /></Typography.Text>
+        <Form form={createReasonForm} layout="vertical" preserve={false}>
+          <Form.Item
+            name="reason"
+            label="生成原因"
+            required
+            rules={[
+              {
+                validator: (_, value: unknown) => {
+                  if (typeof value !== 'string' || !normalizeCompensationReason(value)) {
+                    return Promise.reject(new Error(COMPENSATION_CREATE_REASON_REQUIRED));
+                  }
+                  return compensationReasonLength(value) > COMPENSATION_CREATE_REASON_MAX
+                    ? Promise.reject(new Error('原因不能超过 500 字'))
+                    : Promise.resolve();
+                },
+              },
+            ]}
+          >
+            <Input.TextArea
+              rows={4}
+              count={{
+                strategy: compensationReasonLength,
+                show: ({ count }) => `${count} / ${COMPENSATION_CREATE_REASON_MAX}`,
+              }}
+              autoFocus
+              placeholder="请说明需要补偿的业务动作、故障结论或操作依据；原因将写入审计日志"
+            />
+          </Form.Item>
+        </Form>
+      </Space>,
+      onOk: async () => {
+        let values: OperationValues;
+        try {
+          values = await createReasonForm.validateFields();
+        } catch {
+          return Promise.reject(new Error('请填写有效的生成原因'));
+        }
+        const validation = validateCompensationReason(values.reason);
+        if (!validation.ok) return Promise.reject(new Error(validation.message));
+        if (operationInFlight.current) return Promise.reject(new Error(COMPENSATION_CREATE_BUSY_MESSAGE));
+        const targetInstanceId = currentInstanceIdRef.current;
+        if (!targetInstanceId) return Promise.reject(new Error('实例已关闭，请重新打开后再生成补偿'));
+        operationInFlight.current = true;
+        setBusyKey(COMPENSATION_CREATE_BUSY_KEY);
+        try {
+          const result = await executeCompensationCreate({
+            instanceId: targetInstanceId,
+            appCode: appCodeRef.current,
+            reason: validation.reason,
+          }, {
+            create: workflowApi.createCompensations,
+            refreshCompensations: loadCompensations,
+            refreshAuditAndHistory: () => {
+              setAuditVersion((version) => version + 1);
+              setDetailVersion((version) => version + 1);
+            },
+          });
+          message.success(compensationCreateSuccessText(result));
+        } catch (cause) {
+          message.error(compensationCreateFailureText(cause));
+          throw cause;
+        } finally {
+          operationInFlight.current = false;
+          setBusyKey(undefined);
+        }
+      },
+    });
   };
 
   const operateCompensation = (job: CompensationJob, operation: CompensationOperation) => {
@@ -748,9 +847,14 @@ export default function InstancesPage() {
               />
             </Card>
             <Card size="small" title="命令记录" extra={<Typography.Text type="secondary">按实例查询；点击“查看”检查 actor、请求、结果与错误</Typography.Text>}>
-              <CommandHistoryPanel appCode={appCode} instanceId={detail.id} pageSize={8} />
+              <CommandHistoryPanel
+                appCode={appCode}
+                instanceId={detail.id}
+                pageSize={8}
+                refreshToken={auditVersion}
+              />
             </Card>
-            <InstanceRuntimePanel appCode={appCode} detail={detail} />
+            <InstanceRuntimePanel appCode={appCode} detail={detail} historyRefreshToken={auditVersion} />
             <InstanceMigration
               appCode={appCode}
               instanceId={detail.id}
@@ -762,7 +866,18 @@ export default function InstancesPage() {
           <Card
             size="small"
             title="补偿作业"
-            extra={<Typography.Text type="secondary">只读追踪；人工操作必须填写原因</Typography.Text>}
+            extra={<Space wrap size={8}>
+              <Typography.Text type="secondary">只读追踪；人工操作必须填写原因</Typography.Text>
+              <PermButton
+                data-testid="compensation-create"
+                perm={PERM.compensationCreate}
+                danger
+                size="small"
+                loading={busyKey === COMPENSATION_CREATE_BUSY_KEY}
+                disabled={compensationCreateDisabled(busyKey, currentInstanceId)}
+                onClick={createCompensations}
+              >生成补偿</PermButton>
+            </Space>}
           >
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               {compensationsError && <Alert

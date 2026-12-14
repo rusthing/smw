@@ -35,9 +35,10 @@ function parseDefinition(value: unknown): ProcessDefinition {
   return candidate as ProcessDefinition;
 }
 
-export default function InstanceRuntimePanel({ appCode, detail }: {
+export default function InstanceRuntimePanel({ appCode, detail, historyRefreshToken = 0 }: {
   appCode: string;
   detail: InstanceDetail;
+  historyRefreshToken?: number;
 }) {
   const [definition, setDefinition] = useState<ProcessDefinition>();
   const [versionId, setVersionId] = useState<string>();
@@ -246,6 +247,7 @@ export default function InstanceRuntimePanel({ appCode, detail }: {
           appCode={appCode}
           instanceId={detail.id}
           currentRevision={detail.revision}
+          refreshToken={historyRefreshToken}
           onReplayChange={onReplayChange}
           onLatestTransitionChange={onLatestTransitionChange}
         />

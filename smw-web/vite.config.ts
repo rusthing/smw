@@ -40,6 +40,10 @@ export default defineConfig(({ mode }) => {
       proxy: { '/smw': { target: proxyTarget, changeOrigin: true } },
     },
     preview: { port: 4188 },
+    test: {
+      environment: 'node',
+      setupFiles: ['./src/test/setup.ts'],
+    },
     build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 1400 },
   };
 });

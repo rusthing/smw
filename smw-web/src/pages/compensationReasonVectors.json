@@ -1,0 +1,41 @@
+{
+  "maxLength": 500,
+  "whiteSpaceCodePoints": [
+    9, 10, 11, 12, 13, 32, 133, 160, 5760,
+    8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202,
+    8232, 8233, 8239, 8287, 12288
+  ],
+  "notWhiteSpaceCodePoints": [65279],
+  "samples": [
+    {
+      "name": "ascii-around",
+      "raw": "  已确认正向动作成功  \n",
+      "normalized": "已确认正向动作成功",
+      "length": 9
+    },
+    {
+      "name": "n85-around",
+      "raw": " \u0085x\u0085 ",
+      "normalized": "x",
+      "length": 1
+    },
+    {
+      "name": "bom-only",
+      "raw": "\uFEFF",
+      "normalized": "\uFEFF",
+      "length": 1
+    },
+    {
+      "name": "bom-around-content",
+      "raw": " \uFEFF原因\uFEFF ",
+      "normalized": "\uFEFF原因\uFEFF",
+      "length": 4
+    },
+    {
+      "name": "inner-n85-is-content",
+      "raw": "x\u0085y",
+      "normalized": "x\u0085y",
+      "length": 3
+    }
+  ]
+}

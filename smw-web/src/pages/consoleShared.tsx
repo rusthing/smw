@@ -1,5 +1,6 @@
 import { Typography } from 'antd';
-import { SmwApiError } from '../api/client';
+
+export { errorText } from './errorText';
 
 const SENSITIVE_KEY = /authorization|cookie|password|passwd|secret|token|credential|api[-_]?key|private[-_]?key/i;
 
@@ -17,12 +18,6 @@ export function rememberAppCode(storageKey: string, appCode: string): void {
   } catch {
     // 本地存储不可用时仍可使用当前页面内的应用域。
   }
-}
-
-export function errorText(cause: unknown): string {
-  return cause instanceof SmwApiError
-    ? `${cause.code}: ${cause.message}`
-    : cause instanceof Error ? cause.message : String(cause);
 }
 
 export function formatMs(value?: number | null): string {

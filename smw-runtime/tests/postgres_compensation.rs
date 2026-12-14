@@ -9,7 +9,7 @@ use sea_orm::{
     ColumnTrait, Database, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
     TransactionTrait,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use smw_runtime::action_worker::{
     ActionExecution, ActionFailure, ActionRegistry, ActionRequest, ActionWorkerConfig,
     JOB_DEAD_LETTER, JOB_PENDING, JOB_RESULT_EVENT_PENDING, JOB_RETRY, JOB_RUNNING, JOB_SKIPPED,
@@ -17,7 +17,9 @@ use smw_runtime::action_worker::{
 };
 use smw_runtime::actor::ActorContext;
 use smw_runtime::clock::{FixedClock, SequentialIdGenerator};
-use smw_runtime::compensation::create_for_instance;
+use smw_runtime::compensation::{
+    CompensationCreateAudit, create_for_instance, create_for_instance_manual,
+};
 use smw_runtime::http_security::HttpTargetPolicy;
 use smw_runtime::runtime::StartCommand;
 use smw_runtime::store::{self, NewDefinitionVersion};
@@ -155,6 +157,487 @@ async fn compensation_jobs_follow_lifo_and_are_idempotent() {
         .await
         .unwrap();
     assert_eq!(skips.len(), 1);
+}
+
+#[tokio::test]
+async fn manual_compensation_creation_audits_actor_reason_and_atomic_rollback() {
+    let Some(db) = connect_for_rank_test().await else {
+        return;
+    };
+    let app = format!("app_manual_audit_{}_{}", std::process::id(), NOW);
+    let (instance_id, version_id) = create_compensation_domain_probe(&db, &app).await;
+    let source_id = runtime_ids();
+    insert_success_job(&db, source_id, &app, instance_id, version_id, "a1", NOW).await;
+    let command_record_id = source_id + 7;
+    smw_api::mo::smw_command::ActiveModel {
+        id: sea_orm::ActiveValue::Set(command_record_id),
+        app_code: sea_orm::ActiveValue::Set(app.clone()),
+        command_id: sea_orm::ActiveValue::Set(format!("manual-audit-command-{source_id}")),
+        instance_id: sea_orm::ActiveValue::Set(Some(instance_id)),
+        command_type: sea_orm::ActiveValue::Set(2),
+        expected_revision: sea_orm::ActiveValue::Set(None),
+        payload_hash: sea_orm::ActiveValue::Set("manual-audit".into()),
+        request_json: sea_orm::ActiveValue::Set(json!({})),
+        actor_json: sea_orm::ActiveValue::Set(json!({"user_id":0})),
+        command_status: sea_orm::ActiveValue::Set(3),
+        result_json: sea_orm::ActiveValue::Set(None),
+        error_code: sea_orm::ActiveValue::Set(None),
+        error_message: sea_orm::ActiveValue::Set(None),
+        source: sea_orm::ActiveValue::Set("test".into()),
+        operator_id: sea_orm::ActiveValue::Set(0),
+        attempt_count: sea_orm::ActiveValue::Set(1),
+        lease_owner: sea_orm::ActiveValue::Set(None),
+        lease_until_ms: sea_orm::ActiveValue::Set(None),
+        started_ms: sea_orm::ActiveValue::Set(Some(NOW)),
+        heartbeat_ms: sea_orm::ActiveValue::Set(None),
+        finished_ms: sea_orm::ActiveValue::Set(Some(NOW)),
+        creater_id: sea_orm::ActiveValue::Set(0),
+        create_ms: sea_orm::ActiveValue::Set(NOW),
+        updater_id: sea_orm::ActiveValue::Set(0),
+        update_ms: sea_orm::ActiveValue::Set(NOW),
+    }
+    .insert(&db)
+    .await
+    .unwrap();
+    smw_api::mo::smw_job::Entity::update_many()
+        .col_expr(
+            smw_api::mo::smw_job::Column::CommandRecordId,
+            sea_orm::sea_query::Expr::value(command_record_id),
+        )
+        .filter(smw_api::mo::smw_job::Column::Id.eq(source_id))
+        .exec(&db)
+        .await
+        .unwrap();
+
+    let alloc_base = runtime_ids();
+    let mut allocated = 0_i64;
+    let mut alloc = || {
+        allocated += 1;
+        Ok(alloc_base + allocated)
+    };
+    let tx = db.begin().await.unwrap();
+    let first = create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: alloc_base,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: "  人工确认需要回滚  ",
+        },
+        &mut alloc,
+        NOW + 10,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(first.job_ids.len(), 1);
+    assert!(first.existing_job_ids.is_empty());
+    let compensation_id = first.job_ids[0];
+
+    let audits = smw_api::mo::smw_audit_log::Entity::find()
+        .filter(smw_api::mo::smw_audit_log::Column::InstanceId.eq(instance_id))
+        .filter(smw_api::mo::smw_audit_log::Column::AuditAction.eq("COMPENSATION_CREATED"))
+        .all(&db)
+        .await
+        .unwrap();
+    assert_eq!(audits.len(), 1);
+    let audit = &audits[0];
+    assert_eq!(audit.actor_id, 42);
+    assert_eq!(audit.actor_subject.as_deref(), Some("user:42"));
+    assert_eq!(audit.reason.as_deref(), Some("人工确认需要回滚"));
+    assert_eq!(audit.audit_category, 7);
+    assert_eq!(audit.definition_version_id, Some(version_id));
+    assert_eq!(audit.command_record_id, Some(command_record_id));
+    assert_eq!(
+        audit.detail_json.as_ref().unwrap()["source_job_ids"],
+        json!([source_id.to_string()])
+    );
+    assert_eq!(
+        audit.detail_json.as_ref().unwrap()["command_record_ids"],
+        json!([command_record_id.to_string()])
+    );
+    assert_eq!(audit.before_json.as_ref().unwrap()["count"], json!(0));
+    assert_eq!(
+        audit.after_json.as_ref().unwrap()["created_job_ids"],
+        json!([compensation_id.to_string()])
+    );
+    assert_eq!(
+        audit.after_json.as_ref().unwrap()["job_ids"],
+        json!([compensation_id.to_string()])
+    );
+
+    // 重复请求不新增来源作业，但每次成功请求都保留独立审计与既有 ID。
+    let second_audit_id = alloc_base + 100;
+    let tx = db.begin().await.unwrap();
+    let second = create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: second_audit_id,
+            actor_id: 43,
+            actor_subject: "service:order-worker",
+            reason: "重复请求也必须留痕",
+        },
+        &mut alloc,
+        NOW + 20,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(second.job_ids.is_empty());
+    assert_eq!(second.existing_job_ids, vec![compensation_id]);
+    let audits = smw_api::mo::smw_audit_log::Entity::find()
+        .filter(smw_api::mo::smw_audit_log::Column::InstanceId.eq(instance_id))
+        .filter(smw_api::mo::smw_audit_log::Column::AuditAction.eq("COMPENSATION_CREATED"))
+        .order_by_asc(smw_api::mo::smw_audit_log::Column::OccurredMs)
+        .all(&db)
+        .await
+        .unwrap();
+    assert_eq!(audits.len(), 2);
+    assert_eq!(audits[1].actor_id, 43);
+    assert_eq!(
+        audits[1].after_json.as_ref().unwrap()["created_count"],
+        json!(0)
+    );
+    assert_eq!(
+        audits[1].after_json.as_ref().unwrap()["existing_job_ids"],
+        json!([compensation_id.to_string()])
+    );
+
+    let before_rejected = compensation_rows(&db, instance_id).await.len();
+    let tx = db.begin().await.unwrap();
+    let empty_reason = create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: alloc_base + 101,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: "   ",
+        },
+        &mut alloc,
+        NOW + 30,
+    )
+    .await;
+    assert!(empty_reason.is_err(), "空原因必须在写计划前拒绝");
+    tx.rollback().await.unwrap();
+
+    let tx = db.begin().await.unwrap();
+    let too_long_reason = "😀".repeat(501);
+    let too_long = create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: alloc_base + 103,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: &too_long_reason,
+        },
+        &mut alloc,
+        NOW + 31,
+    )
+    .await;
+    assert!(too_long.is_err(), "超过 500 个 Unicode 字符必须拒绝");
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        compensation_rows(&db, instance_id).await.len(),
+        before_rejected,
+        "超长原因不得创建计划"
+    );
+
+    let tx = db.begin().await.unwrap();
+    let emoji_reason = "😀".repeat(300);
+    let emoji_accepted = create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: alloc_base + 104,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: &emoji_reason,
+        },
+        &mut alloc,
+        NOW + 32,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        emoji_accepted.job_ids.is_empty(),
+        "来源已去重，但请求应通过"
+    );
+    let emoji_audit = smw_api::mo::smw_audit_log::Entity::find_by_id(alloc_base + 104)
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(emoji_audit.reason.as_deref(), Some(emoji_reason.as_str()));
+
+    let tx = db.begin().await.unwrap();
+    let forbidden = create_for_instance_manual(
+        &tx,
+        "other-app",
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: alloc_base + 102,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: "跨应用",
+        },
+        &mut alloc,
+        NOW + 30,
+    )
+    .await;
+    assert_eq!(forbidden.unwrap_err().code(), "SMW_APP_DOMAIN_FORBIDDEN");
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        compensation_rows(&db, instance_id).await.len(),
+        before_rejected
+    );
+
+    // 人为让审计 ID 冲突：计划 INSERT 已执行，随后审计失败，整个事务回滚。
+    let source_id_2 = runtime_ids();
+    insert_success_job(
+        &db,
+        source_id_2,
+        &app,
+        instance_id,
+        version_id,
+        "a2",
+        NOW + 2,
+    )
+    .await;
+    let tx = db.begin().await.unwrap();
+    let duplicate_audit = create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: audit.id,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: "审计冲突必须回滚计划",
+        },
+        &mut alloc,
+        NOW + 40,
+    )
+    .await;
+    assert!(duplicate_audit.is_err(), "重复审计主键必须使整笔请求失败");
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        compensation_rows(&db, instance_id).await.len(),
+        before_rejected,
+        "回滚不得留下第三个补偿作业"
+    );
+    let created_audits = smw_api::mo::smw_audit_log::Entity::find()
+        .filter(smw_api::mo::smw_audit_log::Column::InstanceId.eq(instance_id))
+        .filter(smw_api::mo::smw_audit_log::Column::AuditAction.eq("COMPENSATION_CREATED"))
+        .count(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        created_audits, 3,
+        "失败请求不能留下成功审计；emoji 合法请求应留痕"
+    );
+
+    // 自动规划仍走 system 路径，不产生 COMPENSATION_CREATED 人工审计。
+    let source_id_3 = runtime_ids();
+    insert_success_job(
+        &db,
+        source_id_3,
+        &app,
+        instance_id,
+        version_id,
+        "a1",
+        NOW + 3,
+    )
+    .await;
+    let tx = db.begin().await.unwrap();
+    create_for_instance(&tx, instance_id, &mut alloc, NOW + 50)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let automatic_audits = smw_api::mo::smw_audit_log::Entity::find()
+        .filter(smw_api::mo::smw_audit_log::Column::InstanceId.eq(instance_id))
+        .filter(smw_api::mo::smw_audit_log::Column::AuditAction.eq("COMPENSATION_CREATED"))
+        .count(&db)
+        .await
+        .unwrap();
+    assert_eq!(automatic_audits, 3);
+}
+
+#[test]
+fn compensation_reason_whitespace_contract_matches_shared_vectors() {
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../smw-web/src/pages/compensationReasonVectors.json"
+    ))
+    .unwrap();
+    let whitespace = vectors["whiteSpaceCodePoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_u64().unwrap() as u32)
+        .collect::<Vec<_>>();
+    let not_whitespace = vectors["notWhiteSpaceCodePoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_u64().unwrap() as u32)
+        .collect::<Vec<_>>();
+    for cp in whitespace {
+        let ch = char::from_u32(cp).unwrap();
+        assert!(
+            smw_runtime::compensation::is_compensation_reason_whitespace(ch),
+            "U+{cp:04X}"
+        );
+        assert_eq!(
+            smw_runtime::compensation::normalize_compensation_reason(&format!("{ch}原因{ch}")),
+            "原因"
+        );
+    }
+    for cp in not_whitespace {
+        let ch = char::from_u32(cp).unwrap();
+        assert!(
+            !smw_runtime::compensation::is_compensation_reason_whitespace(ch),
+            "U+{cp:04X}"
+        );
+        let input = format!("{ch}原因{ch}");
+        assert_eq!(
+            smw_runtime::compensation::normalize_compensation_reason(&input),
+            input
+        );
+    }
+    for sample in vectors["samples"].as_array().unwrap() {
+        let raw = sample["raw"].as_str().unwrap();
+        let normalized = sample["normalized"].as_str().unwrap();
+        assert_eq!(
+            smw_runtime::compensation::normalize_compensation_reason(raw),
+            normalized,
+            "{}",
+            sample["name"]
+        );
+        assert_eq!(
+            normalized.chars().count(),
+            sample["length"].as_u64().unwrap() as usize
+        );
+    }
+}
+
+#[tokio::test]
+async fn manual_compensation_reason_unicode_boundaries_are_normalized_in_audit() {
+    let Some(db) = connect_for_rank_test().await else {
+        return;
+    };
+    let app = format!("app_reason_unicode_{}_{}", std::process::id(), NOW);
+    let (instance_id, version_id) = create_compensation_domain_probe(&db, &app).await;
+    insert_success_job(&db, runtime_ids(), &app, instance_id, version_id, "a1", NOW).await;
+    let base = runtime_ids();
+    let mut allocated = 0_i64;
+    let mut next_id = || {
+        allocated += 1;
+        Ok(base + allocated)
+    };
+
+    let n85_reason = format!(" \u{0085}{}\u{0085} ", "x".repeat(500));
+    let tx = db.begin().await.unwrap();
+    create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: base,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: &n85_reason,
+        },
+        &mut next_id,
+        NOW,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let audit = smw_api::mo::smw_audit_log::Entity::find_by_id(base)
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(audit.reason.as_deref(), Some("x".repeat(500).as_str()));
+
+    let before = compensation_rows(&db, instance_id).await.len();
+    let bom_too_long = format!("\u{FEFF}{}\u{FEFF}", "x".repeat(500));
+    let tx = db.begin().await.unwrap();
+    let rejected = create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: base + 10,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: &bom_too_long,
+        },
+        &mut next_id,
+        NOW + 1,
+    )
+    .await;
+    assert!(rejected.is_err(), "U+FEFF 不属于首尾空白，502 字符必须拒绝");
+    tx.rollback().await.unwrap();
+    assert_eq!(compensation_rows(&db, instance_id).await.len(), before);
+    assert!(
+        smw_api::mo::smw_audit_log::Entity::find_by_id(base + 10)
+            .one(&db)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let tx = db.begin().await.unwrap();
+    create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: base + 11,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: "\u{FEFF}",
+        },
+        &mut next_id,
+        NOW + 2,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let bom_audit = smw_api::mo::smw_audit_log::Entity::find_by_id(base + 11)
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(bom_audit.reason.as_deref(), Some("\u{FEFF}"));
+
+    let tx = db.begin().await.unwrap();
+    let only_n85 = create_for_instance_manual(
+        &tx,
+        &app,
+        instance_id,
+        CompensationCreateAudit {
+            audit_id: base + 12,
+            actor_id: 42,
+            actor_subject: "user:42",
+            reason: " \u{0085} ",
+        },
+        &mut next_id,
+        NOW + 3,
+    )
+    .await;
+    assert!(only_n85.is_err(), "统一集合内的纯空白必须视为空原因");
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
@@ -685,11 +1168,15 @@ async fn uncommitted_claim_serializes_and_legacy_null_source_still_blocked_by_ru
 }
 
 #[tokio::test]
-async fn empty_prequery_domain_lock_covers_later_incremental_plan() {
+async fn empty_prequery_domain_lock_covers_later_committed_plain_action() {
     let Some(db) = connect_for_rank_test().await else {
         return;
     };
     let app = format!("app_domain_{}_{}", std::process::id(), NOW);
+
+    // 本用例只证明普通到期动作（job_kind=3）在 A 持锁期间提交后，
+    // 等待者 B 能在获锁后的新查询中看到它。它不创建也不声称覆盖
+    // create_for_instance 生成的 job_kind=4 补偿计划；真实计划见下一个用例。
 
     // A 的领取事务在查询前取得域锁；即使没有任何作业也不例外。
     let tx_a = db.begin().await.unwrap();
@@ -717,8 +1204,9 @@ async fn empty_prequery_domain_lock_covers_later_incremental_plan() {
     let other_task = tokio::spawn(async move { claim_in_tx(&db_other, &other, "other").await });
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!other_task.is_finished(), "所有 app 必须共享互斥域");
-    // A 持锁期间由第三连接真实插入并提交一个到期普通作业。B 必须等锁，
-    // 并在 A 提交后的新查询中看到该行（普通动作不被 compensation guard 过滤）。
+    // A 持锁期间由第三连接真实插入并提交一个到期普通作业（job_kind=3）。
+    // B 必须等锁，并在 A 提交后的新查询中看到该行；普通动作不被
+    // compensation guard 过滤，本断言与 job_kind=4 补偿计划无关。
     let inserted_id = runtime_ids();
     let probe = create_rank_probe_instance(&db, &app).await;
     let tx_c = db.begin().await.unwrap();
@@ -740,6 +1228,198 @@ async fn empty_prequery_domain_lock_covers_later_incremental_plan() {
     assert!(
         after.iter().any(|job| job.id == inserted_id),
         "等待者获锁后必须看见持锁期间提交的新作业"
+    );
+}
+
+#[tokio::test]
+async fn empty_prequery_domain_lock_covers_later_real_compensation_plan() {
+    let Some(db) = connect_for_rank_test().await else {
+        return;
+    };
+    let unique = format!("app_real_domain_{}_{}", std::process::id(), NOW);
+    let app = unique;
+    let (instance_id, version_id) = create_compensation_domain_probe(&db, &app).await;
+    let source_a1 = runtime_ids();
+    let source_a2 = runtime_ids();
+
+    // A 在任何来源动作和补偿计划出现之前执行空域预查询，但仍须持有
+    // 全局领取域锁直到事务提交。不断言整个 app 为空，只关注本实例。
+    let tx_a = db.begin().await.unwrap();
+    let before = claim_due_jobs(
+        &tx_a,
+        NOW + 1_000,
+        NOW + 60_000,
+        "real-domain-a",
+        20,
+        Some(&app),
+    )
+    .await
+    .unwrap();
+    assert!(
+        before.iter().all(|job| job.instance_id != instance_id),
+        "A 预查询时本实例还没有可领取作业"
+    );
+
+    let db_b = db.clone();
+    let app_b = app.clone();
+    let pending_b = tokio::spawn(async move {
+        let tx = db_b.begin().await.unwrap();
+        let result = claim_due_jobs(
+            &tx,
+            NOW + 1_000,
+            NOW + 60_000,
+            "real-domain-b",
+            20,
+            Some(&app_b),
+        )
+        .await;
+        tx.commit().await.unwrap();
+        result
+    });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(!pending_b.is_finished(), "A 持锁时 B 必须等待");
+
+    // 第三连接在 A 持锁期间提交两个真实成功的正向来源动作，并调用
+    // create_for_instance 生成、提交真实补偿计划。这里不手写 job_kind=4。
+    let tx_c = db.begin().await.unwrap();
+    insert_success_job(
+        &tx_c,
+        source_a1,
+        &app,
+        instance_id,
+        version_id,
+        "a1",
+        NOW + 1,
+    )
+    .await;
+    insert_success_job(
+        &tx_c,
+        source_a2,
+        &app,
+        instance_id,
+        version_id,
+        "a2",
+        NOW + 2,
+    )
+    .await;
+    let planned = create_for_instance(&tx_c, instance_id, || Ok(runtime_ids()), NOW + 10)
+        .await
+        .unwrap();
+    assert_eq!(planned.len(), 2, "两个已映射来源各生成一条补偿");
+    tx_c.commit().await.unwrap();
+
+    // C 已提交而 A 尚未提交：B 仍未完成，直接证明计划在 A 持锁期间
+    // 已经提交，且等待者不能在 A 释放域锁前完成候选查询/领取。
+    assert!(
+        !pending_b.is_finished(),
+        "补偿计划提交后 A 仍持锁，B 必须继续等待"
+    );
+
+    let rows = compensation_rows(&db, instance_id).await;
+    assert_eq!(rows.len(), 2);
+    let c1 = rows
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c1"))
+        .expect("真实计划必须包含 c1");
+    let c2 = rows
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c2"))
+        .expect("真实计划必须包含 c2");
+    assert_eq!(c1.job_kind, 4);
+    assert_eq!(c2.job_kind, 4);
+    assert_eq!(c1.compensation_for_job_id, Some(source_a1));
+    assert_eq!(c2.compensation_for_job_id, Some(source_a2));
+    assert_eq!(c1.idempotency_key, format!("compensate:{source_a1}"));
+    assert_eq!(c2.idempotency_key, format!("compensate:{source_a2}"));
+    assert!(planned.contains(&c1.id) && planned.contains(&c2.id));
+    assert!(
+        c2.next_attempt_ms < c1.next_attempt_ms,
+        "后完成的 a2 对应 c2，LIFO 排名必须早于 c1: c2={:?}, c1={:?}",
+        c2.next_attempt_ms,
+        c1.next_attempt_ms
+    );
+    assert!(c1.next_attempt_ms <= Some(NOW + 1_000));
+    assert!(c2.next_attempt_ms <= Some(NOW + 1_000));
+
+    for (source_id, source_action) in [(source_a1, "a1"), (source_a2, "a2")] {
+        let source = smw_api::mo::smw_job::Entity::find_by_id(source_id)
+            .one(&db)
+            .await
+            .unwrap()
+            .expect("真实正向来源作业必须已提交");
+        assert_eq!(source.job_kind, 3);
+        assert_eq!(source.job_status, JOB_SUCCEEDED);
+        assert_eq!(source.action_id.as_deref(), Some(source_action));
+        assert_eq!(source.compensation_for_job_id, None);
+    }
+
+    let version = smw_api::mo::smw_definition_version::Entity::find_by_id(version_id)
+        .one(&db)
+        .await
+        .unwrap()
+        .expect("流程版本必须存在");
+    let definition: smw_core::model::ProcessDefinition =
+        serde_json::from_value(version.definition_json).unwrap();
+    for (source_action, compensation_action) in [("a1", "c1"), ("a2", "c2")] {
+        assert!(
+            definition.compensations.iter().any(|mapping| {
+                mapping.action_id == source_action
+                    && mapping.compensation_action_id == compensation_action
+            }),
+            "来源动作 {source_action} 必须声明到 {compensation_action} 的补偿映射"
+        );
+    }
+
+    tx_a.commit().await.unwrap();
+    let after_b = tokio::time::timeout(Duration::from_secs(10), pending_b)
+        .await
+        .expect("B 必须在 A 提交后完成")
+        .unwrap()
+        .unwrap();
+    let claimed_for_instance = after_b
+        .iter()
+        .filter(|job| job.instance_id == instance_id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        claimed_for_instance.len(),
+        1,
+        "无 running 时只能领取 LIFO 最前的一条: {claimed_for_instance:?}"
+    );
+    assert_eq!(claimed_for_instance[0].id, c2.id);
+    assert_eq!(claimed_for_instance[0].job_kind, 4);
+    assert_eq!(
+        claimed_for_instance[0].compensation_for_job_id,
+        Some(source_a2)
+    );
+    assert!(
+        after_b.iter().all(|job| job.id != c1.id),
+        "c2 已被 B 领取为 running，c1 不得同批或并行领取"
+    );
+
+    let blocked = claim_in_tx_at(&db, &app, "real-domain-c", NOW + 2_000).await;
+    assert!(
+        blocked.iter().all(|job| job.id != c1.id),
+        "c2 running 时后续领取事务必须被 running 互斥挡住，不能领取 c1"
+    );
+    let c2_running = smw_api::mo::smw_job::Entity::find_by_id(c2.id)
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(c2_running.job_status, JOB_RUNNING);
+    assert_eq!(c2_running.lease_owner.as_deref(), Some("real-domain-b"));
+
+    set_job_status(&db, c2.id, JOB_SUCCEEDED).await;
+    let after_success = claim_in_tx_at(&db, &app, "real-domain-d", NOW + 3_000).await;
+    let claimed_for_instance = after_success
+        .iter()
+        .filter(|job| job.instance_id == instance_id)
+        .collect::<Vec<_>>();
+    assert_eq!(claimed_for_instance.len(), 1);
+    assert_eq!(claimed_for_instance[0].id, c1.id);
+    assert_eq!(
+        claimed_for_instance[0].compensation_for_job_id,
+        Some(source_a1)
     );
 }
 
@@ -858,6 +1538,81 @@ async fn create_rank_probe_instance(db: &DatabaseConnection, app: &str) -> (i64,
         .unwrap_or(ids + 1);
     tx.commit().await.unwrap();
     (instance_id, version_id)
+}
+
+/// 真实补偿域锁探针：定义包含 a1/a2 -> c1/c2 映射，start 不产生 entry
+/// 动作，因此新实例在插入来源前没有成功正向作业或历史补偿。
+async fn create_compensation_domain_probe(db: &DatabaseConnection, app: &str) -> (i64, i64) {
+    let ids = runtime_ids();
+    let key = format!("real_domain_probe_{ids}");
+    let version_id = ids + 1;
+    let definition: smw_core::model::ProcessDefinition = serde_json::from_value(json!({
+        "schema_version":1,"app_code":app,"process_key":key,"name":"真实补偿域锁探测",
+        "states":[
+            {"id":"__start","kind":"initial","name":"开始"},
+            {"id":"waiting","kind":"simple","name":"等待"}
+        ],
+        "transitions":[{"id":"start","source":"__start","target":"waiting","trigger":{"kind":"automatic"}}],
+        "actions":[
+            {"id":"a1","name":"正向1","kind":"rust","handler_code":"a1"},
+            {"id":"a2","name":"正向2","kind":"rust","handler_code":"a2"},
+            {"id":"c1","name":"补偿1","kind":"rust","handler_code":"c1"},
+            {"id":"c2","name":"补偿2","kind":"rust","handler_code":"c2"}
+        ],
+        "compensations":[
+            {"id":"k1","action_id":"a1","compensation_action_id":"c1"},
+            {"id":"k2","action_id":"a2","compensation_action_id":"c2"}
+        ]
+    }))
+    .unwrap();
+    let runtime = runtime_for_claim_test(ids);
+    let tx = db.begin().await.unwrap();
+    store::insert_definition_with_version(
+        &tx,
+        NewDefinitionVersion {
+            app_code: app,
+            process_key: &key,
+            name: &definition.name,
+            definition: &definition,
+            version_no: 1,
+            published: true,
+            operator_id: 0,
+            now_ms: NOW,
+            id: version_id,
+            definition_id: ids,
+        },
+    )
+    .await
+    .unwrap();
+    let started = runtime
+        .start(
+            &tx,
+            StartCommand {
+                app_code: app.into(),
+                process_key: key,
+                definition_version: Some(1),
+                command_id: format!("real-domain-probe-start-{ids}"),
+                business_key: None,
+                input: json!({}),
+                variables: json!({}),
+                depth: Some(0),
+            },
+            &ActorContext::user(0),
+        )
+        .await
+        .unwrap();
+    let instance_id = started.result["instance_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let started_version_id = started.result["definition_version_id"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .unwrap_or(version_id);
+    tx.commit().await.unwrap();
+    assert_eq!(started_version_id, version_id);
+    (instance_id, started_version_id)
 }
 
 async fn insert_probe_action<C: sea_orm::ConnectionTrait>(
@@ -1885,8 +2640,8 @@ async fn compensation_pause_confirm_and_skip_require_reason_and_audit() {
     assert_eq!(audits[3].audit_action, "SKIP_COMPENSATION");
 }
 
-async fn insert_success_job(
-    db: &sea_orm::DatabaseConnection,
+async fn insert_success_job<C: sea_orm::ConnectionTrait>(
+    db: &C,
     id: i64,
     app: &str,
     instance_id: i64,
@@ -1898,8 +2653,8 @@ async fn insert_success_job(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn insert_finished_job(
-    db: &sea_orm::DatabaseConnection,
+async fn insert_finished_job<C: sea_orm::ConnectionTrait>(
+    db: &C,
     id: i64,
     app: &str,
     instance_id: i64,

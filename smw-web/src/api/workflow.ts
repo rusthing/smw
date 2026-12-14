@@ -1,7 +1,7 @@
 import { get, post } from './client';
 import type {
-  CommandPage, CommandRecord, CommandResult, CompensationOperation, CompensationPage, DefinitionPage,
-  DefinitionVersionPage, EndpointPage, HistoryPage, InstanceAdminAction,
+  CommandPage, CommandRecord, CommandResult, CompensationCreateResult, CompensationOperation,
+  CompensationPage, DefinitionPage, DefinitionVersionPage, EndpointPage, HistoryPage, InstanceAdminAction,
   InstanceAdminResult, InstanceDetail, InstanceLinkPage, InstancePage,
   RetrySubprocessResultResult,
   TrialResult, ValidationResult,
@@ -105,6 +105,11 @@ export const workflowApi = {
     const params = new URLSearchParams({ app_code: appCode });
     return get<CompensationPage>(`/smw/instance/${encodeURIComponent(instanceId)}/compensations?${params}`);
   },
+  createCompensations: (instanceId: string, input: { app_code: string; reason: string }) =>
+    post<CompensationCreateResult>(
+      `/smw/instance/${encodeURIComponent(instanceId)}/compensate`,
+      input,
+    ),
   instanceLinks: (appCode: string, instanceId: string) => {
     const params = new URLSearchParams({ app_code: appCode });
     return get<InstanceLinkPage>(`/smw/instance/${encodeURIComponent(instanceId)}/links?${params}`);

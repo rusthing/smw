@@ -22,6 +22,8 @@ export interface HistoryTrailProps {
   instanceId: string;
   /** 实例 revision 变化后重新加载最新历史。 */
   currentRevision: number;
+  /** 不改变 revision 的审计操作可显式触发刷新。 */
+  refreshToken?: number;
   onReplayChange: (frame?: ReplayFrame) => void;
   onLatestTransitionChange: (transitionId?: string) => void;
 }
@@ -29,7 +31,8 @@ export interface HistoryTrailProps {
 const PAGE_SIZE = 100;
 
 export default function HistoryTrail({
-  appCode, instanceId, currentRevision, onReplayChange, onLatestTransitionChange,
+  appCode, instanceId, currentRevision, refreshToken = 0,
+  onReplayChange, onLatestTransitionChange,
 }: HistoryTrailProps) {
   const [records, setRecords] = useState<TransitionRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -87,8 +90,8 @@ export default function HistoryTrail({
   useEffect(() => {
     void loadInitial();
     return () => { requestId.current += 1; };
-    // currentRevision 是显式刷新信号；instance/app 变化也会重新加载。
-  }, [loadInitial, currentRevision]);
+    // currentRevision/refreshToken 是显式刷新信号；instance/app 变化也会重新加载。
+  }, [loadInitial, currentRevision, refreshToken]);
 
   const loadOlder = async () => {
     if (!cursor || loadingOlder) return;

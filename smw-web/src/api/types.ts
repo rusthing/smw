@@ -185,6 +185,13 @@ export interface CompensationPage {
   items: CompensationJob[];
 }
 
+export interface CompensationCreateResult {
+  job_ids: string[];
+  created_count: number;
+  existing_job_ids: string[];
+  existing_count: number;
+}
+
 export interface InstanceLink {
   id: string;
   child_instance_id: string;

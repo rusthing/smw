@@ -26,9 +26,13 @@ export interface CommandHistoryPanelProps {
   /** 传入时只查询该实例；不传则提供实例 ID 输入，用于运维中心式查询。 */
   instanceId?: string;
   pageSize?: number;
+  /** 补偿创建等不改变实例 revision 的审计操作可显式触发刷新。 */
+  refreshToken?: number;
 }
 
-export default function CommandHistoryPanel({ appCode, instanceId, pageSize = 10 }: CommandHistoryPanelProps) {
+export default function CommandHistoryPanel({
+  appCode, instanceId, pageSize = 10, refreshToken = 0,
+}: CommandHistoryPanelProps) {
   const [commandId, setCommandId] = useState('');
   const [status, setStatus] = useState<number>();
   const [rows, setRows] = useState<CommandRecord[]>([]);
@@ -70,9 +74,9 @@ export default function CommandHistoryPanel({ appCode, instanceId, pageSize = 10
     setPage(1);
     void load(1);
     return () => { requestId.current += 1; };
-    // 仅在实例/应用变化时自动重置；commandId/status 通过“查询”按钮提交。
+    // 实例/应用变化或显式审计刷新时重置；commandId/status 通过“查询”按钮提交。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appCode, instanceId]);
+  }, [appCode, instanceId, refreshToken]);
 
   const columns: ColumnsType<CommandRecord> = [
     {
