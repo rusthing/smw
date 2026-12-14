@@ -1328,9 +1328,17 @@ async fn converge_failed_parent<C: Clock, I: IdGenerator>(
     if let Some(object) = detail.as_object_mut() {
         object.insert(
             "compensation_job_ids".into(),
-            json!(compensation_job_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>()),
+            json!(
+                compensation_job_ids
+                    .iter()
+                    .map(|id| id.to_string())
+                    .collect::<Vec<_>>()
+            ),
         );
-        object.insert("compensation_requested".into(), json!(!compensation_job_ids.is_empty()));
+        object.insert(
+            "compensation_requested".into(),
+            json!(!compensation_job_ids.is_empty()),
+        );
     }
     // 先关闭当前 link，避免随后的失败取消传播再次按 cancel_policy 改写它。
     mark_link(

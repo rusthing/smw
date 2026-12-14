@@ -1430,8 +1430,7 @@ pub async fn skip_job<C: ConnectionTrait>(
             instance.id, instance.instance_status, job_id
         )));
     }
-    if job.error_class.as_deref() == Some("RESULT_EVENT_STEP_LIMIT")
-        && job.response_json.is_some()
+    if job.error_class.as_deref() == Some("RESULT_EVENT_STEP_LIMIT") && job.response_json.is_some()
     {
         // 外部动作已经成功，只是结果事件超限。普通 skip 会改写 finished_ms
         // 并把它从补偿完成集合排除；只能重试结果回灌或走显式补偿流程。

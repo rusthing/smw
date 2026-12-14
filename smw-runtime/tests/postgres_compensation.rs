@@ -1,16 +1,19 @@
 //! 补偿作业真实 PostgreSQL 测试。
 
 use std::sync::Arc;
-use std::time::Duration;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use sea_orm::{ColumnTrait, Database, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, TransactionTrait};
+use sea_orm::{
+    ColumnTrait, Database, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
+    TransactionTrait,
+};
 use serde_json::json;
 use smw_runtime::action_worker::{
     ActionExecution, ActionFailure, ActionRegistry, ActionRequest, ActionWorkerConfig,
-    JOB_DEAD_LETTER, JOB_PENDING, JOB_RESULT_EVENT_PENDING, JOB_RETRY, JOB_RUNNING,
-    JOB_SKIPPED, JOB_SUCCEEDED, RustActionHandler, claim_due_jobs, retry_job, scan_once, skip_job,
+    JOB_DEAD_LETTER, JOB_PENDING, JOB_RESULT_EVENT_PENDING, JOB_RETRY, JOB_RUNNING, JOB_SKIPPED,
+    JOB_SUCCEEDED, RustActionHandler, claim_due_jobs, retry_job, scan_once, skip_job,
 };
 use smw_runtime::actor::ActorContext;
 use smw_runtime::clock::{FixedClock, SequentialIdGenerator};
@@ -156,8 +159,12 @@ async fn compensation_jobs_follow_lifo_and_are_idempotent() {
 
 #[tokio::test]
 async fn compensation_claim_is_strictly_serial_until_predecessor_succeeds_or_skips() {
-    let Ok(url) = std::env::var("SMW_TEST_DATABASE_URL") else { return; };
-    if url.is_empty() { return; }
+    let Ok(url) = std::env::var("SMW_TEST_DATABASE_URL") else {
+        return;
+    };
+    if url.is_empty() {
+        return;
+    }
     let db = Database::connect(url).await.unwrap();
     let unique = format!("comp_serial_{}_{}", std::process::id(), NOW);
     let app = format!("app_{unique}");
@@ -184,17 +191,45 @@ async fn compensation_claim_is_strictly_serial_until_predecessor_succeeds_or_ski
     })).unwrap();
     let runtime = runtime_for_claim_test(ids);
     let tx = db.begin().await.unwrap();
-    store::insert_definition_with_version(&tx, NewDefinitionVersion {
-        app_code: &app, process_key: &key, name: &definition.name, definition: &definition,
-        version_no: 1, published: true, operator_id: 0, now_ms: NOW,
-        id: version_id, definition_id: ids,
-    }).await.unwrap();
-    let started = runtime.start(&tx, StartCommand {
-        app_code: app.clone(), process_key: key, definition_version: Some(1),
-        command_id: format!("start-{unique}"), business_key: None,
-        input: json!({}), variables: json!({}), depth: Some(0),
-    }, &ActorContext::user(0)).await.unwrap();
-    let instance_id = started.result["instance_id"].as_str().unwrap().parse::<i64>().unwrap();
+    store::insert_definition_with_version(
+        &tx,
+        NewDefinitionVersion {
+            app_code: &app,
+            process_key: &key,
+            name: &definition.name,
+            definition: &definition,
+            version_no: 1,
+            published: true,
+            operator_id: 0,
+            now_ms: NOW,
+            id: version_id,
+            definition_id: ids,
+        },
+    )
+    .await
+    .unwrap();
+    let started = runtime
+        .start(
+            &tx,
+            StartCommand {
+                app_code: app.clone(),
+                process_key: key,
+                definition_version: Some(1),
+                command_id: format!("start-{unique}"),
+                business_key: None,
+                input: json!({}),
+                variables: json!({}),
+                depth: Some(0),
+            },
+            &ActorContext::user(0),
+        )
+        .await
+        .unwrap();
+    let instance_id = started.result["instance_id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
     tx.commit().await.unwrap();
 
     let a1 = ids + 100;
@@ -202,21 +237,45 @@ async fn compensation_claim_is_strictly_serial_until_predecessor_succeeds_or_ski
     insert_success_job(&db, a1, &app, instance_id, version_id, "a1", NOW + 1).await;
     insert_success_job(&db, a2, &app, instance_id, version_id, "a2", NOW + 2).await;
     let tx = db.begin().await.unwrap();
-    create_for_instance(&tx, instance_id, || Ok(runtime_ids()), NOW + 10).await.unwrap();
+    create_for_instance(&tx, instance_id, || Ok(runtime_ids()), NOW + 10)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let compensations = compensation_rows(&db, instance_id).await;
-    let c1 = compensations.iter().find(|job| job.action_id.as_deref() == Some("c1")).unwrap();
-    let c2 = compensations.iter().find(|job| job.action_id.as_deref() == Some("c2")).unwrap();
+    let c1 = compensations
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c1"))
+        .unwrap();
+    let c2 = compensations
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c2"))
+        .unwrap();
 
     let claim = || async {
         let tx = db.begin().await.unwrap();
-        let jobs = claim_due_jobs(&tx, NOW + 1_000, NOW + 60_000, "serial-test", 20, Some(&app)).await.unwrap();
+        let jobs = claim_due_jobs(
+            &tx,
+            NOW + 1_000,
+            NOW + 60_000,
+            "serial-test",
+            20,
+            Some(&app),
+        )
+        .await
+        .unwrap();
         tx.commit().await.unwrap();
         jobs
     };
-    let (claim_a, claim_b) = tokio::join!(claim_in_tx(&db, &app, "serial-a"), claim_in_tx(&db, &app, "serial-b"));
+    let (claim_a, claim_b) = tokio::join!(
+        claim_in_tx(&db, &app, "serial-a"),
+        claim_in_tx(&db, &app, "serial-b")
+    );
     let mut claimed = [claim_a.unwrap(), claim_b.unwrap()].concat();
-    assert_eq!(claimed.len(), 1, "两个 worker 并发只能有一个领到 LIFO 第一项");
+    assert_eq!(
+        claimed.len(),
+        1,
+        "两个 worker 并发只能有一个领到 LIFO 第一项"
+    );
     assert_eq!(claimed.pop().unwrap().id, c2.id);
     assert!(claim().await.is_empty(), "c2 running 时 c1 不可领取");
 
@@ -254,7 +313,9 @@ async fn compensation_claim_is_strictly_serial_until_predecessor_succeeds_or_ski
 
 #[tokio::test]
 async fn null_finished_rank_matches_claim_and_predecessor_is_instance_scoped() {
-    let Some(db) = connect_for_rank_test().await else { return; };
+    let Some(db) = connect_for_rank_test().await else {
+        return;
+    };
     let unique = format!("comp_rank_{}_{}", std::process::id(), NOW);
     let app = format!("app_{unique}");
     let key = format!("p_{unique}");
@@ -283,21 +344,51 @@ async fn null_finished_rank_matches_claim_and_predecessor_is_instance_scoped() {
     })).unwrap();
     let runtime = runtime_for_claim_test(ids);
     let tx = db.begin().await.unwrap();
-    store::insert_definition_with_version(&tx, NewDefinitionVersion {
-        app_code: &app, process_key: &key, name: &definition.name, definition: &definition,
-        version_no: 1, published: true, operator_id: 0, now_ms: NOW,
-        id: version_id, definition_id: ids,
-    }).await.unwrap();
+    store::insert_definition_with_version(
+        &tx,
+        NewDefinitionVersion {
+            app_code: &app,
+            process_key: &key,
+            name: &definition.name,
+            definition: &definition,
+            version_no: 1,
+            published: true,
+            operator_id: 0,
+            now_ms: NOW,
+            id: version_id,
+            definition_id: ids,
+        },
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     let mut instance_ids = Vec::new();
     for suffix in ["one", "two"] {
-        let started = runtime.start(&db, StartCommand {
-            app_code: app.clone(), process_key: key.clone(), definition_version: Some(1),
-            command_id: format!("start-{unique}-{suffix}"), business_key: None,
-            input: json!({}), variables: json!({}), depth: Some(0),
-        }, &ActorContext::user(0)).await.unwrap();
-        instance_ids.push(started.result["instance_id"].as_str().unwrap().parse::<i64>().unwrap());
+        let started = runtime
+            .start(
+                &db,
+                StartCommand {
+                    app_code: app.clone(),
+                    process_key: key.clone(),
+                    definition_version: Some(1),
+                    command_id: format!("start-{unique}-{suffix}"),
+                    business_key: None,
+                    input: json!({}),
+                    variables: json!({}),
+                    depth: Some(0),
+                },
+                &ActorContext::user(0),
+            )
+            .await
+            .unwrap();
+        instance_ids.push(
+            started.result["instance_id"]
+                .as_str()
+                .unwrap()
+                .parse::<i64>()
+                .unwrap(),
+        );
     }
 
     for instance_id in &instance_ids {
@@ -307,30 +398,66 @@ async fn null_finished_rank_matches_claim_and_predecessor_is_instance_scoped() {
         insert_success_job(&db, a2, &app, *instance_id, version_id, "a2", NOW + 1).await;
         for source_id in [a1, a2] {
             smw_api::mo::smw_job::Entity::update_many()
-                .col_expr(smw_api::mo::smw_job::Column::CreateMs, sea_orm::sea_query::Expr::value(100))
+                .col_expr(
+                    smw_api::mo::smw_job::Column::CreateMs,
+                    sea_orm::sea_query::Expr::value(100),
+                )
                 .filter(smw_api::mo::smw_job::Column::Id.eq(source_id))
-                .exec(&db).await.unwrap();
+                .exec(&db)
+                .await
+                .unwrap();
         }
         smw_api::mo::smw_job::Entity::update_many()
-            .col_expr(smw_api::mo::smw_job::Column::FinishedMs, sea_orm::sea_query::Expr::value(Option::<i64>::None))
+            .col_expr(
+                smw_api::mo::smw_job::Column::FinishedMs,
+                sea_orm::sea_query::Expr::value(Option::<i64>::None),
+            )
             .filter(smw_api::mo::smw_job::Column::Id.eq(a1))
-            .exec(&db).await.unwrap();
+            .exec(&db)
+            .await
+            .unwrap();
         smw_api::mo::smw_job::Entity::update_many()
-            .col_expr(smw_api::mo::smw_job::Column::FinishedMs, sea_orm::sea_query::Expr::value(Some(100_i64)))
+            .col_expr(
+                smw_api::mo::smw_job::Column::FinishedMs,
+                sea_orm::sea_query::Expr::value(Some(100_i64)),
+            )
             .filter(smw_api::mo::smw_job::Column::Id.eq(a2))
-            .exec(&db).await.unwrap();
+            .exec(&db)
+            .await
+            .unwrap();
         let tx = db.begin().await.unwrap();
-        create_for_instance(&tx, *instance_id, || Ok(runtime_ids()), NOW + 10).await.unwrap();
+        create_for_instance(&tx, *instance_id, || Ok(runtime_ids()), NOW + 10)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
     }
 
     let rows_one = compensation_rows(&db, instance_ids[0]).await;
     let rows_two = compensation_rows(&db, instance_ids[1]).await;
-    let c1_one = rows_one.iter().find(|job| job.action_id.as_deref() == Some("c1")).unwrap().clone();
-    let c2_one = rows_one.iter().find(|job| job.action_id.as_deref() == Some("c2")).unwrap().clone();
-    let c1_two = rows_two.iter().find(|job| job.action_id.as_deref() == Some("c1")).unwrap().clone();
-    let c2_two = rows_two.iter().find(|job| job.action_id.as_deref() == Some("c2")).unwrap().clone();
-    assert!(c2_one.next_attempt_ms < c1_one.next_attempt_ms, "计划必须把 rank 更大的 c2 排在前面");
+    let c1_one = rows_one
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c1"))
+        .unwrap()
+        .clone();
+    let c2_one = rows_one
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c2"))
+        .unwrap()
+        .clone();
+    let c1_two = rows_two
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c1"))
+        .unwrap()
+        .clone();
+    let c2_two = rows_two
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c2"))
+        .unwrap()
+        .clone();
+    assert!(
+        c2_one.next_attempt_ms < c1_one.next_attempt_ms,
+        "计划必须把 rank 更大的 c2 排在前面"
+    );
     assert!(c2_two.next_attempt_ms < c1_two.next_attempt_ms);
 
     let claimed = claim_in_tx_at(&db, &app, "rank-a", NOW + 1_000).await;
@@ -341,25 +468,43 @@ async fn null_finished_rank_matches_claim_and_predecessor_is_instance_scoped() {
     set_job_status(&db, c2_one.id, JOB_SUCCEEDED).await;
     let claimed = claim_in_tx_at(&db, &app, "rank-b", NOW + 2_000).await;
     let ids_claimed = claimed.iter().map(|job| job.id).collect::<Vec<_>>();
-    assert!(ids_claimed.contains(&c1_one.id), "另一实例 c2 不得阻塞本实例");
-    assert!(!ids_claimed.contains(&c1_two.id), "同实例 c2 running 必须继续阻塞 c1");
+    assert!(
+        ids_claimed.contains(&c1_one.id),
+        "另一实例 c2 不得阻塞本实例"
+    );
+    assert!(
+        !ids_claimed.contains(&c1_two.id),
+        "同实例 c2 running 必须继续阻塞 c1"
+    );
 
     // I-27：c1_one 正在执行时增量加入更晚成功的 a3/c3。c3 没有更高前项，
     // 但同实例已有 running 补偿，仍不得与 c1 并行。
     let a3 = runtime_ids();
     insert_success_job(&db, a3, &app, instance_ids[0], version_id, "a3", NOW + 100).await;
     let tx = db.begin().await.unwrap();
-    let planned = create_for_instance(&tx, instance_ids[0], || Ok(runtime_ids()), NOW + 100).await.unwrap();
+    let planned = create_for_instance(&tx, instance_ids[0], || Ok(runtime_ids()), NOW + 100)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let rows_one = compensation_rows(&db, instance_ids[0]).await;
-    let c3_one = rows_one.iter().find(|job| job.action_id.as_deref() == Some("c3")).unwrap().clone();
+    let c3_one = rows_one
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c3"))
+        .unwrap()
+        .clone();
     assert!(planned.contains(&c3_one.id));
     let blocked = claim_in_tx_at(&db, &app, "rank-c", NOW + 3_000).await;
-    assert!(!blocked.iter().any(|job| job.id == c3_one.id), "running c1 时增量 c3 不得领取");
+    assert!(
+        !blocked.iter().any(|job| job.id == c3_one.id),
+        "running c1 时增量 c3 不得领取"
+    );
 
     set_job_status(&db, c1_one.id, JOB_SUCCEEDED).await;
     let claimed = claim_in_tx_at(&db, &app, "rank-d", NOW + 4_000).await;
-    assert!(claimed.iter().any(|job| job.id == c3_one.id), "c1 完成后 c3 应可按 LIFO 领取");
+    assert!(
+        claimed.iter().any(|job| job.id == c3_one.id),
+        "c1 完成后 c3 应可按 LIFO 领取"
+    );
 }
 
 async fn claim_in_tx_at(
@@ -369,7 +514,9 @@ async fn claim_in_tx_at(
     now: i64,
 ) -> Vec<smw_api::mo::smw_job::Model> {
     let tx = db.begin().await.unwrap();
-    let jobs = claim_due_jobs(&tx, now, now + 60_000, owner, 20, Some(app)).await.unwrap();
+    let jobs = claim_due_jobs(&tx, now, now + 60_000, owner, 20, Some(app))
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     jobs
 }
@@ -387,7 +534,9 @@ async fn claim_in_tx(
 
 #[tokio::test]
 async fn uncommitted_claim_serializes_and_legacy_null_source_still_blocked_by_running() {
-    let Some(db) = connect_for_rank_test().await else { return; };
+    let Some(db) = connect_for_rank_test().await else {
+        return;
+    };
     let unique = format!("comp_tx_{}_{}", std::process::id(), NOW);
     let app = format!("app_{unique}");
     let key = format!("p_{unique}");
@@ -410,47 +559,93 @@ async fn uncommitted_claim_serializes_and_legacy_null_source_still_blocked_by_ru
     })).unwrap();
     let runtime = runtime_for_claim_test(ids);
     let tx = db.begin().await.unwrap();
-    store::insert_definition_with_version(&tx, NewDefinitionVersion {
-        app_code: &app, process_key: &key, name: &definition.name, definition: &definition,
-        version_no: 1, published: true, operator_id: 0, now_ms: NOW,
-        id: version_id, definition_id: ids,
-    }).await.unwrap();
+    store::insert_definition_with_version(
+        &tx,
+        NewDefinitionVersion {
+            app_code: &app,
+            process_key: &key,
+            name: &definition.name,
+            definition: &definition,
+            version_no: 1,
+            published: true,
+            operator_id: 0,
+            now_ms: NOW,
+            id: version_id,
+            definition_id: ids,
+        },
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
-    let started = runtime.start(&db, StartCommand {
-        app_code: app.clone(), process_key: key, definition_version: Some(1),
-        command_id: format!("start-{unique}"), business_key: None,
-        input: json!({}), variables: json!({}), depth: Some(0),
-    }, &ActorContext::user(0)).await.unwrap();
-    let instance_id = started.result["instance_id"].as_str().unwrap().parse::<i64>().unwrap();
+    let started = runtime
+        .start(
+            &db,
+            StartCommand {
+                app_code: app.clone(),
+                process_key: key,
+                definition_version: Some(1),
+                command_id: format!("start-{unique}"),
+                business_key: None,
+                input: json!({}),
+                variables: json!({}),
+                depth: Some(0),
+            },
+            &ActorContext::user(0),
+        )
+        .await
+        .unwrap();
+    let instance_id = started.result["instance_id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
     let a1 = runtime_ids();
     let a2 = runtime_ids();
     insert_success_job(&db, a1, &app, instance_id, version_id, "a1", NOW).await;
     insert_success_job(&db, a2, &app, instance_id, version_id, "a2", NOW + 1).await;
     let tx = db.begin().await.unwrap();
-    create_for_instance(&tx, instance_id, || Ok(runtime_ids()), NOW + 10).await.unwrap();
+    create_for_instance(&tx, instance_id, || Ok(runtime_ids()), NOW + 10)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let rows = compensation_rows(&db, instance_id).await;
-    let c1 = rows.iter().find(|job| job.action_id.as_deref() == Some("c1")).unwrap();
-    let c2 = rows.iter().find(|job| job.action_id.as_deref() == Some("c2")).unwrap();
+    let c1 = rows
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c1"))
+        .unwrap();
+    let c2 = rows
+        .iter()
+        .find(|job| job.action_id.as_deref() == Some("c2"))
+        .unwrap();
 
     // A 开启领取事务但不提交；B 的同实例领取必须等待实例 advisory lock。
     let tx_a = db.begin().await.unwrap();
-    let claimed_a = claim_due_jobs(&tx_a, NOW + 1_000, NOW + 60_000, "tx-a", 20, Some(&app)).await.unwrap();
+    let claimed_a = claim_due_jobs(&tx_a, NOW + 1_000, NOW + 60_000, "tx-a", 20, Some(&app))
+        .await
+        .unwrap();
     assert_eq!(claimed_a.len(), 1);
     assert_eq!(claimed_a[0].id, c2.id);
     let db_b = db.clone();
     let app_b = app.clone();
     let pending_b = tokio::spawn(async move {
         let tx_b = db_b.begin().await.unwrap();
-        let result = claim_due_jobs(&tx_b, NOW + 1_000, NOW + 60_000, "tx-b", 20, Some(&app_b)).await.unwrap();
+        let result = claim_due_jobs(&tx_b, NOW + 1_000, NOW + 60_000, "tx-b", 20, Some(&app_b))
+            .await
+            .unwrap();
         tx_b.commit().await.unwrap();
         result
     });
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     assert!(!pending_b.is_finished(), "A 未提交时 B 不应完成同实例领取");
     tx_a.commit().await.unwrap();
-    let claimed_b = tokio::time::timeout(std::time::Duration::from_secs(10), pending_b).await.unwrap().unwrap();
-    assert!(claimed_b.iter().all(|job| job.id != c1.id), "A 提交后 B 必须看到 running 并拒绝 c1");
+    let claimed_b = tokio::time::timeout(std::time::Duration::from_secs(10), pending_b)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        claimed_b.iter().all(|job| job.id != c1.id),
+        "A 提交后 B 必须看到 running 并拒绝 c1"
+    );
 
     // 无 source 的历史补偿豁免 rank，但不豁免 running 互斥。
     let legacy_id = runtime_ids();
@@ -473,7 +668,10 @@ async fn uncommitted_claim_serializes_and_legacy_null_source_still_blocked_by_ru
         creater_id: sea_orm::ActiveValue::Set(0),
         updater_id: sea_orm::ActiveValue::Set(0),
         ..Default::default()
-    }.insert(&db).await.unwrap();
+    }
+    .insert(&db)
+    .await
+    .unwrap();
     // 先结束 c1/c2，在没有 running 或其他候选竞争时验证无 source 旧数据
     // 仍可领取；随后重置 legacy 为 pending、c2 为 running 验证互斥。
     set_job_status(&db, c1.id, JOB_SUCCEEDED).await;
@@ -488,19 +686,24 @@ async fn uncommitted_claim_serializes_and_legacy_null_source_still_blocked_by_ru
 
 #[tokio::test]
 async fn empty_prequery_domain_lock_covers_later_incremental_plan() {
-    let Some(db) = connect_for_rank_test().await else { return; };
+    let Some(db) = connect_for_rank_test().await else {
+        return;
+    };
     let app = format!("app_domain_{}_{}", std::process::id(), NOW);
 
     // A 的领取事务在查询前取得域锁；即使没有任何作业也不例外。
     let tx_a = db.begin().await.unwrap();
-    let empty = claim_due_jobs(&tx_a, NOW + 1_000, NOW + 60_000, "domain-a", 20, Some(&app)).await.unwrap();
+    let empty = claim_due_jobs(&tx_a, NOW + 1_000, NOW + 60_000, "domain-a", 20, Some(&app))
+        .await
+        .unwrap();
     assert!(empty.is_empty());
 
     let db_b = db.clone();
     let app_b = app.clone();
     let pending_b = tokio::spawn(async move {
         let tx = db_b.begin().await.unwrap();
-        let result = claim_due_jobs(&tx, NOW + 1_000, NOW + 60_000, "domain-b", 20, Some(&app_b)).await;
+        let result =
+            claim_due_jobs(&tx, NOW + 1_000, NOW + 60_000, "domain-b", 20, Some(&app_b)).await;
         tx.commit().await.unwrap();
         result
     });
@@ -523,38 +726,66 @@ async fn empty_prequery_domain_lock_covers_later_incremental_plan() {
     tx_c.commit().await.unwrap();
 
     tx_a.commit().await.unwrap();
-    let other_result = tokio::time::timeout(Duration::from_secs(5), other_task).await.unwrap().unwrap();
+    let other_result = tokio::time::timeout(Duration::from_secs(5), other_task)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(other_result.unwrap().is_empty());
 
-    let after = tokio::time::timeout(Duration::from_secs(10), pending_b).await.unwrap().unwrap().unwrap();
-    assert!(after.iter().any(|job| job.id == inserted_id), "等待者获锁后必须看见持锁期间提交的新作业");
+    let after = tokio::time::timeout(Duration::from_secs(10), pending_b)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(
+        after.iter().any(|job| job.id == inserted_id),
+        "等待者获锁后必须看见持锁期间提交的新作业"
+    );
 }
 
 #[tokio::test]
 async fn global_and_app_scan_share_claim_domain() {
-    let Some(db) = connect_for_rank_test().await else { return; };
+    let Some(db) = connect_for_rank_test().await else {
+        return;
+    };
     let app = format!("app_mixed_{}_{}", std::process::id(), NOW);
     let tx_a = db.begin().await.unwrap();
-    let _global = claim_due_jobs(&tx_a, NOW + 1_000, NOW + 60_000, "global-a", 20, None).await.unwrap();
+    let _global = claim_due_jobs(&tx_a, NOW + 1_000, NOW + 60_000, "global-a", 20, None)
+        .await
+        .unwrap();
 
     let db_b = db.clone();
     let app_b = app.clone();
     let app_task = tokio::spawn(async move {
         let tx = db_b.begin().await.unwrap();
-        let result = claim_due_jobs(&tx, NOW + 1_000, NOW + 60_000, "app-b", 20, Some(&app_b)).await;
+        let result =
+            claim_due_jobs(&tx, NOW + 1_000, NOW + 60_000, "app-b", 20, Some(&app_b)).await;
         tx.commit().await.unwrap();
         result
     });
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(!app_task.is_finished(), "global 持锁时 app 必须等待");
     tx_a.commit().await.unwrap();
-    let claimed = tokio::time::timeout(Duration::from_secs(10), app_task).await.unwrap().unwrap().unwrap();
+    let claimed = tokio::time::timeout(Duration::from_secs(10), app_task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     assert!(claimed.is_empty());
 
     // 反向：app 持锁时 global 也必须等待。
     let tx_app = db.begin().await.unwrap();
     let app_again = format!("{app}_reverse");
-    let _ = claim_due_jobs(&tx_app, NOW + 1_000, NOW + 60_000, "app-a", 20, Some(&app_again)).await.unwrap();
+    let _ = claim_due_jobs(
+        &tx_app,
+        NOW + 1_000,
+        NOW + 60_000,
+        "app-a",
+        20,
+        Some(&app_again),
+    )
+    .await
+    .unwrap();
     let db_global = db.clone();
     let global_task = tokio::spawn(async move {
         let tx = db_global.begin().await.unwrap();
@@ -565,7 +796,11 @@ async fn global_and_app_scan_share_claim_domain() {
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(!global_task.is_finished(), "app 持锁时 global 必须等待");
     tx_app.commit().await.unwrap();
-    tokio::time::timeout(Duration::from_secs(10), global_task).await.unwrap().unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(10), global_task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
 }
 
 async fn create_rank_probe_instance(db: &DatabaseConnection, app: &str) -> (i64, i64) {
@@ -578,19 +813,49 @@ async fn create_rank_probe_instance(db: &DatabaseConnection, app: &str) -> (i64,
     })).unwrap();
     let runtime = runtime_for_claim_test(ids);
     let tx = db.begin().await.unwrap();
-    store::insert_definition_with_version(&tx, NewDefinitionVersion {
-        app_code: app, process_key: &key, name: &definition.name, definition: &definition,
-        version_no: 1, published: true, operator_id: 0, now_ms: NOW,
-        id: ids + 1, definition_id: ids,
-    }).await.unwrap();
-    let started = runtime.start(&tx, StartCommand {
-        app_code: app.into(), process_key: key, definition_version: Some(1),
-        command_id: format!("probe-start-{ids}"), business_key: None,
-        input: json!({}), variables: json!({}), depth: Some(0),
-    }, &ActorContext::user(0)).await.unwrap();
-    let instance_id = started.result["instance_id"].as_str().unwrap().parse().unwrap();
-    let version_id = started.result["definition_version_id"].as_str()
-        .and_then(|id| id.parse().ok()).unwrap_or(ids + 1);
+    store::insert_definition_with_version(
+        &tx,
+        NewDefinitionVersion {
+            app_code: app,
+            process_key: &key,
+            name: &definition.name,
+            definition: &definition,
+            version_no: 1,
+            published: true,
+            operator_id: 0,
+            now_ms: NOW,
+            id: ids + 1,
+            definition_id: ids,
+        },
+    )
+    .await
+    .unwrap();
+    let started = runtime
+        .start(
+            &tx,
+            StartCommand {
+                app_code: app.into(),
+                process_key: key,
+                definition_version: Some(1),
+                command_id: format!("probe-start-{ids}"),
+                business_key: None,
+                input: json!({}),
+                variables: json!({}),
+                depth: Some(0),
+            },
+            &ActorContext::user(0),
+        )
+        .await
+        .unwrap();
+    let instance_id = started.result["instance_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let version_id = started.result["definition_version_id"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .unwrap_or(ids + 1);
     tx.commit().await.unwrap();
     (instance_id, version_id)
 }
@@ -622,27 +887,47 @@ async fn insert_probe_action<C: sea_orm::ConnectionTrait>(
         creater_id: sea_orm::ActiveValue::Set(0),
         updater_id: sea_orm::ActiveValue::Set(0),
         ..Default::default()
-    }.insert(db).await.unwrap();
+    }
+    .insert(db)
+    .await
+    .unwrap();
 }
 
 async fn connect_for_rank_test() -> Option<DatabaseConnection> {
-    let url = std::env::var("SMW_TEST_DATABASE_URL").ok().filter(|url| !url.is_empty())?;
+    let url = std::env::var("SMW_TEST_DATABASE_URL")
+        .ok()
+        .filter(|url| !url.is_empty())?;
     Some(Database::connect(url).await.unwrap())
 }
 
-type WorkflowRuntimeForTest = smw_runtime::runtime::WorkflowRuntime<FixedClock, SequentialIdGenerator>;
+type WorkflowRuntimeForTest =
+    smw_runtime::runtime::WorkflowRuntime<FixedClock, SequentialIdGenerator>;
 
 fn runtime_for_claim_test(ids: i64) -> WorkflowRuntimeForTest {
-    WorkflowRuntimeForTest::new(FixedClock::new(NOW), SequentialIdGenerator::new(ids as u64 + 100))
+    WorkflowRuntimeForTest::new(
+        FixedClock::new(NOW),
+        SequentialIdGenerator::new(ids as u64 + 100),
+    )
 }
 
 async fn set_job_status(db: &DatabaseConnection, job_id: i64, status: i16) {
     smw_api::mo::smw_job::Entity::update_many()
-        .col_expr(smw_api::mo::smw_job::Column::JobStatus, sea_orm::sea_query::Expr::value(status))
-        .col_expr(smw_api::mo::smw_job::Column::LeaseOwner, sea_orm::sea_query::Expr::value(Option::<String>::None))
-        .col_expr(smw_api::mo::smw_job::Column::LeaseUntilMs, sea_orm::sea_query::Expr::value(Option::<i64>::None))
+        .col_expr(
+            smw_api::mo::smw_job::Column::JobStatus,
+            sea_orm::sea_query::Expr::value(status),
+        )
+        .col_expr(
+            smw_api::mo::smw_job::Column::LeaseOwner,
+            sea_orm::sea_query::Expr::value(Option::<String>::None),
+        )
+        .col_expr(
+            smw_api::mo::smw_job::Column::LeaseUntilMs,
+            sea_orm::sea_query::Expr::value(Option::<i64>::None),
+        )
         .filter(smw_api::mo::smw_job::Column::Id.eq(job_id))
-        .exec(db).await.unwrap();
+        .exec(db)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -928,15 +1213,24 @@ async fn result_step_limit_success_keeps_lifo_and_recovery_does_not_duplicate_co
     insert_success_job(&db, a2_id, &app, instance_id, version_id, "a2", a2_finished).await;
 
     let before_skip = smw_api::mo::smw_job::Entity::find_by_id(a1_id)
-        .one(&db).await.unwrap().unwrap();
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
     let skip_error = skip_job(&db, &app, a1_id, NOW + 5).await.unwrap_err();
     assert_eq!(skip_error.code(), "SMW_INVALID_INSTANCE_STATE");
     let after_skip = smw_api::mo::smw_job::Entity::find_by_id(a1_id)
-        .one(&db).await.unwrap().unwrap();
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(after_skip.job_status, before_skip.job_status);
     assert_eq!(after_skip.finished_ms, Some(a1_finished));
     assert_eq!(after_skip.response_json, before_skip.response_json);
-    assert_eq!(after_skip.error_class.as_deref(), Some("RESULT_EVENT_STEP_LIMIT"));
+    assert_eq!(
+        after_skip.error_class.as_deref(),
+        Some("RESULT_EVENT_STEP_LIMIT")
+    );
 
     let mut next_id = ids + 1_000;
     let first = plan_once(&db, instance_id, &mut next_id, NOW + 10).await;

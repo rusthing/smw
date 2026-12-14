@@ -620,7 +620,9 @@ async fn failed_child_compensation_is_atomic_with_result_and_not_duplicated() {
     // 该测试验证失败事件不可接收时的补偿兜底；保留 child_failed→done 会
     // 成为“事件已接收”，按 I-20 不应提前生成补偿。
     let mut parent_def = parent_def;
-    parent_def.transitions.retain(|transition| transition.id != "child_failed");
+    parent_def
+        .transitions
+        .retain(|transition| transition.id != "child_failed");
     let tx = db.begin().await.unwrap();
     store::insert_definition_with_version(
         &tx,
@@ -2196,7 +2198,14 @@ async fn retry_result_is_authorized_state_checked_idempotent_and_converges_once(
         audits[0].after_json.as_ref().unwrap()["link_status"],
         json!(3)
     );
-    assert!(audits[0].after_json.as_ref().unwrap().get("link_result").is_none());
+    assert!(
+        audits[0]
+            .after_json
+            .as_ref()
+            .unwrap()
+            .get("link_result")
+            .is_none()
+    );
     assert_eq!(
         audits[0].after_json.as_ref().unwrap()["outcome"],
         json!("failed")

@@ -2036,9 +2036,16 @@ async fn crashed_worker_lease_is_reclaimed_and_retries_same_idempotency_key() {
     let config = config(&app);
     let now = NOW + 10;
     let claim_tx = db.begin().await.unwrap();
-    let claimed = claim_due_jobs(&claim_tx, now, now + 30_000, "crashed-worker", 20, Some(&app))
-        .await
-        .unwrap();
+    let claimed = claim_due_jobs(
+        &claim_tx,
+        now,
+        now + 30_000,
+        "crashed-worker",
+        20,
+        Some(&app),
+    )
+    .await
+    .unwrap();
     claim_tx.commit().await.unwrap();
     assert_eq!(claimed.len(), 1);
     assert_eq!(claimed[0].job_status, JOB_RUNNING);
