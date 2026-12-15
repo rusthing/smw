@@ -1,0 +1,63 @@
+/* 联邦窗口铺满宿主内容区；暗色由 Ant Design darkAlgorithm 与少量领域样式共同覆盖。 */
+.smw-federated {
+  height: 100%;
+  min-height: 100%;
+  position: relative;
+  isolation: isolate;
+  background: #f5f7fa;
+  color: rgba(0, 0, 0, 0.88);
+}
+
+.smw-federated[data-theme='dark'] {
+  background: #141414;
+  color: rgba(255, 255, 255, 0.88);
+  color-scheme: dark;
+}
+
+.smw-federated[data-theme='dark'] .smw-shell,
+.smw-federated[data-theme='dark'] .smw-sider,
+.smw-federated[data-theme='dark'] .smw-header {
+  background: #1f1f1f;
+  border-color: #303030;
+}
+
+.smw-federated[data-theme='dark'] .smw-brand {
+  color: #e6e6e6;
+  border-bottom-color: #303030;
+}
+
+.smw-federated[data-theme='dark'] .smw-page-heading p,
+.smw-federated[data-theme='dark'] .smw-muted,
+.smw-federated[data-theme='dark'] .smw-json-empty {
+  color: #a6a6a6;
+}
+
+.smw-federated[data-theme='dark'] .smw-json-empty,
+.smw-federated[data-theme='dark'] .smw-detail-section,
+.smw-federated[data-theme='dark'] .smw-trace-event {
+  background: #1a1a1a;
+  border-color: #303030;
+}
+
+.smw-federated[data-theme='dark'] .smw-history-row-selected:hover > td {
+  background: #2b2111 !important;
+}
+
+.smw-federated[data-theme='dark'] .smw-designer-canvas {
+  background-color: #141414;
+  background-image: radial-gradient(#3a3a3a 1px, transparent 1px);
+}
+
+.smw-federated .smw-shell {
+  min-height: 100%;
+}
+
+@media (max-width: 760px) {
+  .smw-federated .smw-sider {
+    display: none;
+  }
+
+  .smw-federated .smw-content {
+    padding: 12px;
+  }
+}
