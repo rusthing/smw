@@ -16,6 +16,8 @@ import DefinitionTrialPanel from './DefinitionTrialPanel';
 import PermButton from '../auth/PermButton';
 import { PermRegion } from '../auth/PagePerm';
 import { PERM } from '../auth/permissions';
+import { AuditPasswordInput } from '../auth/AuditPasswordInput';
+import { verifyAuditPassword } from '../auth/auditPassword';
 
 const APP_CODE_KEY = 'smw.definitions.appCode';
 
@@ -268,16 +270,19 @@ export default function DefinitionsPage() {
 
   const remove = (row: DefinitionSummary) => {
     let reason = '';
+    let auditPassword = '';
     modal.confirm({
       title: `删除 ${row.process_key}？`,
       content: <Space direction="vertical" style={{ width: '100%' }}>
         <Typography.Text type="warning">有实例或子流程引用时服务会拒绝删除；建议停用。</Typography.Text>
         <Input.TextArea rows={3} placeholder="删除原因（必填）" onChange={(event) => { reason = event.target.value; }} />
+        <AuditPasswordInput onChange={(value) => { auditPassword = value; }} />
       </Space>,
       okButtonProps: { danger: true },
       onOk: async () => {
         if (!reason.trim()) { message.warning('必须填写原因'); throw new Error('reason required'); }
         try {
+          await verifyAuditPassword(auditPassword);
           await workflowApi.deleteDefinition(row.app_code, row.id, reason.trim());
           message.success('定义已删除');
           await refreshDefinitions();

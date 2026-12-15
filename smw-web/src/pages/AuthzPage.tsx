@@ -20,6 +20,8 @@ import PermButton from '../auth/PermButton';
 import { PermRegion } from '../auth/PagePerm';
 import { usePermission } from '../auth/PermissionContext';
 import { PERM } from '../auth/permissions';
+import { AuditPasswordInput } from '../auth/AuditPasswordInput';
+import { verifyAuditPassword } from '../auth/auditPassword';
 
 const PAGE_SIZE = 20;
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
@@ -194,7 +196,7 @@ function AppGrantPanel() {
   const { message } = App.useApp();
   const [filterForm] = Form.useForm<AppFilterValues>();
   const [editorForm] = Form.useForm<AppEditorValues>();
-  const [revokeForm] = Form.useForm<{ reason: string }>();
+  const [revokeForm] = Form.useForm<{ reason: string; auditPassword: string }>();
   const list = useGrantList<AppGrant, AppGrantPageQuery>(authzApi.appPage, {});
   const [editor, setEditor] = useState<{ row?: AppGrant }>();
   const [saving, setSaving] = useState(false);
@@ -254,13 +256,17 @@ function AppGrantPanel() {
   const revoke = async () => {
     if (!revokeTarget) return;
     let reason: string;
+    let auditPassword: string;
     try {
-      reason = (await revokeForm.validateFields()).reason.trim();
+      const values = await revokeForm.validateFields();
+      reason = values.reason.trim();
+      auditPassword = values.auditPassword;
     } catch {
       return;
     }
     setRevoking(true);
     try {
+      await verifyAuditPassword(auditPassword);
       await authzApi.revokeApp(revokeTarget.id, reason);
       message.success('应用域授权已停用');
       setRevokeTarget(undefined);
@@ -496,6 +502,12 @@ function AppGrantPanel() {
           >
             <Input.TextArea rows={3} maxLength={500} showCount autoFocus placeholder="必填；说明停用依据或安全事件" />
           </Form.Item>
+          <Form.Item
+            name="auditPassword" label="审核口令"
+            rules={[{ required: true, whitespace: true, message: "请输入审核口令" }]}
+          >
+            <AuditPasswordInput />
+          </Form.Item>
         </Form>
       </Space>
     </Modal>
@@ -522,7 +534,7 @@ function SubprocessGrantPanel() {
   const { message } = App.useApp();
   const [filterForm] = Form.useForm<SubprocessFilterValues>();
   const [editorForm] = Form.useForm<SubprocessEditorValues>();
-  const [revokeForm] = Form.useForm<{ reason: string }>();
+  const [revokeForm] = Form.useForm<{ reason: string; auditPassword: string }>();
   const list = useGrantList<SubprocessGrant, SubprocessGrantPageQuery>(authzApi.subprocessPage, {});
   const [editor, setEditor] = useState<{ row?: SubprocessGrant }>();
   const [saving, setSaving] = useState(false);
@@ -593,13 +605,17 @@ function SubprocessGrantPanel() {
   const revoke = async () => {
     if (!revokeTarget) return;
     let reason: string;
+    let auditPassword: string;
     try {
-      reason = (await revokeForm.validateFields()).reason.trim();
+      const values = await revokeForm.validateFields();
+      reason = values.reason.trim();
+      auditPassword = values.auditPassword;
     } catch {
       return;
     }
     setRevoking(true);
     try {
+      await verifyAuditPassword(auditPassword);
       await authzApi.revokeSubprocess(revokeTarget.id, reason);
       message.success('跨应用子流程授权已停用');
       setRevokeTarget(undefined);
@@ -879,6 +895,12 @@ function SubprocessGrantPanel() {
             } }]}
           >
             <Input.TextArea rows={3} maxLength={500} showCount autoFocus placeholder="必填；说明停用依据或安全事件" />
+          </Form.Item>
+          <Form.Item
+            name="auditPassword" label="审核口令"
+            rules={[{ required: true, whitespace: true, message: "请输入审核口令" }]}
+          >
+            <AuditPasswordInput />
           </Form.Item>
         </Form>
       </Space>
