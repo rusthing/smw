@@ -9,7 +9,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "kit:check": "node scripts/frontend-kit.mjs check",
+    "manifest": "node scripts/export-page-components.mjs smw"
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
@@ -32,5 +34,5 @@
     "vite": "^6.0.5",
     "vitest": "^3.0.0"
   },
-  "packageManager": "pnpm@12.16.1"
+  "packageManager": "pnpm@12.14.0"
 }

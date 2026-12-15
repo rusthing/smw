@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { matchPermUrn } from './permissions';
+import { isPermissionReady, matchPermUrn } from './permissions';
 
 interface AuthzCache {
   permUrns?: unknown;
@@ -9,6 +9,8 @@ export interface PermissionContextValue {
   permUrns: string[];
   loading: boolean;
   error?: string;
+  /** 首轮 /me 已成功；localStorage 缓存不能提前挂载页面。 */
+  ready: boolean;
   /** 仅用于显式本地开发配置；生产缺权限数据必须默认拒绝。 */
   permissive: boolean;
   can: (urn: string) => boolean;
@@ -38,6 +40,7 @@ export function PermissionProvider({ children, initialPermUrns }: {
 }) {
   const [cached, setCached] = useState<string[]>(() => initialPermUrns ? [...initialPermUrns] : readCachedUrns());
   const [remote, setRemote] = useState<string[]>();
+  const [fetched, setFetched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const injected = initialPermUrns !== undefined;
@@ -46,6 +49,7 @@ export function PermissionProvider({ children, initialPermUrns }: {
     if (injected) return;
     if (!AUTH_BASE) {
       setCached(readCachedUrns());
+      setFetched(true);
       return;
     }
     setLoading(true);
@@ -62,6 +66,7 @@ export function PermissionProvider({ children, initialPermUrns }: {
       if (!response.ok || body.result !== 1) throw new Error(body.detail || body.msg || `权限服务 HTTP ${response.status}`);
       const urns = Array.isArray(body.extra?.permUrns) ? body.extra!.permUrns! : [];
       setRemote(urns);
+      setFetched(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -80,10 +85,14 @@ export function PermissionProvider({ children, initialPermUrns }: {
   }, [injected, initialPermUrns, refresh]);
 
   const permUrns = injected ? cached : remote ?? cached;
-  const can = useCallback((urn: string) => DEV_PERMISSIVE || matchPermUrn(permUrns, urn), [permUrns]);
+  const ready = isPermissionReady(injected, fetched);
+  const can = useCallback(
+    (urn: string) => DEV_PERMISSIVE || (ready && matchPermUrn(permUrns, urn)),
+    [permUrns, ready],
+  );
   const value = useMemo(() => ({
-    permUrns, loading, error, permissive: DEV_PERMISSIVE, can, refresh,
-  }), [permUrns, loading, error, can, refresh]);
+    permUrns, loading, error, ready, permissive: DEV_PERMISSIVE, can, refresh,
+  }), [permUrns, loading, error, ready, can, refresh]);
   return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
 }
 

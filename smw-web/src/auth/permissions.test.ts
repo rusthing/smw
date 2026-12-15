@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { matchPermUrn, PERM } from './permissions';
+import { isPermissionReady, matchPermUrn, PERM } from './permissions';
+
+describe('permission readiness', () => {
+  it('只有宿主注入或首轮 /me 完成才允许页面使用权限', () => {
+    expect(isPermissionReady(false, false)).toBe(false);
+    expect(isPermissionReady(false, true)).toBe(true);
+    expect(isPermissionReady(true, false)).toBe(true);
+  });
+});
 
 describe('permission URN matching', () => {
   const urns = [PERM.definitionPublish, PERM.compensationSkip, 'GET:/smw/instance/{id}'];

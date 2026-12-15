@@ -1,0 +1,97 @@
+{
+  "version": "1.0.0",
+  "master": "adm-rs/adm-web",
+  "scopeClassSuffix": "-federated",
+  "packageManager": "pnpm@12.14.0",
+  "dependencies": {
+    "@tanstack/react-query": "^5.59.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.1.0"
+  },
+  "devDependencies": {
+    "@module-federation/vite": "^1.24.1",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.0.0"
+  },
+  "requiredScripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "files": [
+    "src/lib/adm-contract.ts",
+    "src/lib/app-config.ts",
+    "src/lib/api-types.ts",
+    "src/lib/perm-subject.ts",
+    "src/auth/perm.ts",
+    "src/auth/perm.test.ts",
+    "scripts/frontend-kit.mjs"
+  ],
+  "optionalFiles": {
+    "src/components/layout/AppShell.tsx": "使用 adm 标准外壳的端必须同步；声明 customShell 的端跳过，专用外壳放 components/<app>-shell/"
+  },
+  "protectedFiles": [
+    "src/app.config.ts",
+    "src/app-navigation.ts",
+    "src/App.tsx",
+    "src/main.tsx",
+    "src/federation/*",
+    "src/pages/registry.ts",
+    "src/pages/LoginPage.tsx",
+    "src/lib/api/index.ts",
+    "src/lib/types.ts",
+    "src/styles.css",
+    "vite.config.ts",
+    ".env*"
+  ],
+  "admOnly": [
+    "src/components/crud/tree.tsx",
+    "src/components/crud/linked-group.tsx",
+    "src/components/crud/linked-menu.tsx",
+    "src/components/crud/scope.tsx",
+    "src/components/picker/ManagedPicker.tsx",
+    "src/components/ui/user-ref.tsx",
+    "src/lib/queries.ts"
+  ],
+  "profiles": {
+    "full": "同步 files + optionalFiles + 依赖检查，适用于 adm/jobx 及完成组件 API 对齐的端",
+    "contracts": "只同步 contractFiles 与依赖检查；现有 UI/HTTP/AppShell 由各端保留，行为规范通过专项任务验收"
+  },
+  "contractFiles": [
+    "src/lib/adm-contract.ts",
+    "src/lib/app-config.ts",
+    "src/lib/api-types.ts",
+    "src/lib/perm-subject.ts",
+    "src/auth/perm.ts",
+    "src/auth/perm.test.ts",
+    "scripts/frontend-kit.mjs"
+  ],
+  "apps": {},
+  "exceptions": [
+    {
+      "app": "uiam",
+      "owner": "uiam-web",
+      "reason": "联邦宿主与 macOS 风格桌面，保留独立布局和工具链，只遵守宿主契约",
+      "review": "新增/修改 remote 加载、主题、路由历史或会话逻辑时"
+    },
+    {
+      "app": "all-specialized",
+      "owner": "各业务端",
+      "reason": "地图、拓扑、向导、规则构建器、导入预览等专用页面可保留领域组件，但外壳、请求、会话和通用表格必须遵守 kit",
+      "review": "新增第二套通用组件或应用壳时"
+    }
+  ],
+  "app": "smw",
+  "standalone": true,
+  "profile": "contracts",
+  "localOverrides": []
+}

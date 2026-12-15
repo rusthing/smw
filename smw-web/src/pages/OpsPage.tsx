@@ -19,6 +19,7 @@ import {
 import JobAttempts from './JobAttempts';
 import JobTracePanel, { CopyableId } from './TraceLinks';
 import PermButton from '../auth/PermButton';
+import { usePermission } from '../auth/PermissionContext';
 import { PERM } from '../auth/permissions';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
@@ -77,6 +78,9 @@ function validId(value?: string): string | undefined {
 
 export default function OpsPage() {
   const { message } = App.useApp();
+  const { can } = usePermission();
+  const canJobs = can(PERM.jobPage);
+  const canInspection = can(PERM.inspectionPage);
   const [queryForm] = Form.useForm<QueryValues>();
   const [operationForm] = Form.useForm<OperationValues>();
   const [initialAppCode] = useState(() => readAppCode(APP_CODE_KEY));
@@ -146,8 +150,8 @@ export default function OpsPage() {
   }, []);
 
   useEffect(() => {
-    void loadJobs(0, { app_code: initialAppCode });
-    void loadInspection(initialAppCode, DEFAULT_HEARTBEAT_MS);
+    if (canJobs) void loadJobs(0, { app_code: initialAppCode });
+    if (canInspection) void loadInspection(initialAppCode, DEFAULT_HEARTBEAT_MS);
     // 仅首次进入自动查询，后续由筛选和分页触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -196,8 +200,8 @@ export default function OpsPage() {
     closeDetail();
     setFilters(next);
     await Promise.all([
-      loadJobs(0, next),
-      loadInspection(next.app_code, heartbeatTimeout),
+      ...(canJobs ? [loadJobs(0, next)] : []),
+      ...(canInspection ? [loadInspection(next.app_code, heartbeatTimeout)] : []),
     ]);
   };
 
@@ -206,15 +210,15 @@ export default function OpsPage() {
     queryForm.setFieldsValue({ app_code: appCode, instance_id: instanceId });
     if (appCode !== filters.app_code) {
       rememberAppCode(APP_CODE_KEY, appCode);
-      void loadInspection(appCode, heartbeatTimeout);
+      if (canInspection) void loadInspection(appCode, heartbeatTimeout);
     }
     setFilters(next);
-    void loadJobs(0, next);
+    if (canJobs) void loadJobs(0, next);
   };
 
   const changeHeartbeat = (value: number) => {
     setHeartbeatTimeout(value);
-    void loadInspection(filters.app_code, value);
+    if (canInspection) void loadInspection(filters.app_code, value);
   };
 
   const openOperation = (job: JobSummary, operation: 'retry' | 'skip', appCode = filters.app_code) => {
@@ -247,8 +251,8 @@ export default function OpsPage() {
       setOperationTarget(undefined);
       setTraceVersion((version) => version + 1);
       await Promise.all([
-        loadJobs(offset, filters),
-        loadInspection(filters.app_code, heartbeatTimeout),
+        ...(canJobs ? [loadJobs(offset, filters)] : []),
+        ...(canInspection ? [loadInspection(filters.app_code, heartbeatTimeout)] : []),
         drawerJob?.id === job.id ? loadDetail(appCode, job.id, false) : Promise.resolve(),
       ]);
     } catch (cause) {
@@ -421,7 +425,7 @@ export default function OpsPage() {
 
   return (
     <Space direction="vertical" size={14} className="smw-console-stack">
-      <Card className="smw-query-card">
+      {canJobs && <Card className="smw-query-card">
         <Form<QueryValues>
           form={queryForm} layout="inline" className="smw-query-form"
           initialValues={{ app_code: initialAppCode }}
@@ -460,9 +464,9 @@ export default function OpsPage() {
         <Typography.Text type="secondary" className="smw-console-note">
           作业与生命周期字段均为只读；仅等待重试、死信作业可执行重试或跳过，操作原因会写入审计。
         </Typography.Text>
-      </Card>
+      </Card>}
 
-      {jobsError && <Alert
+      {canJobs && jobsError && <Alert
         type="error" showIcon message="作业查询失败" description={jobsError}
         action={<Button size="small" onClick={() => void loadJobs(offset, filters)}>重试</Button>}
       />}
@@ -473,7 +477,7 @@ export default function OpsPage() {
           <Typography.Text type="secondary">心跳超时</Typography.Text>
           <Select
             value={heartbeatTimeout} className="smw-timeout-select"
-            onChange={changeHeartbeat} disabled={inspectionLoading}
+            onChange={changeHeartbeat} disabled={!canInspection || inspectionLoading}
             options={[
               { value: 60_000, label: '1 分钟' },
               { value: DEFAULT_HEARTBEAT_MS, label: '5 分钟' },
@@ -482,11 +486,16 @@ export default function OpsPage() {
             ]}
           />
           <Button
-            size="small" icon={<ReloadOutlined />} loading={inspectionLoading}
+            size="small" icon={<ReloadOutlined />} loading={inspectionLoading} disabled={!canInspection}
             onClick={() => void loadInspection(filters.app_code, heartbeatTimeout)}
           >刷新巡检</Button>
         </Space>}
       >
+        {!canInspection && <Alert
+          type="warning" showIcon style={{ marginBottom: 12 }}
+          message="当前账号没有健康巡检查询权限"
+          description={PERM.inspectionPage}
+        />}
         <Typography.Paragraph type="secondary" className="smw-console-note">
           卡住阈值由服务端配置；命令按心跳时间筛选，作业与计时器按租约截止时间筛选。每类最多返回 {inspection?.limit ?? 100} 条。
           {inspection && ` 服务器时间：${formatMs(inspection.server_time_ms)}`}
@@ -505,7 +514,7 @@ export default function OpsPage() {
         />
       </Card>
 
-      <Card
+      {canJobs && <Card
         title="动作作业"
         extra={<Typography.Text type="secondary">
           第 {Math.floor(offset / PAGE_SIZE) + 1} 页 · 偏移 {offset}
@@ -529,7 +538,7 @@ export default function OpsPage() {
             <Typography.Text type="secondary">每页 {PAGE_SIZE} 条，无总数接口</Typography.Text>
           </Space>
         </div>
-      </Card>
+      </Card>}
 
       <Drawer
         width={860} open={!!drawerJob} onClose={closeDetail}

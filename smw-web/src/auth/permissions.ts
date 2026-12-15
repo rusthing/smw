@@ -1,14 +1,20 @@
-/** 与 gatex/adm 一致：权限 URN 为 METHOD:/服务内路径模板。 */
-export function matchPermUrn(permUrns: readonly string[], urnPrefix: string): boolean {
-  const prefix = urnPrefix.trim().toLowerCase().replace(/\/+$/, '');
-  if (!prefix) return false;
-  return permUrns.some((urn) => {
-    const value = urn.trim().toLowerCase();
-    return value === prefix || value.startsWith(`${prefix}/`);
-  });
+export { matchPermUrn } from './perm';
+
+/** 缓存权限只能用于按钮提示；首轮 /me 成功或宿主注入后才允许挂载路由页面。 */
+export function isPermissionReady(injected: boolean, fetched: boolean): boolean {
+  return injected || fetched;
 }
 
 export const PERM = {
+  taskPage: 'GET:/smw/task/page',
+  instancePage: 'GET:/smw/instance/page',
+  definitionPage: 'GET:/smw/definition/page',
+  endpointPage: 'GET:/smw/endpoint/page',
+  jobPage: 'GET:/smw/job/page',
+  inspectionPage: 'GET:/smw/inspection/page',
+  auditPage: 'GET:/smw/audit/page',
+  authzAppPage: 'GET:/smw/authz/app/page',
+  authzSubprocessPage: 'GET:/smw/authz/subprocess/page',
   definitionValidate: 'POST:/smw/definition/validate',
   definitionTrial: 'POST:/smw/definition/trial',
   definitionPublish: 'POST:/smw/definition/publish',

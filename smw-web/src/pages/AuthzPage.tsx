@@ -17,6 +17,8 @@ import {
   processKeyError, reasonError, subjectError,
 } from './authzModel';
 import PermButton from '../auth/PermButton';
+import { PermRegion } from '../auth/PagePerm';
+import { usePermission } from '../auth/PermissionContext';
 import { PERM } from '../auth/permissions';
 
 const PAGE_SIZE = 20;
@@ -896,12 +898,13 @@ function listEditorSuccess(row?: unknown): string {
 }
 
 export default function AuthzPage() {
+  const { can } = usePermission();
   return <Tabs
-    defaultActiveKey="app"
+    defaultActiveKey={can(PERM.authzAppPage) ? 'app' : 'subprocess'}
     className="smw-inspection-tabs"
     items={[
-      { key: 'app', label: '应用域授权', children: <AppGrantPanel /> },
-      { key: 'subprocess', label: '跨应用子流程授权', children: <SubprocessGrantPanel /> },
+      { key: 'app', label: '应用域授权', children: <PermRegion perm={PERM.authzAppPage}><AppGrantPanel /></PermRegion> },
+      { key: 'subprocess', label: '跨应用子流程授权', children: <PermRegion perm={PERM.authzSubprocessPage}><SubprocessGrantPanel /></PermRegion> },
     ]}
   />;
 }

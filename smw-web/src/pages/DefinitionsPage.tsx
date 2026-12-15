@@ -14,6 +14,7 @@ import EndpointSettings from './EndpointSettings';
 import DefinitionVersionDiff from './DefinitionVersionDiff';
 import DefinitionTrialPanel from './DefinitionTrialPanel';
 import PermButton from '../auth/PermButton';
+import { PermRegion } from '../auth/PagePerm';
 import { PERM } from '../auth/permissions';
 
 const APP_CODE_KEY = 'smw.definitions.appCode';
@@ -454,6 +455,8 @@ export default function DefinitionsPage() {
       definitionId={selectedDefinition.id}
       versions={versions}
     />}
-    <EndpointSettings appCode={appCode} />
+    <PermRegion perm={PERM.endpointPage}>
+      <EndpointSettings appCode={appCode} />
+    </PermRegion>
   </Space>;
 }

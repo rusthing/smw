@@ -1,0 +1,14 @@
+{
+  "version": "1.0.0",
+  "profile": "contracts",
+  "files": {
+    "src/lib/adm-contract.ts": "be9a51ef9220772436a6d68bfb609dda6351f6255a35c62e1bd16d7bb8895dd4",
+    "src/lib/app-config.ts": "80d0b91c22ef2f3e27bf88c1f046e636aaf07e08dfab3cfb7bd93e1cd2a40eb2",
+    "src/lib/api-types.ts": "13461d11326d3348ce581205c77aff84ce1e566ec4859d0387c3804aa981f7d6",
+    "src/lib/perm-subject.ts": "ad259f4ba62ef87a309f2d20169b6c35a5c0531035b6e00e764abeb389cdead8",
+    "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
+    "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
+    "scripts/frontend-kit.mjs": "58e07a43bb924f45b948699a4d890418b1464361475ce8a754a996f3be5e9a43"
+  },
+  "localOverrides": {}
+}
