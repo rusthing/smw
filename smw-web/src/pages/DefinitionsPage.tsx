@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert, App, Button, Card, Input, Segmented, Select, Space, Table, Tag, Typography,
+  Alert, App, Button, Card, Input, Modal, Segmented, Select, Space, Table, Tag, Typography,
 } from 'antd';
 import {
   CheckCircleOutlined, CloudUploadOutlined, CopyOutlined, DownloadOutlined,
@@ -68,6 +68,11 @@ export default function DefinitionsPage() {
   const [viewingVersion, setViewingVersion] = useState<DefinitionVersion>();
   const [draftDirty, setDraftDirty] = useState(false);
   const [savedDraftVersionNo, setSavedDraftVersionNo] = useState<number>();
+  const [deleteTarget, setDeleteTarget] = useState<DefinitionSummary>();
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string>();
+  const [deleting, setDeleting] = useState(false);
   const designerRef = useRef<ProcessDesignerHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -269,29 +274,43 @@ export default function DefinitionsPage() {
   };
 
   const remove = (row: DefinitionSummary) => {
-    let reason = '';
-    let auditPassword = '';
-    modal.confirm({
-      title: `删除 ${row.process_key}？`,
-      content: <Space direction="vertical" style={{ width: '100%' }}>
-        <Typography.Text type="warning">有实例或子流程引用时服务会拒绝删除；建议停用。</Typography.Text>
-        <Input.TextArea rows={3} placeholder="删除原因（必填）" onChange={(event) => { reason = event.target.value; }} />
-        <AuditPasswordInput onChange={(value) => { auditPassword = value; }} />
-      </Space>,
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        if (!reason.trim()) { message.warning('必须填写原因'); throw new Error('reason required'); }
-        try {
-          await verifyAuditPassword(auditPassword);
-          await workflowApi.deleteDefinition(row.app_code, row.id, reason.trim());
-          message.success('定义已删除');
-          await refreshDefinitions();
-        } catch (cause) {
-          message.error(cause instanceof Error ? cause.message : String(cause));
-          throw cause;
-        }
-      },
-    });
+    setDeleteTarget(row);
+    setDeleteReason('');
+    setDeletePassword('');
+    setDeleteError(undefined);
+  };
+
+  const cancelRemove = () => {
+    if (deleting) return;
+    setDeleteTarget(undefined);
+    setDeletePassword('');
+    setDeleteError(undefined);
+  };
+
+  const confirmRemove = async () => {
+    if (!deleteTarget || deleting) return;
+    if (!deleteReason.trim()) {
+      setDeleteError('必须填写删除原因');
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(undefined);
+    let verified = false;
+    try {
+      await verifyAuditPassword(deletePassword);
+      verified = true;
+      await workflowApi.deleteDefinition(deleteTarget.app_code, deleteTarget.id, deleteReason.trim());
+      message.success('定义已删除');
+      setDeleteTarget(undefined);
+      setDeletePassword('');
+      await refreshDefinitions();
+    } catch (cause) {
+      const text = cause instanceof Error ? cause.message : String(cause);
+      if (!verified) setDeleteError(text);
+      else message.error(text);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const editAsNewVersion = () => {
@@ -339,7 +358,8 @@ export default function DefinitionsPage() {
 
   const issues: ValidationIssue[] = [...(result?.errors ?? []), ...(result?.warnings ?? [])];
 
-  return <Space direction="vertical" size={16} style={{ width: '100%' }}>
+  return <>
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
     <Card size="small" title="流程定义" extra={<Space wrap>
       <Input size="small" value={appCode} addonBefore="app_code" style={{ width: 230 }} onChange={(e) => { setAppCode(e.target.value); setPage(1); }} />
       <Input.Search size="small" allowClear placeholder="process_key" style={{ width: 180 }} onSearch={(value) => { setProcessKeyFilter(value); setPage(1); }} />
@@ -463,5 +483,37 @@ export default function DefinitionsPage() {
     <PermRegion perm={PERM.endpointPage}>
       <EndpointSettings appCode={appCode} />
     </PermRegion>
-  </Space>;
+    </Space>
+    <Modal
+      open={!!deleteTarget}
+      title={`删除 ${deleteTarget?.process_key ?? ''}？`}
+      okText="确认删除"
+      cancelText="取消"
+      okButtonProps={{ danger: true }}
+      confirmLoading={deleting}
+      cancelButtonProps={{ disabled: deleting }}
+      closable={!deleting}
+      mask={{ closable: !deleting }}
+      keyboard={!deleting}
+      onOk={() => void confirmRemove()}
+      onCancel={cancelRemove}
+      destroyOnHidden
+    >
+      <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Typography.Text type="warning">有实例或子流程引用时服务会拒绝删除；建议停用。</Typography.Text>
+        <Input.TextArea
+          rows={3}
+          value={deleteReason}
+          placeholder="删除原因（必填）"
+          onChange={(event) => { setDeleteReason(event.target.value); setDeleteError(undefined); }}
+        />
+        <AuditPasswordInput
+          value={deletePassword}
+          onChange={(value) => { setDeletePassword(value); setDeleteError(undefined); }}
+          disabled={deleting}
+        />
+        {deleteError && <Alert type="error" showIcon message={deleteError} />}
+      </Space>
+    </Modal>
+  </>;
 }
