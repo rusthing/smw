@@ -269,10 +269,12 @@ export default function OpsPage() {
   const currentJob = drawerJob ? { ...drawerJob.summary, ...detailJob } : undefined;
   const currentAttempts = detailJob ? detail?.attempts ?? [] : [];
   const detailAppCode = drawerJob?.appCode ?? filters.app_code;
-  const totalInspection = inspection
-    ? inspection.stuck_instances.length + inspection.stale_commands.length
-      + inspection.expired_job_leases.length + inspection.expired_timer_leases.length
-    : 0;
+  const stuckInstances = inspection?.stuck_instances ?? [];
+  const staleCommands = inspection?.stale_commands ?? [];
+  const expiredJobLeases = inspection?.expired_job_leases ?? [];
+  const expiredTimerLeases = inspection?.expired_timer_leases ?? [];
+  const totalInspection = stuckInstances.length + staleCommands.length
+    + expiredJobLeases.length + expiredTimerLeases.length;
 
   const jobColumns: ColumnsType<JobSummary> = [
     {
@@ -390,7 +392,7 @@ export default function OpsPage() {
 
   const inspectionItems = [
     {
-      key: 'stuck', label: `卡住实例 ${inspection?.stuck_instances.length ?? 0}`,
+      key: 'stuck', label: `卡住实例 ${stuckInstances.length}`,
       children: <Table<StuckInstance>
         rowKey="id" size="small" columns={stuckColumns} scroll={{ x: 1100 }}
         dataSource={inspection?.stuck_instances ?? []} pagination={false}
@@ -398,7 +400,7 @@ export default function OpsPage() {
       />,
     },
     {
-      key: 'commands', label: `命令心跳 ${inspection?.stale_commands.length ?? 0}`,
+      key: 'commands', label: `命令心跳 ${staleCommands.length}`,
       children: <Table<StaleCommand>
         rowKey="id" size="small" columns={commandColumns} scroll={{ x: 1180 }}
         dataSource={inspection?.stale_commands ?? []} pagination={false}
@@ -406,7 +408,7 @@ export default function OpsPage() {
       />,
     },
     {
-      key: 'jobs', label: `作业租约 ${inspection?.expired_job_leases.length ?? 0}`,
+      key: 'jobs', label: `作业租约 ${expiredJobLeases.length}`,
       children: <Table<ExpiredJobLease>
         rowKey="id" size="small" columns={jobLeaseColumns} scroll={{ x: 1230 }}
         dataSource={inspection?.expired_job_leases ?? []} pagination={false}
@@ -414,7 +416,7 @@ export default function OpsPage() {
       />,
     },
     {
-      key: 'timers', label: `计时器租约 ${inspection?.expired_timer_leases.length ?? 0}`,
+      key: 'timers', label: `计时器租约 ${expiredTimerLeases.length}`,
       children: <Table<ExpiredTimerLease>
         rowKey="id" size="small" columns={timerColumns} scroll={{ x: 1050 }}
         dataSource={inspection?.expired_timer_leases ?? []} pagination={false}

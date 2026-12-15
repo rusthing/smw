@@ -53,10 +53,6 @@
 }
 
 @media (max-width: 760px) {
-  .smw-federated .smw-sider {
-    display: none;
-  }
-
   .smw-federated .smw-content {
     padding: 12px;
   }
