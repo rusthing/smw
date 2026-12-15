@@ -1,3 +1,5 @@
+import { notifySessionExpired } from '../auth/sessionEvents';
+
 export interface Ro<T> {
   result?: number;
   code?: string;
@@ -20,12 +22,6 @@ export class SmwApiError extends Error {
 
 const API_BASE = import.meta.env.VITE_API_BASE?.replace(/\/$/, '') ?? '';
 
-function notifyUnauthorized(): void {
-  if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-    globalThis.dispatchEvent(new CustomEvent('smw:unauthorized'));
-  }
-}
-
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -34,6 +30,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
+  // 网关可能用空体/HTML 登录页拒绝请求；必须在 JSON 解析前通知，否则会跳过会话清理。
+  if (response.status === 401) notifySessionExpired({ status: 401, path });
   let body: Ro<T> | null = null;
   try {
     body = (await response.json()) as Ro<T>;
@@ -41,7 +39,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new SmwApiError(`服务返回了无法解析的响应（HTTP ${response.status}）`, 'SMW_BAD_RESPONSE', response.status);
   }
   if (!response.ok || body.result !== 1) {
-    if (response.status === 401) notifyUnauthorized();
+    if (response.status !== 401 && body.code === 'ADM00005') {
+      notifySessionExpired({ status: response.status, code: body.code, path });
+    }
     const code = response.status === 403 && !body.code ? 'SMW_FORBIDDEN' : body.code || 'SMW_BUSINESS_ERROR';
     const fallback = response.status === 403
       ? '无功能权限或应用域访问权限'

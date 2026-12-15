@@ -1,4 +1,5 @@
 import { sm3 } from './sm3';
+import { notifySessionExpired } from './sessionEvents';
 
 const AUTH_BASE = String(import.meta.env.VITE_AUTH_BASE ?? '').trim().replace(/\/+$/, '');
 
@@ -21,16 +22,17 @@ export async function verifyAuditPassword(plain: string): Promise<void> {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ auditPswd: sm3(password) }),
   });
+  if (response.status === 401) notifySessionExpired({ status: 401, source: 'audit-password' });
   let body: AuditPasswordResponse | null = null;
   try {
     body = await response.json() as AuditPasswordResponse;
   } catch {
     // 保留统一的 HTTP 错误。
   }
-  if (response.status === 401) {
-    globalThis.dispatchEvent(new CustomEvent('smw:unauthorized'));
-  }
   if (!response.ok || body?.result !== 1) {
+    if (response.status !== 401 && body?.code === 'ADM00005') {
+      notifySessionExpired({ status: response.status, code: body.code, source: 'audit-password' });
+    }
     if (body?.code === 'ADM00008') throw new Error('口令尝试过于频繁，请稍后再试');
     if (body?.code === 'ADM00009') throw new Error('当前账号不可用，无法完成审核');
     throw new Error(body?.detail || body?.msg || `审核口令校验失败（HTTP ${response.status}）`);

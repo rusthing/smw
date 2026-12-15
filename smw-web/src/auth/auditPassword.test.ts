@@ -47,4 +47,33 @@ describe('verifyAuditPassword', () => {
     })));
     await expect(verifyAuditPassword('wrong')).rejects.toThrow('审核口令错误');
   });
+
+  it('HTML 401 在解析失败前广播一次统一会话事件', async () => {
+    const events: string[] = [];
+    vi.stubGlobal('dispatchEvent', (event: { type: string }) => { events.push(event.type); return true; });
+    vi.stubGlobal('CustomEvent', class { constructor(readonly type: string) {} });
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false,
+      status: 401,
+      json: async () => { throw new Error('not json'); },
+    })));
+
+    await expect(verifyAuditPassword('secret')).rejects.toThrow('HTTP 401');
+    expect(events.filter(type => type === 'rusthing:session-expired')).toHaveLength(1);
+    expect(events.filter(type => type === 'smw:unauthorized')).toHaveLength(1);
+  });
+
+  it('HTTP 200 ADM00005 广播一次统一会话事件', async () => {
+    const events: string[] = [];
+    vi.stubGlobal('dispatchEvent', (event: { type: string }) => { events.push(event.type); return true; });
+    vi.stubGlobal('CustomEvent', class { constructor(readonly type: string) {} });
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ result: 0, code: 'ADM00005', msg: '会话失效' }),
+    })));
+
+    await expect(verifyAuditPassword('secret')).rejects.toThrow('会话失效');
+    expect(events.filter(type => type === 'rusthing:session-expired')).toHaveLength(1);
+  });
 });

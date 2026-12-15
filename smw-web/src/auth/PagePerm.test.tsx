@@ -67,6 +67,18 @@ describe('PagePerm first-round authorization gate', () => {
     expect(screen.getByRole('button', { name: '重新加载' })).toBeTruthy();
     expect(screen.queryByText('tasks-page-content')).toBeNull();
   });
+
+  it('/me 的 ADM00005 只广播一次统一会话事件，且不挂载页面', async () => {
+    const events: string[] = [];
+    vi.stubGlobal('dispatchEvent', (event: Event) => { events.push(event.type); return true; });
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ result: 0, code: 'ADM00005', msg: '会话失效' })));
+    renderPage();
+
+    expect(await screen.findByText('账号权限加载失败')).toBeTruthy();
+    expect(screen.queryByText('tasks-page-content')).toBeNull();
+    expect(events.filter(type => type === 'rusthing:session-expired')).toHaveLength(1);
+    expect(events.filter(type => type === 'smw:unauthorized')).toHaveLength(1);
+  });
 });
 
 describe('PermRegion', () => {

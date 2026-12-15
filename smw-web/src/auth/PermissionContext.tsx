@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { isPermissionReady, matchPermUrn } from './permissions';
+import { notifySessionExpired } from './sessionEvents';
 
 interface AuthzCache {
   permUrns?: unknown;
@@ -59,9 +60,10 @@ export function PermissionProvider({ children, initialPermUrns }: {
         credentials: 'include',
         headers: { Accept: 'application/json' },
       });
+      if (response.status === 401) notifySessionExpired({ status: 401, source: 'me' });
       const body = await response.json() as { result?: number; code?: string; detail?: string; msg?: string; extra?: { permUrns?: string[] } };
-      if (response.status === 401 || response.status === 403) {
-        globalThis.dispatchEvent(new CustomEvent('smw:unauthorized', { detail: { status: response.status } }));
+      if (response.status !== 401 && body.code === 'ADM00005') {
+        notifySessionExpired({ status: response.status, code: body.code, source: 'me' });
       }
       if (!response.ok || body.result !== 1) throw new Error(body.detail || body.msg || `权限服务 HTTP ${response.status}`);
       const urns = Array.isArray(body.extra?.permUrns) ? body.extra!.permUrns! : [];
