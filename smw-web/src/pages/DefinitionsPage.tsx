@@ -9,7 +9,7 @@ import {
 import { workflowApi } from '../api/workflow';
 import type { DefinitionSummary, DefinitionVersion, ValidationIssue, ValidationResult } from '../api/types';
 import { ProcessDesigner, type ProcessDesignerHandle, type ProcessDefinition } from '../designer';
-import { readAppCode, rememberAppCode } from './consoleShared';
+import { errorText, readAppCode, rememberAppCode } from './consoleShared';
 import EndpointSettings from './EndpointSettings';
 import DefinitionVersionDiff from './DefinitionVersionDiff';
 import DefinitionTrialPanel from './DefinitionTrialPanel';
@@ -57,6 +57,8 @@ export default function DefinitionsPage() {
   const [mode, setMode] = useState<'visual' | 'json'>('visual');
   const [definitions, setDefinitions] = useState<DefinitionSummary[]>([]);
   const [definitionTotal, setDefinitionTotal] = useState(0);
+  const [definitionsLoading, setDefinitionsLoading] = useState(false);
+  const [definitionsError, setDefinitionsError] = useState<string>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
   const [processKeyFilter, setProcessKeyFilter] = useState('');
@@ -75,9 +77,13 @@ export default function DefinitionsPage() {
   const [deleting, setDeleting] = useState(false);
   const designerRef = useRef<ProcessDesignerHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const definitionsRequest = useRef(0);
 
   const refreshDefinitions = async () => {
-    if (!appCode) return;
+    if (!appCode) return undefined;
+    const requestId = ++definitionsRequest.current;
+    setDefinitionsLoading(true);
+    setDefinitionsError(undefined);
     try {
       const result = await workflowApi.definitions({
         app_code: appCode,
@@ -86,13 +92,20 @@ export default function DefinitionsPage() {
         limit: pageSize,
         offset: (page - 1) * pageSize,
       });
+      if (requestId !== definitionsRequest.current) return undefined;
+      rememberAppCode(APP_CODE_KEY, appCode);
       setDefinitions(result.items);
       setDefinitionTotal(result.total);
       if (result.items.length === 0 && page > 1 && result.total > 0) setPage((current) => Math.max(1, current - 1));
       return result;
     } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : String(cause));
+      if (requestId !== definitionsRequest.current) return undefined;
+      setDefinitions([]);
+      setDefinitionTotal(0);
+      setDefinitionsError(errorText(cause));
       return undefined;
+    } finally {
+      if (requestId === definitionsRequest.current) setDefinitionsLoading(false);
     }
   };
 
@@ -361,6 +374,10 @@ export default function DefinitionsPage() {
 
   return <>
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    {definitionsError && <Alert
+      type="error" showIcon message="流程定义查询失败" description={definitionsError}
+      action={<Button size="small" onClick={() => void refreshDefinitions()}>重试</Button>}
+    />}
     <Card size="small" title="流程定义" extra={<Space wrap>
       <Input size="small" value={appCode} addonBefore="app_code" style={{ width: 230 }} onChange={(e) => { setAppCode(e.target.value); setPage(1); }} />
       <Input.Search size="small" allowClear placeholder="process_key" style={{ width: 180 }} onSearch={(value) => { setProcessKeyFilter(value); setPage(1); }} />
@@ -369,12 +386,14 @@ export default function DefinitionsPage() {
         onChange={(value) => { setEnabledFilter(value); setPage(1); }} />
       <Button size="small" onClick={() => void refreshDefinitions()}>刷新</Button>
       <Button size="small" icon={<PlusOutlined />} onClick={() => applyDefinition(EXAMPLE)}>新建示例</Button>
+      <Button size="small" onClick={() => applyDefinition(leaveRequestExample)}>请假示例</Button>
     </Space>}>
       <Table
         rowKey="id"
         size="small"
         dataSource={definitions}
-        loading={busy}
+        loading={definitionsLoading}
+        locale={{ emptyText: definitionsError ? '查询失败，请重试' : '当前条件下暂无流程定义' }}
         pagination={{
           current: page, pageSize, total: definitionTotal, showSizeChanger: true,
           pageSizeOptions: [8, 20, 50], showTotal: (total) => `共 ${total} 个流程`,
