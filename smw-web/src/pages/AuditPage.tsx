@@ -14,6 +14,8 @@ import type {
 import {
   errorText, formatMs, JsonSnapshot, MonoText, readAppCode, rememberAppCode,
 } from './consoleShared';
+import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
+import { SmwTableTools } from '../components/table/SmwTableTools';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
 const PAGE_SIZE = 20;
@@ -262,21 +264,21 @@ export default function AuditPage() {
       </Space>,
     },
     {
-      title: '分类 / 动作', width: 190,
+      key: 'categoryAction', title: '分类 / 动作', width: 190,
       render: (_, record) => <Space direction="vertical" size={2}>
         {categoryTag(record.category)}
         <Typography.Text className="smw-audit-action">{record.action}</Typography.Text>
       </Space>,
     },
     {
-      title: '操作人', width: 175,
+      key: 'actor', title: '操作人', width: 175,
       render: (_, record) => <Space direction="vertical" size={0}>
         <MonoText value={record.actor_id} />
         <Typography.Text type="secondary">{record.actor_subject || '未提供主体名'}</Typography.Text>
       </Space>,
     },
     {
-      title: '关联资源', width: 210,
+      key: 'resource', title: '关联资源', width: 210,
       render: (_, record) => <Space direction="vertical" size={0}>
         {record.instance_id && <Typography.Text className="smw-id">实例 {record.instance_id}</Typography.Text>}
         {record.task_id && <Typography.Text type="secondary" className="smw-id">任务 {record.task_id}</Typography.Text>}
@@ -298,6 +300,12 @@ export default function AuditPage() {
       render: (_, record) => <Button type="link" size="small" onClick={() => setSelected(record)}>查看</Button>,
     },
   ];
+
+  const sourceColumns = view === 'retention' ? retentionColumns : columns;
+  const tablePrefs = useSmwTablePrefs<AuditRecord>(
+    view === 'retention' ? 'smw.audit.retention' : 'smw.audit',
+    sourceColumns, inferColumnMeta(sourceColumns),
+  );
 
   return (
     <Space direction="vertical" size={14} className="smw-console-stack">
@@ -386,13 +394,26 @@ export default function AuditPage() {
       />}
 
       <Card
+        className={tablePrefs.tableClassName}
         title={view === 'retention' ? '保留清理结果' : '审计日志'}
-        extra={<Typography.Text type="secondary">
-          第 {cursorStack.length + 1} 页 · 每页 {PAGE_SIZE} 条
-        </Typography.Text>}
+        extra={<Space wrap>
+          <Typography.Text type="secondary">第 {cursorStack.length + 1} 页 · 每页 {PAGE_SIZE} 条</Typography.Text>
+          <SmwTableTools
+            columns={tablePrefs.toolColumns}
+            prefs={tablePrefs.prefs}
+            onChange={tablePrefs.changePrefs}
+            onDensity={tablePrefs.changeDensity}
+            onReset={tablePrefs.resetColumns}
+            onRefresh={() => void refresh()}
+            refreshing={loading}
+            fullscreen={tablePrefs.fullscreen}
+            onFullscreen={tablePrefs.setFullscreen}
+          />
+        </Space>}
       >
         <Table<AuditRecord>
-          rowKey="id" columns={view === 'retention' ? retentionColumns : columns}
+          rowKey="id" columns={tablePrefs.visibleColumns}
+          size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
           dataSource={visibleRows} loading={loading}
           scroll={{ x: view === 'retention' ? 1090 : 1380 }} pagination={false}
           locale={{

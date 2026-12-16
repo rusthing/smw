@@ -84,6 +84,26 @@ export function arrangeColumns<T extends object>(
   return result;
 }
 
+export function inferColumnMeta<T extends object>(
+  columns: ColumnsType<T>,
+  structuralKeys: string[] = [],
+): SmwColumnMeta[] {
+  const structural = new Set(structuralKeys);
+  return columns.map((column, index) => {
+    const key = columnKey(column, index);
+    const title = column.title;
+    const dataIndex = 'dataIndex' in column ? column.dataIndex : undefined;
+    const label = typeof title === 'string'
+      ? title
+      : typeof dataIndex === 'string' ? dataIndex : key;
+    return {
+      key,
+      label,
+      fixedStructural: index === 0 || column.fixed === 'right' || structural.has(key),
+    };
+  });
+}
+
 export function useSmwTablePrefs<T extends object>(
   tableId: string,
   columns: ColumnsType<T>,

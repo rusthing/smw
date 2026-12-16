@@ -6,6 +6,7 @@ import {
   CheckCircleOutlined, CloudUploadOutlined, CopyOutlined, DownloadOutlined,
   PlusOutlined, SafetyCertificateOutlined, UploadOutlined,
 } from '@ant-design/icons';
+import type { ColumnsType } from 'antd/es/table';
 import { workflowApi } from '../api/workflow';
 import type { DefinitionSummary, DefinitionVersion, ValidationIssue, ValidationResult } from '../api/types';
 import { ProcessDesigner, type ProcessDesignerHandle, type ProcessDefinition } from '../designer';
@@ -18,6 +19,8 @@ import { PermRegion } from '../auth/PagePerm';
 import { PERM } from '../auth/permissions';
 import { AuditPasswordInput } from '../auth/AuditPasswordInput';
 import { verifyAuditPassword } from '../auth/auditPassword';
+import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
+import { SmwTableTools } from '../components/table/SmwTableTools';
 
 const APP_CODE_KEY = 'smw.definitions.appCode';
 
@@ -370,6 +373,21 @@ export default function DefinitionsPage() {
     }
   };
 
+  const definitionColumns: ColumnsType<DefinitionSummary> = [
+    { key: 'name', title: '流程', dataIndex: 'name', render: (name: string, row) => <Button type="link" size="small" onClick={() => void openDefinition(row)}>{name}</Button> },
+    { key: 'processKey', title: 'process_key', dataIndex: 'process_key', ellipsis: true },
+    { key: 'category', title: '分类', dataIndex: 'category', width: 110 },
+    { key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80, render: (enabled: boolean) => <Tag color={enabled ? 'green' : 'default'}>{enabled ? '启用' : '停用'}</Tag> },
+    { key: 'actions', title: '操作', width: 190, fixed: 'right', render: (_, row) => <Space size={2}>
+      <Button size="small" type="link" onClick={() => void openDefinition(row)}>版本</Button>
+      <PermButton size="small" type="link" perm={PERM.definitionEnabled} onClick={() => toggleEnabled(row)}>{row.enabled ? '停用' : '启用'}</PermButton>
+      <PermButton size="small" type="link" danger perm={PERM.definitionDelete} onClick={() => remove(row)}>删除</PermButton>
+    </Space> },
+  ];
+  const tablePrefs = useSmwTablePrefs<DefinitionSummary>(
+    'smw.definitions', definitionColumns, inferColumnMeta(definitionColumns),
+  );
+
   const issues: ValidationIssue[] = [...(result?.errors ?? []), ...(result?.warnings ?? [])];
 
   return <>
@@ -378,7 +396,7 @@ export default function DefinitionsPage() {
       type="error" showIcon message="流程定义查询失败" description={definitionsError}
       action={<Button size="small" onClick={() => void refreshDefinitions()}>重试</Button>}
     />}
-    <Card size="small" title="流程定义" extra={<Space wrap>
+    <Card size="small" className={tablePrefs.tableClassName} title="流程定义" extra={<Space wrap>
       <Input size="small" value={appCode} addonBefore="app_code" style={{ width: 230 }} onChange={(e) => { setAppCode(e.target.value); setPage(1); }} />
       <Input.Search size="small" allowClear placeholder="process_key" style={{ width: 180 }} onSearch={(value) => { setProcessKeyFilter(value); setPage(1); }} />
       <Select size="small" allowClear placeholder="全部状态" style={{ width: 110 }} value={enabledFilter}
@@ -386,11 +404,23 @@ export default function DefinitionsPage() {
         onChange={(value) => { setEnabledFilter(value); setPage(1); }} />
       <Button size="small" onClick={() => void refreshDefinitions()}>刷新</Button>
       <Button size="small" icon={<PlusOutlined />} onClick={() => applyDefinition(EXAMPLE)}>新建示例</Button>
+      <SmwTableTools
+        columns={tablePrefs.toolColumns}
+        prefs={tablePrefs.prefs}
+        onChange={tablePrefs.changePrefs}
+        onDensity={tablePrefs.changeDensity}
+        onReset={tablePrefs.resetColumns}
+        onRefresh={() => void refreshDefinitions()}
+        refreshing={definitionsLoading}
+        fullscreen={tablePrefs.fullscreen}
+        onFullscreen={tablePrefs.setFullscreen}
+      />
     </Space>}>
       <Table
         rowKey="id"
-        size="small"
+        size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
         dataSource={definitions}
+        columns={tablePrefs.visibleColumns}
         loading={definitionsLoading}
         locale={{ emptyText: definitionsError ? '查询失败，请重试' : '当前条件下暂无流程定义' }}
         pagination={{
@@ -400,17 +430,6 @@ export default function DefinitionsPage() {
             if (nextSize !== pageSize) { setPageSize(nextSize); setPage(1); } else setPage(nextPage);
           },
         }}
-        columns={[
-          { title: '流程', dataIndex: 'name', render: (name: string, row) => <Button type="link" size="small" onClick={() => void openDefinition(row)}>{name}</Button> },
-          { title: 'process_key', dataIndex: 'process_key', ellipsis: true },
-          { title: '分类', dataIndex: 'category', width: 110 },
-          { title: '状态', dataIndex: 'enabled', width: 80, render: (enabled: boolean) => <Tag color={enabled ? 'green' : 'default'}>{enabled ? '启用' : '停用'}</Tag> },
-          { title: '操作', width: 190, render: (_, row) => <Space size={2}>
-            <Button size="small" type="link" onClick={() => void openDefinition(row)}>版本</Button>
-            <PermButton size="small" type="link" perm={PERM.definitionEnabled} onClick={() => toggleEnabled(row)}>{row.enabled ? '停用' : '启用'}</PermButton>
-            <PermButton size="small" type="link" danger perm={PERM.definitionDelete} onClick={() => remove(row)}>删除</PermButton>
-          </Space> },
-        ]}
       />
       {versions.length > 0 && <div style={{ marginTop: 10 }}>
         <Space wrap>

@@ -29,6 +29,8 @@ import { SmwApiError } from '../api/client';
 import { errorText, formatMs, MonoText } from './consoleShared';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
+import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
+import { SmwTableTools } from '../components/table/SmwTableTools';
 
 const STATUS: Record<number, { text: string; color: string }> = {
   1: { text: '运行中', color: 'processing' },
@@ -609,7 +611,7 @@ export default function InstancesPage() {
   };
 
   const columns: ColumnsType<InstanceSummary> = [
-    { title: '实例 ID', dataIndex: 'id', width: 190, render: (id: string) => <Typography.Link data-testid={`instance-open-${id}`} onClick={() => openDetail(id)}>{id}</Typography.Link> },
+    { key: 'id', title: '实例 ID', dataIndex: 'id', width: 190, render: (id: string) => <Typography.Link data-testid={`instance-open-${id}`} onClick={() => openDetail(id)}>{id}</Typography.Link> },
     { title: '流程', dataIndex: 'process_key' },
     { title: '版本', dataIndex: 'version_no', width: 70 },
     { title: '业务键', dataIndex: 'business_key', ellipsis: true },
@@ -618,6 +620,10 @@ export default function InstancesPage() {
     { title: 'revision', dataIndex: 'revision', width: 90 },
     { title: '更新时间', dataIndex: 'update_ms', width: 180, render: (ms: number) => formatMs(ms) },
   ];
+
+  const tablePrefs = useSmwTablePrefs<InstanceSummary>(
+    'smw.instances', columns, inferColumnMeta(columns),
+  );
 
   const compensationColumns: ColumnsType<CompensationJob> = [
     {
@@ -775,10 +781,28 @@ export default function InstancesPage() {
         </Form>
       </Card>
       {error && <Alert type="error" showIcon message="实例查询失败" description={error} />}
-      <Card title="流程实例" extra={<Typography.Text type="secondary">服务端筛选与分页 · 共 {total} 条</Typography.Text>}>
+      <Card
+        className={tablePrefs.tableClassName}
+        title="流程实例"
+        extra={<Space wrap>
+          <Typography.Text type="secondary">服务端筛选与分页 · 共 {total} 条</Typography.Text>
+          <SmwTableTools
+            columns={tablePrefs.toolColumns}
+            prefs={tablePrefs.prefs}
+            onChange={tablePrefs.changePrefs}
+            onDensity={tablePrefs.changeDensity}
+            onReset={tablePrefs.resetColumns}
+            onRefresh={() => void load()}
+            refreshing={loading}
+            fullscreen={tablePrefs.fullscreen}
+            onFullscreen={tablePrefs.setFullscreen}
+          />
+        </Space>}
+      >
         <Table
           rowKey="id"
-          columns={columns}
+          columns={tablePrefs.visibleColumns}
+          size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
           dataSource={rows}
           loading={loading}
           onRow={(record) => ({

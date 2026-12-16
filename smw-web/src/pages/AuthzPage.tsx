@@ -22,6 +22,8 @@ import { usePermission } from '../auth/PermissionContext';
 import { PERM } from '../auth/permissions';
 import { AuditPasswordInput } from '../auth/AuditPasswordInput';
 import { verifyAuditPassword } from '../auth/auditPassword';
+import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
+import { SmwTableTools } from '../components/table/SmwTableTools';
 
 const PAGE_SIZE = 20;
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
@@ -298,7 +300,7 @@ function AppGrantPanel() {
         : value === 1 ? <Tag color="blue">业务主体</Tag> : <Tag>类型 {value}</Tag>,
     },
     {
-      title: '状态 / 到期时间', width: 205,
+      key: 'statusExpiry', title: '状态 / 到期时间', width: 205,
       render: (_, row) => <Space direction="vertical" size={2}>
         <GrantStatus enabled={row.enabled} expiresMs={row.expires_ms} />
         <ExpiryTime value={row.expires_ms} />
@@ -309,7 +311,7 @@ function AppGrantPanel() {
       render: (value: string) => <ReasonText value={value} />,
     },
     {
-      title: '授权人 / 更新时间', width: 195,
+      key: 'auditMeta', title: '授权人 / 更新时间', width: 195,
       render: (_, row) => <AuditMeta grantedBy={row.granted_by} updateMs={row.update_ms} />,
     },
     {
@@ -325,6 +327,10 @@ function AppGrantPanel() {
       </Space>,
     },
   ];
+
+  const tablePrefs = useSmwTablePrefs<AppGrant>(
+    'smw.authz.app', columns, inferColumnMeta(columns),
+  );
 
   return <Space direction="vertical" size={14} className="smw-console-stack">
     <Alert
@@ -372,18 +378,28 @@ function AppGrantPanel() {
     <ErrorAlert error={list.error} onRetry={() => void list.load()} />
 
     <Card
+      className={tablePrefs.tableClassName}
       title="应用域授权列表"
       extra={<Space wrap>
-        <Typography.Text type="secondary">
-          偏移 {list.offset} · 每页 {list.limit} 条
-        </Typography.Text>
+        <Typography.Text type="secondary">偏移 {list.offset} · 每页 {list.limit} 条</Typography.Text>
+        <SmwTableTools
+          columns={tablePrefs.toolColumns}
+          prefs={tablePrefs.prefs}
+          onChange={tablePrefs.changePrefs}
+          onDensity={tablePrefs.changeDensity}
+          onReset={tablePrefs.resetColumns}
+          onRefresh={() => void list.load()}
+          refreshing={list.loading}
+          fullscreen={tablePrefs.fullscreen}
+          onFullscreen={tablePrefs.setFullscreen}
+        />
         <PermButton type="primary" icon={<PlusOutlined />} perm={PERM.appGrantSave} onClick={() => openEditor()}>新增授权</PermButton>
       </Space>}
     >
       <Table<AppGrant>
         rowKey="id"
-        size="small"
-        columns={columns}
+        size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
+        columns={tablePrefs.visibleColumns}
         dataSource={list.rows}
         loading={list.loading}
         scroll={{ x: 1480 }}
@@ -637,21 +653,21 @@ function SubprocessGrantPanel() {
       render: (value: string) => <MonoText value={value} />,
     },
     {
-      title: '源应用 / 源流程', width: 245,
+      key: 'sourceProcess', title: '源应用 / 源流程', width: 245,
       render: (_, row) => <Space direction="vertical" size={0}>
         <MonoText value={row.source_app_code} />
         <ProcessKey value={row.source_process_key} />
       </Space>,
     },
     {
-      title: '目标应用 / 目标流程', width: 245,
+      key: 'targetProcess', title: '目标应用 / 目标流程', width: 245,
       render: (_, row) => <Space direction="vertical" size={0}>
         <MonoText value={row.target_app_code} />
         <ProcessKey value={row.target_process_key} />
       </Space>,
     },
     {
-      title: '状态 / 到期时间', width: 205,
+      key: 'statusExpiry', title: '状态 / 到期时间', width: 205,
       render: (_, row) => <Space direction="vertical" size={2}>
         <GrantStatus enabled={row.enabled} expiresMs={row.expires_ms} />
         <ExpiryTime value={row.expires_ms} />
@@ -662,7 +678,7 @@ function SubprocessGrantPanel() {
       render: (value: string) => <ReasonText value={value} />,
     },
     {
-      title: '授权人 / 更新时间', width: 195,
+      key: 'auditMeta', title: '授权人 / 更新时间', width: 195,
       render: (_, row) => <AuditMeta grantedBy={row.granted_by} updateMs={row.update_ms} />,
     },
     {
@@ -678,6 +694,10 @@ function SubprocessGrantPanel() {
       </Space>,
     },
   ];
+
+  const tablePrefs = useSmwTablePrefs<SubprocessGrant>(
+    'smw.authz.subprocess', columns, inferColumnMeta(columns),
+  );
 
   return <Space direction="vertical" size={14} className="smw-console-stack">
     <Alert
@@ -729,18 +749,28 @@ function SubprocessGrantPanel() {
     <ErrorAlert error={list.error} onRetry={() => void list.load()} />
 
     <Card
+      className={tablePrefs.tableClassName}
       title="跨应用子流程授权列表"
       extra={<Space wrap>
-        <Typography.Text type="secondary">
-          偏移 {list.offset} · 每页 {list.limit} 条
-        </Typography.Text>
+        <Typography.Text type="secondary">偏移 {list.offset} · 每页 {list.limit} 条</Typography.Text>
+        <SmwTableTools
+          columns={tablePrefs.toolColumns}
+          prefs={tablePrefs.prefs}
+          onChange={tablePrefs.changePrefs}
+          onDensity={tablePrefs.changeDensity}
+          onReset={tablePrefs.resetColumns}
+          onRefresh={() => void list.load()}
+          refreshing={list.loading}
+          fullscreen={tablePrefs.fullscreen}
+          onFullscreen={tablePrefs.setFullscreen}
+        />
         <PermButton type="primary" icon={<PlusOutlined />} perm={PERM.subprocessGrantSave} onClick={() => openEditor()}>新增授权</PermButton>
       </Space>}
     >
       <Table<SubprocessGrant>
         rowKey="id"
-        size="small"
-        columns={columns}
+        size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
+        columns={tablePrefs.visibleColumns}
         dataSource={list.rows}
         loading={list.loading}
         scroll={{ x: 1660 }}

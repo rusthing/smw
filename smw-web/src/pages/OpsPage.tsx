@@ -21,6 +21,8 @@ import JobTracePanel, { CopyableId } from './TraceLinks';
 import PermButton from '../auth/PermButton';
 import { usePermission } from '../auth/PermissionContext';
 import { PERM } from '../auth/permissions';
+import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
+import { SmwTableTools } from '../components/table/SmwTableTools';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
 const PAGE_SIZE = 20;
@@ -281,14 +283,14 @@ export default function OpsPage() {
 
   const jobColumns: ColumnsType<JobSummary> = [
     {
-      title: '作业 / 动作', width: 210, fixed: 'left',
+      key: 'job', title: '作业 / 动作', width: 210, fixed: 'left',
       render: (_, job) => <Space direction="vertical" size={1}>
         <Typography.Link className="smw-id" onClick={() => openDetail(job)}>{job.id}</Typography.Link>
         <Typography.Text type="secondary" className="smw-ellipsis">{job.action_id || '未关联动作'}</Typography.Text>
       </Space>,
     },
     {
-      title: '实例 / 类型', width: 175,
+      key: 'instanceKind', title: '实例 / 类型', width: 175,
       render: (_, job) => <Space direction="vertical" size={1}>
         <MonoText value={job.instance_id} />
         <Typography.Text type="secondary">{jobKind(job.kind)}</Typography.Text>
@@ -296,11 +298,11 @@ export default function OpsPage() {
     },
     { title: '状态', dataIndex: 'status', width: 105, render: jobStatus },
     {
-      title: '尝试', width: 85,
+      key: 'attempts', title: '尝试', width: 85,
       render: (_, job) => <Typography.Text>{job.attempt_count} / {job.max_attempts}</Typography.Text>,
     },
     {
-      title: '下次执行 / 租约', width: 190,
+      key: 'schedule', title: '下次执行 / 租约', width: 190,
       render: (_, job) => <Space direction="vertical" size={1}>
         <Typography.Text className="smw-compact-time">下次：{formatMs(job.next_attempt_ms)}</Typography.Text>
         <Typography.Text type="secondary" className="smw-compact-time">
@@ -309,7 +311,7 @@ export default function OpsPage() {
       </Space>,
     },
     {
-      title: '最近错误', width: 210, ellipsis: true,
+      key: 'lastError', title: '最近错误', width: 210, ellipsis: true,
       render: (_, job) => job.error_class || job.error_detail
         ? <Space direction="vertical" size={0} className="smw-error-cell">
           <Typography.Text type="danger">{job.error_class || '执行失败'}</Typography.Text>
@@ -428,6 +430,10 @@ export default function OpsPage() {
     },
   ];
 
+  const tablePrefs = useSmwTablePrefs<JobSummary>(
+    'smw.jobs', jobColumns, inferColumnMeta(jobColumns),
+  );
+
   return (
     <Space direction="vertical" size={14} className="smw-console-stack">
       {canJobs && <Card className="smw-query-card">
@@ -520,13 +526,27 @@ export default function OpsPage() {
       </Card>
 
       {canJobs && <Card
+        className={tablePrefs.tableClassName}
         title="动作作业"
-        extra={<Typography.Text type="secondary">
-          第 {Math.floor(offset / PAGE_SIZE) + 1} 页 · 偏移 {offset}
-        </Typography.Text>}
+        extra={<Space wrap>
+          <Typography.Text type="secondary">第 {Math.floor(offset / PAGE_SIZE) + 1} 页 · 偏移 {offset}</Typography.Text>
+          <SmwTableTools
+            columns={tablePrefs.toolColumns}
+            prefs={tablePrefs.prefs}
+            onChange={tablePrefs.changePrefs}
+            onDensity={tablePrefs.changeDensity}
+            onReset={tablePrefs.resetColumns}
+            onRefresh={() => void loadJobs(offset, filters)}
+            refreshing={jobsLoading}
+            fullscreen={tablePrefs.fullscreen}
+            onFullscreen={tablePrefs.setFullscreen}
+          />
+        </Space>}
       >
         <Table<JobSummary>
-          rowKey="id" columns={jobColumns} dataSource={rows} loading={jobsLoading}
+          rowKey="id" columns={tablePrefs.visibleColumns}
+          size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
+          dataSource={rows} loading={jobsLoading}
           scroll={{ x: 1280 }} pagination={false}
           locale={{ emptyText: jobsError ? '查询失败，请重试' : '当前条件下暂无作业' }}
         />
