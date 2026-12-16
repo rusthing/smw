@@ -386,7 +386,6 @@ export default function DefinitionsPage() {
         onChange={(value) => { setEnabledFilter(value); setPage(1); }} />
       <Button size="small" onClick={() => void refreshDefinitions()}>刷新</Button>
       <Button size="small" icon={<PlusOutlined />} onClick={() => applyDefinition(EXAMPLE)}>新建示例</Button>
-      <Button size="small" onClick={() => applyDefinition(leaveRequestExample)}>请假示例</Button>
     </Space>}>
       <Table
         rowKey="id"
