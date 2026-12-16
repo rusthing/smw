@@ -14,6 +14,74 @@ body {
   min-height: 100vh;
 }
 
+.smw-table-tools {
+  row-gap: 4px;
+}
+
+.smw-column-title {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.smw-column-resizer {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  z-index: 3;
+  width: 8px;
+  height: calc(100% + 20px);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.smw-column-resizer:hover {
+  background: rgb(22 119 255 / 22%);
+}
+
+.smw-column-settings {
+  min-width: 250px;
+}
+
+.smw-column-list {
+  max-height: 320px;
+  margin: 8px 0 12px;
+  overflow-y: auto;
+}
+
+.smw-column-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  cursor: grab;
+}
+
+.smw-column-row:hover {
+  background: rgb(22 119 255 / 7%);
+}
+
+.smw-column-grip {
+  color: #8c8c8c;
+  cursor: grab;
+}
+
+.smw-table-fullscreen {
+  position: fixed !important;
+  inset: 12px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+  box-shadow: 0 12px 48px rgb(0 0 0 / 24%);
+}
+
+.smw-table-fullscreen .ant-card-body {
+  min-height: 0;
+}
+
 .smw-sider {
   border-right: 1px solid #f0f0f0;
 }

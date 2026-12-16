@@ -16,6 +16,8 @@ import type {
 } from '../api/types';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
+import { useSmwTablePrefs, type SmwColumnMeta } from '../components/table/useSmwTablePrefs';
+import { SmwTableTools } from '../components/table/SmwTableTools';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
 const PAGE_SIZE = 20;
@@ -393,6 +395,7 @@ export default function TasksPage() {
 
   const columns: ColumnsType<TaskSummary> = [
     {
+      key: 'task',
       title: '任务',
       dataIndex: 'task_name',
       width: 180,
@@ -401,14 +404,15 @@ export default function TasksPage() {
         <Typography.Text type="secondary" className="smw-task-id">#{task.id} · 第 {task.round_no} 轮</Typography.Text>
       </Space>,
     },
-    { title: '流程 / 状态', width: 190, render: (_, task) => <Space direction="vertical" size={2}>
+    { key: 'process', title: '流程 / 状态', width: 190, render: (_, task) => <Space direction="vertical" size={2}>
       <Typography.Text>{task.process_key}</Typography.Text>
       <Tag color={TASK_STATUS[task.status]?.color}>{TASK_STATUS[task.status]?.text ?? task.status}</Tag>
     </Space> },
-    { title: '业务键', dataIndex: 'business_key', ellipsis: true, render: (value?: string) => value || '-' },
-    { title: '办理模式', dataIndex: 'task_mode', width: 100, render: (value: string) => value || '-' },
-    { title: '签收人', dataIndex: 'assignee_id', width: 110, render: (value?: string) => value || '-' },
+    { key: 'businessKey', title: '业务键', dataIndex: 'business_key', ellipsis: true, render: (value?: string) => value || '-' },
+    { key: 'mode', title: '办理模式', dataIndex: 'task_mode', width: 100, render: (value: string) => value || '-' },
+    { key: 'assignee', title: '签收人', dataIndex: 'assignee_id', width: 110, render: (value?: string) => value || '-' },
     {
+      key: 'due',
       title: '到期时间',
       dataIndex: 'due_ms',
       width: 175,
@@ -450,6 +454,17 @@ export default function TasksPage() {
     } },
   ];
 
+  const columnMeta: SmwColumnMeta[] = [
+    { key: 'task', label: '任务', fixedStructural: true },
+    { key: 'process', label: '流程 / 状态' },
+    { key: 'businessKey', label: '业务键' },
+    { key: 'mode', label: '办理模式' },
+    { key: 'assignee', label: '签收人' },
+    { key: 'due', label: '到期时间' },
+    { key: 'actions', label: '操作', fixedStructural: true },
+  ];
+  const tablePrefs = useSmwTablePrefs<TaskSummary>('smw.tasks', columns, columnMeta);
+
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card>
@@ -487,12 +502,27 @@ export default function TasksPage() {
       />}
 
       <Card
+        className={tablePrefs.tableClassName}
         title="人工任务"
-        extra={<Typography.Text type="secondary">第 {Math.floor(offset / PAGE_SIZE) + 1} 页，每页 {PAGE_SIZE} 条</Typography.Text>}
+        extra={<Space wrap>
+          <Typography.Text type="secondary">第 {Math.floor(offset / PAGE_SIZE) + 1} 页，每页 {PAGE_SIZE} 条</Typography.Text>
+          <SmwTableTools
+            columns={tablePrefs.toolColumns}
+            prefs={tablePrefs.prefs}
+            onChange={tablePrefs.changePrefs}
+            onDensity={tablePrefs.changeDensity}
+            onReset={tablePrefs.resetColumns}
+            onRefresh={() => void load(offset)}
+            refreshing={loading}
+            fullscreen={tablePrefs.fullscreen}
+            onFullscreen={tablePrefs.setFullscreen}
+          />
+        </Space>}
       >
         <Table<TaskSummary>
           rowKey="id"
-          columns={columns}
+          columns={tablePrefs.visibleColumns}
+          size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
           dataSource={rows}
           loading={loading}
           scroll={{ x: 1260 }}
