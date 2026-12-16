@@ -136,10 +136,17 @@ export default function DefinitionsPage() {
     }
   };
 
+  const versionRequest = useRef(0);
+  useLayoutEffect(() => {
+    // 只在切换应用域时作废旧版本/详情；列表分页不应取消版本面板请求。
+    versionRequest.current += 1;
+  }, [appCode]);
   useLayoutEffect(() => { void refreshDefinitions(); }, [appCode, page, pageSize, processKeyFilter, enabledFilter]);
 
   const refreshVersions = async (row: DefinitionSummary, nextPage = versionPage) => {
+    const requestId = ++versionRequest.current;
     const result = await workflowApi.versions(row.app_code, row.id, 20, (nextPage - 1) * 20);
+    if (requestId !== versionRequest.current || appCodeRef.current.trim() !== row.app_code) return undefined;
     setSelectedDefinition(row);
     setVersions(result.items);
     setVersionTotal(result.total);
@@ -237,6 +244,7 @@ export default function DefinitionsPage() {
       setSavedDraftVersionNo(undefined);
       message.success('发布成功');
       await refreshDefinitions();
+      if (appCodeRef.current.trim() !== publishAppCode) return;
       if (selectedDefinition?.id === response.definition_id && selectedDefinition.app_code === publishAppCode) {
         await refreshVersions(selectedDefinition, 1);
       }
@@ -264,6 +272,7 @@ export default function DefinitionsPage() {
       setViewingVersion(undefined);
       message.success(`草稿已保存为 v${response.version_no}；不会影响已发布版本`);
       const list = await refreshDefinitions();
+      if (appCodeRef.current.trim() !== saveAppCode) return;
       const row = list?.items.find((item) => item.id === response.definition_id && item.app_code === saveAppCode)
         ?? (selectedDefinition?.id === response.definition_id && selectedDefinition.app_code === saveAppCode ? selectedDefinition : undefined);
       if (row) await refreshVersions(row, 1);
@@ -282,9 +291,10 @@ export default function DefinitionsPage() {
   const openDefinition = async (row: DefinitionSummary) => {
     try {
       const versionPage = await refreshVersions(row, 1);
-      const latest = versionPage.items[0];
+      const latest = versionPage?.items[0];
       if (latest) {
         const detail = await workflowApi.versionDetail(row.app_code, latest.id);
+        if (appCodeRef.current.trim() !== row.app_code) return;
         showVersion(detail.definition, latest);
       }
       message.info(`已载入 ${row.process_key} 的 v${latest?.version_no ?? '-'}；修改后可另存草稿或发布新版本`);
@@ -297,6 +307,7 @@ export default function DefinitionsPage() {
     if (!selectedDefinition) return;
     try {
       const detail = await workflowApi.versionDetail(selectedDefinition.app_code, version.id);
+      if (appCodeRef.current.trim() !== selectedDefinition.app_code) return;
       showVersion(detail.definition, version);
       message.success(`正在查看 v${version.version_no}；画布与属性只读，可复制后编辑或以该内容发布新版本`);
     } catch (cause) {
