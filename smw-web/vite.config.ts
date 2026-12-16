@@ -37,7 +37,8 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5188,
       origin: env.VITE_DEV_ORIGIN?.trim() || 'http://localhost:5188',
-      proxy: { '/smw': { target: proxyTarget, changeOrigin: true } },
+      // 不能用 '/smw'：它会同时命中公开静态目录 '/smw-web/'，导致深链被代理到后端。
+      proxy: { '/smw/': { target: proxyTarget, changeOrigin: true } },
     },
     preview: { port: 4188 },
     test: {

@@ -6,6 +6,7 @@ import { BrowserRouter } from 'react-router-dom';
 import 'dayjs/locale/zh-cn';
 import App from './App';
 import { PermissionProvider } from './auth/PermissionContext';
+import { StandaloneSessionRecovery } from './auth/SessionRecoveryGuard';
 import './styles/global.css';
 
 const container = document.getElementById('root');
@@ -18,6 +19,7 @@ ReactDOM.createRoot(container).render(
       <AntdApp>
         <BrowserRouter basename={basename}>
           <PermissionProvider>
+            <StandaloneSessionRecovery />
             <App />
           </PermissionProvider>
         </BrowserRouter>
