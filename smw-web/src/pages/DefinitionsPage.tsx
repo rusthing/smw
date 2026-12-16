@@ -83,20 +83,27 @@ export default function DefinitionsPage() {
   const definitionsRequest = useRef(0);
 
   const refreshDefinitions = async () => {
-    if (!appCode) return undefined;
+    // 即使 appCode 为空也必须先作废在途请求，否则旧应用域响应仍会回填。
     const requestId = ++definitionsRequest.current;
-    setDefinitionsLoading(true);
     setDefinitionsError(undefined);
+    const requestAppCode = appCode.trim();
+    if (!requestAppCode) {
+      setDefinitions([]);
+      setDefinitionTotal(0);
+      setDefinitionsLoading(false);
+      return undefined;
+    }
+    setDefinitionsLoading(true);
     try {
       const result = await workflowApi.definitions({
-        app_code: appCode,
+        app_code: requestAppCode,
         process_key: processKeyFilter.trim() || undefined,
         enabled: enabledFilter,
         limit: pageSize,
         offset: (page - 1) * pageSize,
       });
       if (requestId !== definitionsRequest.current) return undefined;
-      rememberAppCode(APP_CODE_KEY, appCode);
+      rememberAppCode(APP_CODE_KEY, requestAppCode);
       setDefinitions(result.items);
       setDefinitionTotal(result.total);
       if (result.items.length === 0 && page > 1 && result.total > 0) setPage((current) => Math.max(1, current - 1));
@@ -397,7 +404,7 @@ export default function DefinitionsPage() {
       action={<Button size="small" onClick={() => void refreshDefinitions()}>重试</Button>}
     />}
     <Card size="small" className={tablePrefs.tableClassName} title="流程定义" extra={<Space wrap>
-      <Input size="small" value={appCode} addonBefore="app_code" style={{ width: 230 }} onChange={(e) => { setAppCode(e.target.value); setPage(1); }} />
+      <Input size="small" value={appCode} aria-label="定义查询应用域 app_code" addonBefore="app_code" style={{ width: 230 }} onChange={(e) => { setAppCode(e.target.value); setPage(1); }} />
       <Input.Search size="small" allowClear placeholder="process_key" style={{ width: 180 }} onSearch={(value) => { setProcessKeyFilter(value); setPage(1); }} />
       <Select size="small" allowClear placeholder="全部状态" style={{ width: 110 }} value={enabledFilter}
         options={[{ value: true, label: '启用' }, { value: false, label: '停用' }]}

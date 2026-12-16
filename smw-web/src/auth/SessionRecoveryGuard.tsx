@@ -4,7 +4,7 @@ import { SESSION_EXPIRED_EVENT, notifySessionExpired } from './sessionEvents';
 import {
   buildAdmLoginUrl,
   buildReturnPath,
-  clearPermissionCache,
+  clearAdmSession,
   startStandaloneSessionWatch,
 } from './sessionRecovery';
 
@@ -17,7 +17,7 @@ export function StandaloneSessionRecovery() {
     const recover = () => {
       if (recovering) return;
       recovering = true;
-      clearPermissionCache();
+      clearAdmSession();
       // BASE_URL 在未设 VITE_PUBLIC_BASE 的 dev 下为 "/"；独立站公开路径仍按
       // 部署约定使用 /smw-web/，否则回跳会丢失应用 base 或产生 //path。
       const publicBase = String(import.meta.env.VITE_PUBLIC_BASE || '/smw-web/');

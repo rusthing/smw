@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildAdmLoginUrl,
   buildReturnPath,
-  clearPermissionCache,
+  clearAdmSession,
   storedSessionExpired,
 } from './sessionRecovery';
 
@@ -23,17 +23,34 @@ describe('standalone session recovery', () => {
     expect(buildAdmLoginUrl('/smw-web/tasks', '/adm\\web')).toMatch(/^\/adm-rs-web\/login/);
   });
 
-  it('失效时只清权限缓存，不碰业务筛选偏好', () => {
+  it('失效时清权限和会话，但不碰业务筛选偏好', () => {
     const storage = new Map([
       ['adm.auth.authz', '{"permUrns":["old"]}'],
+      ['adm.auth.session', '{"userId":"2","expireMs":"9999999999999"}'],
       ['smw.tasks.appCode', 'smw_test'],
     ]);
     const fake = {
       removeItem: (key: string) => { storage.delete(key); },
     } as unknown as Storage;
-    clearPermissionCache(fake);
+    clearAdmSession(fake);
     expect(storage.has('adm.auth.authz')).toBe(false);
+    expect(storage.has('adm.auth.session')).toBe(false);
     expect(storage.get('smw.tasks.appCode')).toBe('smw_test');
+  });
+
+  it('localStorage getter 抛错也不阻断恢复流程', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('blocked', 'SecurityError'); },
+    });
+    try {
+      expect(() => clearAdmSession()).not.toThrow();
+      expect(() => storedSessionExpired(undefined, 2000)).not.toThrow();
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    }
   });
 
   it('只把有效且已到期的本地会话判为过期，脏数据交给 /me', () => {
