@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Alert, App, Button, Card, Input, Modal, Segmented, Select, Space, Table, Tag, Typography,
 } from 'antd';
@@ -48,7 +48,12 @@ function commandId(): string {
 export default function DefinitionsPage() {
   const { message, modal } = App.useApp();
   const [appCode, setAppCodeState] = useState(() => readAppCode(APP_CODE_KEY));
+  const appCodeRef = useRef(appCode);
+  const definitionsRequest = useRef(0);
   const setAppCode = (value: string) => {
+    // 立即更新 ref 并作废旧响应：旧保存/发布闭包在 await 后也不能请求旧应用域。
+    appCodeRef.current = value;
+    definitionsRequest.current += 1;
     setAppCodeState(value);
   };
   const [text, setText] = useState(JSON.stringify(EXAMPLE, null, 2));
@@ -80,13 +85,25 @@ export default function DefinitionsPage() {
   const [deleting, setDeleting] = useState(false);
   const designerRef = useRef<ProcessDesignerHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const definitionsRequest = useRef(0);
+  const definitionsQueryRef = useRef({ page, pageSize, processKeyFilter, enabledFilter });
+  definitionsQueryRef.current = { page, pageSize, processKeyFilter, enabledFilter };
 
   const refreshDefinitions = async () => {
     // 即使 appCode 为空也必须先作废在途请求，否则旧应用域响应仍会回填。
     const requestId = ++definitionsRequest.current;
     setDefinitionsError(undefined);
-    const requestAppCode = appCode.trim();
+    const requestAppCode = appCodeRef.current.trim();
+    const { page: requestPage, pageSize: requestPageSize, processKeyFilter: requestProcessKey, enabledFilter: requestEnabled } = definitionsQueryRef.current;
+    const currentAppCode = () => appCodeRef.current.trim();
+    const isCurrentRequest = () => {
+      const current = definitionsQueryRef.current;
+      return requestId === definitionsRequest.current
+        && currentAppCode() === requestAppCode
+        && current.page === requestPage
+        && current.pageSize === requestPageSize
+        && current.processKeyFilter === requestProcessKey
+        && current.enabledFilter === requestEnabled;
+    };
     if (!requestAppCode) {
       setDefinitions([]);
       setDefinitionTotal(0);
@@ -97,19 +114,19 @@ export default function DefinitionsPage() {
     try {
       const result = await workflowApi.definitions({
         app_code: requestAppCode,
-        process_key: processKeyFilter.trim() || undefined,
-        enabled: enabledFilter,
-        limit: pageSize,
-        offset: (page - 1) * pageSize,
+        process_key: requestProcessKey.trim() || undefined,
+        enabled: requestEnabled,
+        limit: requestPageSize,
+        offset: (requestPage - 1) * requestPageSize,
       });
-      if (requestId !== definitionsRequest.current) return undefined;
+      if (!isCurrentRequest()) return undefined;
       rememberAppCode(APP_CODE_KEY, requestAppCode);
       setDefinitions(result.items);
       setDefinitionTotal(result.total);
-      if (result.items.length === 0 && page > 1 && result.total > 0) setPage((current) => Math.max(1, current - 1));
+      if (result.items.length === 0 && requestPage > 1 && result.total > 0) setPage((current) => Math.max(1, current - 1));
       return result;
     } catch (cause) {
-      if (requestId !== definitionsRequest.current) return undefined;
+      if (!isCurrentRequest()) return undefined;
       setDefinitions([]);
       setDefinitionTotal(0);
       setDefinitionsError(errorText(cause));
@@ -119,7 +136,7 @@ export default function DefinitionsPage() {
     }
   };
 
-  useEffect(() => { void refreshDefinitions(); }, [appCode, page, pageSize, processKeyFilter, enabledFilter]);
+  useLayoutEffect(() => { void refreshDefinitions(); }, [appCode, page, pageSize, processKeyFilter, enabledFilter]);
 
   const refreshVersions = async (row: DefinitionSummary, nextPage = versionPage) => {
     const result = await workflowApi.versions(row.app_code, row.id, 20, (nextPage - 1) * 20);
@@ -211,14 +228,18 @@ export default function DefinitionsPage() {
   const doPublish = async (value: unknown) => {
     setBusy(true);
     try {
+      const publishAppCode = appCodeRef.current.trim();
       const response = await workflowApi.publish(value, commandId());
+      if (appCodeRef.current.trim() !== publishAppCode) return;
       setPublished(`${response.definition_id} / v${response.version_no}`);
       setDraftDirty(false);
       setViewingVersion(undefined);
       setSavedDraftVersionNo(undefined);
       message.success('发布成功');
       await refreshDefinitions();
-      if (selectedDefinition?.id === response.definition_id) await refreshVersions(selectedDefinition, 1);
+      if (selectedDefinition?.id === response.definition_id && selectedDefinition.app_code === publishAppCode) {
+        await refreshVersions(selectedDefinition, 1);
+      }
     } catch (cause) {
       message.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -235,14 +256,16 @@ export default function DefinitionsPage() {
     setBusy(true);
     setError(undefined);
     try {
+      const saveAppCode = appCodeRef.current.trim();
       const response = await workflowApi.saveDraft(value);
+      if (appCodeRef.current.trim() !== saveAppCode) return;
       setSavedDraftVersionNo(response.version_no);
       setDraftDirty(false);
       setViewingVersion(undefined);
       message.success(`草稿已保存为 v${response.version_no}；不会影响已发布版本`);
       const list = await refreshDefinitions();
-      const row = list?.items.find((item) => item.id === response.definition_id)
-        ?? (selectedDefinition?.id === response.definition_id ? selectedDefinition : undefined);
+      const row = list?.items.find((item) => item.id === response.definition_id && item.app_code === saveAppCode)
+        ?? (selectedDefinition?.id === response.definition_id && selectedDefinition.app_code === saveAppCode ? selectedDefinition : undefined);
       if (row) await refreshVersions(row, 1);
       else {
         setSelectedDefinition(undefined);
