@@ -1473,6 +1473,11 @@ async fn replay_command_result<DB: ConnectionTrait>(
         paths = definition.variables.sensitive_paths;
     }
     crate::redaction::redact_json(&mut result, &paths);
+    // 持久化的是首次执行结果，其中 `replayed` 恒为 false。重放返回时必须
+    // 覆盖该传输层标记，否则调用方无法区分首次执行与幂等命中。
+    if let Some(object) = result.as_object_mut() {
+        object.insert("replayed".to_owned(), Value::Bool(true));
+    }
     Ok(CommandOutcome {
         result,
         replayed: true,

@@ -21,6 +21,7 @@ import { AuditPasswordInput } from '../auth/AuditPasswordInput';
 import { verifyAuditPassword } from '../auth/auditPassword';
 import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
+import leaveRequestExample from '../examples/leave-request.json';
 
 const APP_CODE_KEY = 'smw.definitions.appCode';
 
@@ -49,7 +50,6 @@ export default function DefinitionsPage() {
   const [appCode, setAppCodeState] = useState(() => readAppCode(APP_CODE_KEY));
   const setAppCode = (value: string) => {
     setAppCodeState(value);
-    rememberAppCode(APP_CODE_KEY, value);
   };
   const [text, setText] = useState(JSON.stringify(EXAMPLE, null, 2));
   const [definition, setDefinition] = useState<unknown>(EXAMPLE);
@@ -404,6 +404,7 @@ export default function DefinitionsPage() {
         onChange={(value) => { setEnabledFilter(value); setPage(1); }} />
       <Button size="small" onClick={() => void refreshDefinitions()}>刷新</Button>
       <Button size="small" icon={<PlusOutlined />} onClick={() => applyDefinition(EXAMPLE)}>新建示例</Button>
+      <Button size="small" onClick={() => applyDefinition(leaveRequestExample)}>请假示例</Button>
       <SmwTableTools
         columns={tablePrefs.toolColumns}
         prefs={tablePrefs.prefs}

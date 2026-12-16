@@ -119,6 +119,7 @@ export default function AuditPage() {
         limit: PAGE_SIZE,
       });
       if (currentRequest !== requestId.current) return undefined;
+      rememberAppCode(APP_CODE_KEY, target.app_code);
       setRows(result.items);
       setPageInfo(result);
       return result;
@@ -156,7 +157,6 @@ export default function AuditPage() {
       action: values.action?.trim() || undefined,
     };
     const firstCursor = values.before_ms?.valueOf();
-    rememberAppCode(APP_CODE_KEY, next.app_code);
     setFilters(next);
     setActorKeyword(values.actor?.trim() || undefined);
     const first = firstCursor === undefined ? undefined : { beforeMs: firstCursor };

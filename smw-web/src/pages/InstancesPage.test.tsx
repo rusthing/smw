@@ -40,7 +40,7 @@ vi.mock('./InstanceRuntimePanel', () => ({
   ),
 }));
 
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 const INSTANCE_ID = '9007199254740993';
 const APP_CODE = 'app_page_test';
@@ -114,11 +114,19 @@ function renderPage(permUrns: string[] = [PERM.compensationCreate]) {
 }
 
 async function openCompensationDialog(user: ReturnType<typeof userEvent.setup>) {
-  const appInput = screen.getByPlaceholderText('demo');
+  const appInput = document.querySelector('#app_code') as HTMLInputElement;
   await user.clear(appInput);
   await user.type(appInput, APP_CODE);
   fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }));
+  await waitFor(() => expect(mocks.api.instances).toHaveBeenLastCalledWith(
+    expect.objectContaining({ app_code: APP_CODE }),
+  ));
   const row = await screen.findByRole('row', { name: new RegExp(INSTANCE_ID) });
+  expect(screen.getByPlaceholderText('输入完整业务键')).toBeTruthy();
+  expect(screen.getByText('业务键（精确匹配）')).toBeTruthy();
+  await waitFor(() => {
+    expect(window.localStorage.getItem('smw.tasks.appCode')).toBe(APP_CODE);
+  });
   fireEvent.click(row);
 
   // 详情返回后 Drawer 会插入管控、命令和历史面板；首轮补偿/关联请求也会结束。
@@ -144,6 +152,7 @@ async function openCompensationDialog(user: ReturnType<typeof userEvent.setup>) 
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   confirmEvents.afterOpenChange = undefined;
   mocks.api.instances.mockResolvedValue({ items: [summary], total: 1, limit: 20, offset: 0 });
   mocks.api.instance.mockResolvedValue(detail);

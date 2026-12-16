@@ -126,6 +126,7 @@ export default function OpsPage() {
         offset: nextOffset,
       });
       if (requestId !== jobsRequest.current) return;
+      rememberAppCode(APP_CODE_KEY, target.app_code);
       setRows(page.items);
       setOffset(page.offset);
     } catch (cause) {
@@ -201,7 +202,6 @@ export default function OpsPage() {
       instance_id: validId(values.instance_id),
       status: values.status,
     };
-    rememberAppCode(APP_CODE_KEY, next.app_code);
     closeDetail();
     setFilters(next);
     await Promise.all([
@@ -213,9 +213,8 @@ export default function OpsPage() {
   const inspectInstance = (instanceId: string, appCode = filters.app_code) => {
     const next = { ...filters, app_code: appCode, instance_id: instanceId };
     queryForm.setFieldsValue({ app_code: appCode, instance_id: instanceId });
-    if (appCode !== filters.app_code) {
-      rememberAppCode(APP_CODE_KEY, appCode);
-      if (canInspection) void loadInspection(appCode, heartbeatTimeout);
+    if (appCode !== filters.app_code && canInspection) {
+      void loadInspection(appCode, heartbeatTimeout);
     }
     setFilters(next);
     if (canJobs) void loadJobs(0, next);

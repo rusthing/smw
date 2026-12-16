@@ -1,0 +1,374 @@
+//! 请假案例：定义文件是唯一事实源。
+//!
+//! `leave_definition_and_routing` 无需外部依赖；PostgreSQL 用例设置
+//! `SMW_TEST_DATABASE_URL` 后运行，未设置时明确跳过。
+
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+
+use serde_json::{Value, json};
+use smw_core::engine;
+use smw_core::model::ProcessDefinition;
+use smw_runtime::actor::ActorContext;
+use smw_runtime::clock::{FixedClock, SequentialIdGenerator};
+use smw_runtime::runtime::{StartCommand, WorkflowRuntime};
+
+const LEAVE_JSON: &str = include_str!("../../smw-web/src/examples/leave-request.json");
+const NOW: i64 = 1_765_200_000_000;
+const MANAGER: u64 = 101;
+const GENERAL_MANAGER: u64 = 201;
+
+fn definition() -> ProcessDefinition {
+    let definition: ProcessDefinition =
+        serde_json::from_str(LEAVE_JSON).expect("请假 JSON 必须符合 DSL");
+    let validation = smw_core::validate(&definition);
+    assert!(
+        validation.valid,
+        "请假定义校验失败: {:?}",
+        validation.errors
+    );
+    definition
+}
+
+fn input(days: f64) -> Value {
+    json!({
+        "employee_id": "employee-demo",
+        "start_date": "2026-12-21",
+        "end_date": if days > 3.0 { "2026-12-28" } else { "2026-12-22" },
+        "days": days,
+        "reason": "家中有事，申请休假"
+    })
+}
+
+fn start_local(days: f64) -> engine::Execution {
+    let definition = definition();
+    engine::start(
+        &definition,
+        engine::StartCommand {
+            event: None,
+            input: Some(&input(days)),
+            variables: Some(&json!({})),
+            task: None,
+            actor_subjects: &[],
+            now_ms: NOW,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn leave_definition_is_valid_and_routes_by_days() {
+    for (days, expected) in [
+        (0.5, "manager_approval"),
+        (3.0, "manager_approval"),
+        (3.5, "general_manager_approval"),
+        (10.0, "general_manager_approval"),
+    ] {
+        let execution = start_local(days);
+        assert!(
+            execution.snapshot.is_active(expected),
+            "days={days} 应进入 {expected}，实际 {:?}",
+            execution.snapshot.active
+        );
+        assert!(!execution.finished);
+    }
+
+    for invalid in [
+        json!({}),
+        json!({ "days": 3 }),
+        json!({
+            "employee_id": "e1", "start_date": "2026-12-21", "end_date": "2026-12-22",
+            "days": 0, "reason": "事由"
+        }),
+    ] {
+        assert!(
+            smw_core::input::validate_input(definition().input_schema.as_ref(), &invalid).is_err(),
+            "非法申请必须被拒绝: {invalid}"
+        );
+    }
+}
+
+fn database_url() -> Option<String> {
+    std::env::var("SMW_TEST_DATABASE_URL")
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+}
+
+fn unique(scenario: &str) -> String {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    format!(
+        "leave_{scenario}_{}_{millis}_{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::SeqCst)
+    )
+}
+
+fn runtime_ids() -> i64 {
+    static ID: AtomicI64 = AtomicI64::new(0);
+    if ID.load(Ordering::SeqCst) == 0 {
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        ID.store(millis.saturating_mul(1_000_000), Ordering::SeqCst);
+    }
+    ID.fetch_add(1_000_000, Ordering::SeqCst)
+}
+
+struct Fixture {
+    db: sea_orm::DatabaseConnection,
+    runtime: WorkflowRuntime<FixedClock, SequentialIdGenerator>,
+    app: String,
+    unique: String,
+    instance_id: i64,
+}
+
+async fn start_postgres(scenario: &str, days: f64) -> Option<Fixture> {
+    use sea_orm::{Database, TransactionTrait};
+    use smw_runtime::store::{self, NewDefinitionVersion};
+
+    let url = database_url()?;
+    let db = Database::connect(url).await.unwrap();
+    let unique = unique(scenario);
+    let app = format!("app_{unique}");
+    let process_key = format!("p_{unique}");
+    let mut definition = definition();
+    definition.app_code = app.clone();
+    definition.process_key = process_key.clone();
+    let ids = runtime_ids();
+    let runtime = WorkflowRuntime::new(
+        FixedClock::new(NOW),
+        SequentialIdGenerator::new((ids + 100) as u64),
+    );
+    let tx = db.begin().await.unwrap();
+    store::insert_definition_with_version(
+        &tx,
+        NewDefinitionVersion {
+            app_code: &app,
+            process_key: &process_key,
+            name: &definition.name,
+            definition: &definition,
+            version_no: 1,
+            published: true,
+            operator_id: 0,
+            now_ms: NOW,
+            id: ids + 1,
+            definition_id: ids,
+        },
+    )
+    .await
+    .unwrap();
+    let started = runtime
+        .start(
+            &tx,
+            StartCommand {
+                app_code: app.clone(),
+                process_key: process_key.clone(),
+                definition_version: Some(1),
+                command_id: format!("start-{unique}"),
+                business_key: Some(format!("leave-{unique}")),
+                input: input(days),
+                variables: json!({}),
+                depth: Some(0),
+            },
+            &ActorContext::user(900),
+        )
+        .await
+        .unwrap();
+    let instance_id = started.result["instance_id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    tx.commit().await.unwrap();
+    Some(Fixture {
+        db,
+        runtime,
+        app,
+        unique,
+        instance_id,
+    })
+}
+
+async fn active_task(fixture: &Fixture, expected_definition: &str) -> smw_api::mo::smw_task::Model {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    let tasks = smw_api::mo::smw_task::Entity::find()
+        .filter(smw_api::mo::smw_task::Column::InstanceId.eq(fixture.instance_id))
+        .all(&fixture.db)
+        .await
+        .unwrap();
+    tasks
+        .into_iter()
+        .find(|task| {
+            task.task_definition_id == expected_definition && matches!(task.task_status, 1 | 2)
+        })
+        .unwrap_or_else(|| panic!("找不到活动任务 {expected_definition}"))
+}
+
+async fn complete_task(
+    fixture: &Fixture,
+    task: &smw_api::mo::smw_task::Model,
+    actor: &ActorContext,
+    approve: bool,
+    command_suffix: &str,
+) -> Result<smw_runtime::runtime::CommandOutcome, smw_runtime::error::WorkflowError> {
+    complete_task_with_id(
+        fixture,
+        task,
+        actor,
+        approve,
+        &format!("{}-{command_suffix}", fixture.unique),
+    )
+    .await
+}
+
+async fn complete_task_with_id(
+    fixture: &Fixture,
+    task: &smw_api::mo::smw_task::Model,
+    actor: &ActorContext,
+    approve: bool,
+    command_id: &str,
+) -> Result<smw_runtime::runtime::CommandOutcome, smw_runtime::error::WorkflowError> {
+    use sea_orm::TransactionTrait;
+    use smw_runtime::task_ops::{TaskCommand, TaskOperation};
+
+    let tx = fixture.db.begin().await.unwrap();
+    let command = TaskCommand {
+        command_id: command_id.to_owned(),
+        operation: TaskOperation::Complete,
+        targets: vec![],
+        reason: None,
+        vote: Some(if approve {
+            smw_core::tasks::Vote::Approve
+        } else {
+            smw_core::tasks::Vote::Reject
+        }),
+        comment: Some(if approve {
+            "同意，注意工作交接".into()
+        } else {
+            "请假时间与发布窗口冲突，请调整".into()
+        }),
+        form_data: json!({ "comment": "已核对申请与工作安排" }),
+        expected_revision: None,
+    };
+    let result = fixture
+        .runtime
+        .execute_task(
+            &tx,
+            &fixture.app,
+            fixture.instance_id,
+            task.id,
+            command,
+            actor,
+            false,
+        )
+        .await;
+    match result {
+        Ok(outcome) => {
+            tx.commit().await.unwrap();
+            Ok(outcome)
+        }
+        Err(error) => {
+            tx.rollback().await.unwrap();
+            Err(error)
+        }
+    }
+}
+
+async fn assert_final_state(fixture: &Fixture, expected: &str) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    let instance = smw_api::mo::smw_instance::Entity::find_by_id(fixture.instance_id)
+        .one(&fixture.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(instance.current_state_json["active"], json!([expected]));
+    let tasks = smw_api::mo::smw_task::Entity::find()
+        .filter(smw_api::mo::smw_task::Column::InstanceId.eq(fixture.instance_id))
+        .all(&fixture.db)
+        .await
+        .unwrap();
+    assert!(tasks.iter().all(|task| matches!(task.task_status, 3 | 4)));
+}
+
+#[tokio::test]
+async fn short_leave_manager_approves_and_replay_is_marked() {
+    let Some(fixture) = start_postgres("short_approve", 2.0).await else {
+        eprintln!("SMW_TEST_DATABASE_URL 未设置：跳过 PostgreSQL 请假闭环");
+        return;
+    };
+    let manager = ActorContext::user(MANAGER);
+    let task = active_task(&fixture, "manager_approval_task").await;
+    let command_id = format!("{}-approve", fixture.unique);
+    let approved = complete_task_with_id(&fixture, &task, &manager, true, &command_id)
+        .await
+        .unwrap();
+    assert!(!approved.replayed);
+    let replay = complete_task_with_id(&fixture, &task, &manager, true, &command_id)
+        .await
+        .unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.result["replayed"], true);
+    assert_final_state(&fixture, "approved").await;
+}
+
+#[tokio::test]
+async fn long_leave_requires_general_manager_then_manager() {
+    let Some(fixture) = start_postgres("long_approve", 5.0).await else {
+        return;
+    };
+    let manager = ActorContext::user(MANAGER);
+    let general_manager = ActorContext::user(GENERAL_MANAGER);
+
+    let gm_task = active_task(&fixture, "general_manager_approval_task").await;
+    assert_eq!(
+        complete_task(&fixture, &gm_task, &manager, true, "gm_forbidden")
+            .await
+            .unwrap_err()
+            .code(),
+        "SMW_FORBIDDEN"
+    );
+    assert!(
+        complete_task(&fixture, &gm_task, &general_manager, true, "gm_approve")
+            .await
+            .is_ok()
+    );
+    let manager_task = active_task(&fixture, "manager_approval_task").await;
+    assert!(
+        complete_task(&fixture, &manager_task, &manager, true, "manager_approve")
+            .await
+            .is_ok()
+    );
+    assert_final_state(&fixture, "approved").await;
+}
+
+#[tokio::test]
+async fn general_manager_rejection_skips_manager_and_finishes() {
+    let Some(fixture) = start_postgres("gm_reject", 8.0).await else {
+        return;
+    };
+    let general_manager = ActorContext::user(GENERAL_MANAGER);
+    let task = active_task(&fixture, "general_manager_approval_task").await;
+    complete_task(&fixture, &task, &general_manager, false, "gm_reject")
+        .await
+        .unwrap();
+    assert_final_state(&fixture, "rejected").await;
+}
+
+#[tokio::test]
+async fn manager_rejection_finishes_in_rejected_state() {
+    let Some(fixture) = start_postgres("reject", 1.0).await else {
+        return;
+    };
+    let manager = ActorContext::user(MANAGER);
+    let task = active_task(&fixture, "manager_approval_task").await;
+    assert!(
+        complete_task(&fixture, &task, &manager, false, "reject")
+            .await
+            .is_ok()
+    );
+    assert_final_state(&fixture, "rejected").await;
+}

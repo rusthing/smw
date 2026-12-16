@@ -22,6 +22,7 @@ use smw_runtime::grants::authorize_app;
 use std::collections::HashMap;
 
 use crate::config::is_dev_profile;
+use crate::web::http_errors::{generic_resource_forbidden, is_instance_resource};
 
 #[distributed_slice(ROUTER_LAYER_SLICE)]
 static REQUIRE_APP_GRANT_LAYER: fn(Router) -> Router = require_app_grant_layer;
@@ -33,6 +34,12 @@ fn require_app_grant_layer(router: Router) -> Router {
 }
 
 pub async fn require_app_grant(request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
+    let response = require_app_grant_inner(request, next).await;
+    crate::web::http_errors::normalize_response(&path, response).await
+}
+
+async fn require_app_grant_inner(request: Request, next: Next) -> Response {
     let path = request.uri().path().to_owned();
     if path.starts_with("/smw/authz/") {
         return next.run(request).await;
@@ -63,6 +70,7 @@ pub async fn require_app_grant(request: Request, next: Next) -> Response {
     let route = RouteRef::new(parts.method.as_str(), &path);
     let app_code = match resolve_app_code(&route, query.as_ref(), json.as_ref()).await {
         Ok(Some(value)) => value,
+        Ok(None) if is_instance_resource(&path) => return generic_resource_forbidden(),
         Ok(None) => return forbidden("请求缺少可校验的 app_code"),
         Err(error) => return forbidden(&format!("应用域资源校验失败: {error}")),
     };
@@ -92,7 +100,11 @@ pub async fn require_app_grant(request: Request, next: Next) -> Response {
     let now = SystemClock.now_ms();
     if let Err(error) = authorize_app(db.as_ref(), &actor, &app_code, now).await {
         if error.code() == "SMW_APP_DOMAIN_FORBIDDEN" {
-            return forbidden("当前主体未被授权访问该业务应用域");
+            return if is_instance_resource(&path) {
+                generic_resource_forbidden()
+            } else {
+                forbidden("当前主体未被授权访问该业务应用域")
+            };
         }
         tracing::error!(error = %error, "应用域授权查询失败");
         return (

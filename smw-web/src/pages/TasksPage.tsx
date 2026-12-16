@@ -18,6 +18,7 @@ import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
 import { useSmwTablePrefs, type SmwColumnMeta } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
+import { readAppCode, rememberAppCode } from './consoleShared';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
 const PAGE_SIZE = 20;
@@ -82,14 +83,6 @@ interface LoadOverrides {
 
 type TaskLike = TaskSummary | TaskDetail['task'];
 
-function storedAppCode(): string {
-  try {
-    return window.localStorage.getItem(APP_CODE_KEY)?.trim() || 'demo';
-  } catch {
-    return 'demo';
-  }
-}
-
 function errorText(cause: unknown): string {
   return cause instanceof SmwApiError
     ? `${cause.code}: ${cause.message}`
@@ -142,7 +135,7 @@ export default function TasksPage() {
   const [queryForm] = Form.useForm<QueryValues>();
   const [completeForm] = Form.useForm<CompleteValues>();
   const [operationForm] = Form.useForm<OperationValues>();
-  const [appCode, setAppCode] = useState(storedAppCode);
+  const [appCode, setAppCode] = useState(() => readAppCode(APP_CODE_KEY));
   const [status, setStatus] = useState<TaskStatusFilter>('candidate');
   const [processKey, setProcessKey] = useState<string>();
   const [businessKey, setBusinessKey] = useState<string>();
@@ -177,7 +170,6 @@ export default function TasksPage() {
     setStatus(nextStatus);
     setProcessKey(nextProcessKey);
     setBusinessKey(nextBusinessKey);
-    try { window.localStorage.setItem(APP_CODE_KEY, targetApp); } catch { /* 忽略本地存储不可用。 */ }
     const requestId = ++listRequest.current;
     setLoading(true);
     setError(undefined);
@@ -191,6 +183,7 @@ export default function TasksPage() {
         offset: nextOffset,
       });
       if (requestId === listRequest.current) {
+        rememberAppCode(APP_CODE_KEY, targetApp);
         setRows(page.items);
         setOffset(page.offset);
       }

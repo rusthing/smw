@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "app_code": "smw_test",
+  "process_key": "leave-request",
+  "name": "请假审批（3 天以内主管审批，超过 3 天总经理复核）",
+  "category": "office",
+  "description": "可导入 SMW 流程设计器的请假案例。示例审批人 user:101（主管）和 user:201（总经理）仅用于本地测试，部署前请替换为真实用户、角色或组织。",
+  "states": [
+    { "id": "__start", "name": "开始", "kind": "initial", "x": 80, "y": 200 },
+    { "id": "manager_approval", "name": "主管审批", "kind": "simple", "x": 330, "y": 200 },
+    { "id": "general_manager_approval", "name": "总经理审批", "kind": "simple", "x": 330, "y": 60 },
+    { "id": "approved", "name": "已批准", "kind": "final", "x": 650, "y": 130 },
+    { "id": "rejected", "name": "已驳回", "kind": "final", "x": 650, "y": 300 }
+  ],
+  "transitions": [
+    {
+      "id": "submit_short",
+      "name": "3 天以内",
+      "source": "__start",
+      "target": "manager_approval",
+      "trigger": { "kind": "automatic" },
+      "guard": { "op": "lte", "path": "days", "value": 3 },
+      "priority": 20
+    },
+    {
+      "id": "submit_long",
+      "name": "超过 3 天",
+      "source": "__start",
+      "target": "general_manager_approval",
+      "trigger": { "kind": "automatic" },
+      "guard": { "op": "gt", "path": "days", "value": 3 },
+      "priority": 10
+    },
+    {
+      "id": "general_manager_approve",
+      "source": "general_manager_approval",
+      "target": "manager_approval",
+      "trigger": { "kind": "event", "event": "gm_approved" }
+    },
+    {
+      "id": "general_manager_reject",
+      "source": "general_manager_approval",
+      "target": "rejected",
+      "trigger": { "kind": "event", "event": "gm_rejected" }
+    },
+    {
+      "id": "manager_approve",
+      "source": "manager_approval",
+      "target": "approved",
+      "trigger": { "kind": "event", "event": "manager_approved" }
+    },
+    {
+      "id": "manager_reject",
+      "source": "manager_approval",
+      "target": "rejected",
+      "trigger": { "kind": "event", "event": "manager_rejected" }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "manager_approval_task",
+      "state_id": "manager_approval",
+      "name": "主管审批",
+      "mode": "single",
+      "subjects": [{ "kind": "user", "value": "101" }],
+      "complete_event": "manager_approved",
+      "reject_event": "manager_rejected",
+      "claim_required": false,
+      "allow_reassign": true,
+      "allow_delegate": true,
+      "allow_add_sign": false,
+      "due_ms": 86400000
+    },
+    {
+      "id": "general_manager_approval_task",
+      "state_id": "general_manager_approval",
+      "name": "总经理审批",
+      "mode": "single",
+      "subjects": [{ "kind": "user", "value": "201" }],
+      "complete_event": "gm_approved",
+      "reject_event": "gm_rejected",
+      "claim_required": false,
+      "allow_reassign": true,
+      "allow_delegate": true,
+      "allow_add_sign": false,
+      "due_ms": 172800000
+    }
+  ],
+  "business_key": {
+    "required": true,
+    "allow_multiple_active": false
+  },
+  "variables": {
+    "writable_top_level": ["leave"],
+    "sensitive_paths": ["employee_id", "reason"]
+  },
+  "input_schema": {
+    "type": "object",
+    "required": ["employee_id", "start_date", "end_date", "days", "reason"],
+    "additionalProperties": false,
+    "properties": {
+      "employee_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "start_date": { "type": "string", "minLength": 10, "maxLength": 10, "title": "YYYY-MM-DD" },
+      "end_date": { "type": "string", "minLength": 10, "maxLength": 10, "title": "YYYY-MM-DD" },
+      "days": { "type": "number", "minimum": 0.5, "maximum": 365 },
+      "reason": { "type": "string", "minLength": 2, "maxLength": 500 }
+    }
+  }
+}

@@ -348,6 +348,10 @@ async fn claim_complete_replay_and_forbidden_user() {
     .await
     .unwrap();
     assert!(replay.replayed);
+    assert_eq!(
+        replay.result["replayed"], true,
+        "重放 JSON 也必须标记 replayed=true，不能沿用首次持久化结果"
+    );
     let audit = smw_api::mo::smw_audit_log::Entity::find()
         .filter(smw_api::mo::smw_audit_log::Column::TaskId.eq(task_id))
         .order_by_asc(smw_api::mo::smw_audit_log::Column::OccurredMs)

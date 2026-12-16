@@ -26,7 +26,7 @@ import type {
   InstanceLink, InstanceSummary,
 } from '../api/types';
 import { SmwApiError } from '../api/client';
-import { errorText, formatMs, MonoText } from './consoleShared';
+import { errorText, formatMs, MonoText, readAppCode, rememberAppCode } from './consoleShared';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
 import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
@@ -105,7 +105,7 @@ interface InstanceFormValues {
   relation?: 'all' | 'root' | 'child';
 }
 
-const DEFAULT_QUERY: InstanceFilters = { app_code: 'demo' };
+const APP_CODE_KEY = 'smw.tasks.appCode';
 
 function rangeMs(range: InstanceFormValues['create_range']): [number | undefined, number | undefined] {
   return [range?.[0]?.valueOf(), range?.[1]?.valueOf()];
@@ -140,16 +140,17 @@ function resultText(value: unknown): string {
 
 export default function InstancesPage() {
   const { message, modal } = App.useApp();
+  const [initialAppCode] = useState(() => readAppCode(APP_CODE_KEY));
   const [form] = Form.useForm<InstanceFormValues>();
   const [eventForm] = Form.useForm<{ event: string; payload: string }>();
   const [reasonForm] = Form.useForm<OperationValues>();
   const [createReasonForm] = Form.useForm<OperationValues>();
-  const [appCode, setAppCode] = useState('demo');
+  const [appCode, setAppCode] = useState(initialAppCode);
   const [rows, setRows] = useState<InstanceSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [query, setQuery] = useState<InstanceFilters>(DEFAULT_QUERY);
+  const [query, setQuery] = useState<InstanceFilters>({ app_code: initialAppCode });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [instancePath, setInstancePath] = useState<string[]>([]);
@@ -191,6 +192,7 @@ export default function InstancesPage() {
         offset: (page - 1) * pageSize,
       });
       if (requestId !== listRequest.current) return;
+      rememberAppCode(APP_CODE_KEY, query.app_code);
       setRows(result.items);
       setTotal(result.total);
       if (result.items.length === 0 && page > 1 && result.total > 0) {
@@ -747,9 +749,9 @@ export default function InstancesPage() {
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card>
         <Form form={form} layout="inline" className="smw-query-form" initialValues={{ app_code: appCode, relation: 'all' }} onFinish={submitQuery}>
-          <Form.Item name="app_code" label="应用域" rules={[{ required: true }]}><Input placeholder="demo" /></Form.Item>
+          <Form.Item name="app_code" label="应用域" rules={[{ required: true }]}><Input placeholder={initialAppCode} /></Form.Item>
           <Form.Item name="process_key" label="流程标识"><Input allowClear /></Form.Item>
-          <Form.Item name="business_key" label="业务键"><Input allowClear /></Form.Item>
+          <Form.Item name="business_key" label="业务键（精确匹配）" tooltip="不支持部分前缀或模糊搜索"><Input allowClear placeholder="输入完整业务键" /></Form.Item>
           <Form.Item name="status" label="状态">
             <Select
               allowClear

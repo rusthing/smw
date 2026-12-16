@@ -4,16 +4,32 @@ export { errorText } from './errorText';
 
 const SENSITIVE_KEY = /authorization|cookie|password|passwd|secret|token|credential|api[-_]?key|private[-_]?key/i;
 
-export function readAppCode(storageKey: string): string {
+export const DEFAULT_APP_CODE = (import.meta.env.VITE_DEFAULT_APP_CODE || 'demo').trim() || 'demo';
+
+function verifiedAppCodeKey(storageKey: string): string {
+  return `${storageKey}:verified`;
+}
+
+export function readAppCode(storageKey: string, defaultAppCode = DEFAULT_APP_CODE): string {
+  const fallback = defaultAppCode.trim() || 'demo';
   try {
-    return window.localStorage.getItem(storageKey)?.trim() || 'demo';
+    const verified = window.localStorage.getItem(verifiedAppCodeKey(storageKey))?.trim();
+    if (verified) return verified;
+    const stored = window.localStorage.getItem(storageKey)?.trim();
+    // 旧版本会在查询前写入 demo。显式配置默认域时，不让这条未验证的旧
+    // 记录覆盖发布环境的默认值；新版本查询成功后会写入独立的已验证键。
+    if (fallback !== 'demo' && stored === 'demo') return fallback;
+    return stored || fallback;
   } catch {
-    return 'demo';
+    return fallback;
   }
 }
 
 export function rememberAppCode(storageKey: string, appCode: string): void {
   try {
+    // 原键保留给旧版本读取；新版本优先读取 verified 键，避免旧页面在
+    // 查询前写入的未验证值覆盖最近一次成功查询的域。
+    window.localStorage.setItem(verifiedAppCodeKey(storageKey), appCode);
     window.localStorage.setItem(storageKey, appCode);
   } catch {
     // 本地存储不可用时仍可使用当前页面内的应用域。
