@@ -303,6 +303,7 @@ export default function DefinitionsPage() {
       message.success('定义已删除');
       setDeleteTarget(undefined);
       setDeletePassword('');
+      setDeleting(false);
       await refreshDefinitions();
     } catch (cause) {
       const text = cause instanceof Error ? cause.message : String(cause);

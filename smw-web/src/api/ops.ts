@@ -1,4 +1,4 @@
-import { get, post } from './client';
+import { get, post, SmwApiError } from './client';
 
 export interface JobSummary {
   id: string;
@@ -128,6 +128,26 @@ function withParams(path: string, values: Record<string, string | number | undef
   return `${path}?${params}`;
 }
 
+const INSPECTION_ARRAYS = [
+  'stuck_instances',
+  'stale_commands',
+  'expired_job_leases',
+  'expired_timer_leases',
+] as const;
+
+export function parseInspectionPage(value: unknown): InspectionPage {
+  if (!value || typeof value !== 'object') {
+    throw new SmwApiError('巡检响应缺少数据对象', 'SMW_BAD_RESPONSE');
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of INSPECTION_ARRAYS) {
+    if (!Array.isArray(record[key])) {
+      throw new SmwApiError(`巡检响应缺少数组字段 ${key}`, 'SMW_BAD_RESPONSE');
+    }
+  }
+  return value as InspectionPage;
+}
+
 export const opsApi = {
   jobPage: (query: JobPageQuery) => get<JobPage>(withParams('/smw/job/page', { ...query })),
 
@@ -140,11 +160,11 @@ export const opsApi = {
     operation: JobOperation;
   }>(`/smw/job/${encodeURIComponent(jobId)}/${operation}`, { app_code: appCode, reason }),
 
-  inspection: (appCode: string, heartbeatTimeoutMs: number, limit = 100) => get<InspectionPage>(
-    withParams('/smw/inspection/page', {
+  inspection: async (appCode: string, heartbeatTimeoutMs: number, limit = 100) => parseInspectionPage(
+    await get<unknown>(withParams('/smw/inspection/page', {
       app_code: appCode,
       heartbeat_timeout_ms: heartbeatTimeoutMs,
       limit,
-    }),
+    })),
   ),
 };

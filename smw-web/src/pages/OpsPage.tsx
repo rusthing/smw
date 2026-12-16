@@ -143,7 +143,10 @@ export default function OpsPage() {
       const result = await opsApi.inspection(appCode, timeoutMs);
       if (requestId === inspectionRequest.current) setInspection(result);
     } catch (cause) {
-      if (requestId === inspectionRequest.current) setInspectionError(errorText(cause));
+      if (requestId === inspectionRequest.current) {
+        setInspection(undefined);
+        setInspectionError(errorText(cause));
+      }
     } finally {
       if (requestId === inspectionRequest.current) setInspectionLoading(false);
     }
