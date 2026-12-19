@@ -4,6 +4,7 @@ import {
   InputNumber, Select, Space, Table, Tag, Typography,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
+import { RANGE_PRESETS } from '../lib/rangePresets';
 import { SendOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { workflowApi } from '../api/workflow';
@@ -770,8 +771,8 @@ export default function InstancesPage() {
           <Form.Item name="definition_version_id" label="定义版本 ID"><Input allowClear style={{ width: 185 }} /></Form.Item>
           <Form.Item name="version_no" label="版本号"><InputNumber min={1} precision={0} style={{ width: 90 }} /></Form.Item>
           <Form.Item name="operator_id" label="创建人 ID"><Input allowClear style={{ width: 155 }} /></Form.Item>
-          <Form.Item name="create_range" label="创建时间"><DatePicker.RangePicker showTime /></Form.Item>
-          <Form.Item name="started_range" label="启动时间"><DatePicker.RangePicker showTime /></Form.Item>
+          <Form.Item name="create_range" label="创建时间"><DatePicker.RangePicker showTime presets={RANGE_PRESETS} /></Form.Item>
+          <Form.Item name="started_range" label="启动时间"><DatePicker.RangePicker showTime presets={RANGE_PRESETS} /></Form.Item>
           <Form.Item name="parent_instance_id" label="父实例 ID"><Input allowClear style={{ width: 180 }} /></Form.Item>
           <Form.Item name="root_instance_id" label="根实例 ID" tooltip="按父子关系链筛选整棵子树；当前实例表无 root 冗余列">
             <Input allowClear style={{ width: 180 }} />
