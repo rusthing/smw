@@ -742,6 +742,116 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                 detail["removed"] = json!(removed);
                 next_task = crate::task_ops::lock_task(db, task.id).await?;
             }
+            TaskOperation::Return => {
+                let target_state = command.return_to.clone().ok_or_else(|| {
+                    WorkflowError::TaskOperationInvalid("退回操作缺少目标环节".into())
+                })?;
+                // 目标是否成立完全交给同一套规则判定：退回列表能给什么，这里就收什么。
+                let state_name = crate::return_flow::assert_can_return(
+                    db,
+                    instance.id,
+                    &definition,
+                    &task,
+                    &target_state,
+                )
+                .await?;
+                let before_snapshot: MachineSnapshot =
+                    serde_json::from_value(instance.current_state_json.clone())?;
+                crate::task_ops::finish_task(db, &task, true, 2, now).await?;
+                crate::timers::cancel_task_timers(db, task.id, now).await?;
+                let subjects: Vec<String> = actor.subjects.iter().cloned().collect();
+                let execution = engine_runner::return_to(
+                    &definition,
+                    &before_snapshot,
+                    &target_state,
+                    &instance.variables_json,
+                    engine_runner::ActorInput {
+                        subjects: &subjects,
+                        now_ms: now,
+                    },
+                )?;
+                let mut id_mut = || self.next_id();
+                store::update_instance_execution(
+                    db,
+                    &mut id_mut,
+                    &definition,
+                    &instance,
+                    &execution,
+                    actor.user_id as i64,
+                    now,
+                )
+                .await?;
+                let event_payload = json!({
+                    "return_to": target_state,
+                    "from_state": task.state_id,
+                    "task_id": task.id.to_string(),
+                    "task_definition_id": task.task_definition_id,
+                    "reason": command.reason,
+                });
+                let history_ids = store::insert_transition_history(
+                    db,
+                    &mut id_mut,
+                    &instance,
+                    command_record.id,
+                    &command.command_id,
+                    &before_snapshot,
+                    &execution,
+                    actor.user_id as i64,
+                    if admin { "task_admin" } else { "task" },
+                    now,
+                    instance.revision,
+                    Some(&event_payload),
+                )
+                .await?;
+                store::enqueue_action_jobs(
+                    db,
+                    &mut id_mut,
+                    &definition,
+                    &instance,
+                    command_record.id,
+                    &command.command_id,
+                    &history_ids,
+                    &execution,
+                    now,
+                    Some(&event_payload),
+                    Some(&serde_json::to_value(&command)?),
+                )
+                .await?;
+                let task_records = self.sync_tasks(db, &definition, &instance, &execution, now).await?;
+                self.sync_subprocesses(
+                    db,
+                    &definition,
+                    &instance,
+                    &execution,
+                    &command.command_id,
+                    now,
+                    actor,
+                )
+                .await?;
+                self.sync_timers(
+                    db,
+                    &definition,
+                    &instance,
+                    &execution,
+                    &task_records,
+                    false,
+                    now,
+                )
+                .await?;
+                detail["return"] = json!({
+                    "target_state": target_state,
+                    "target_name": state_name,
+                    "from_state": task.state_id,
+                    "steps": execution.steps.len(),
+                    "created_tasks": task_records.len(),
+                });
+                flow_outcome = Some(json!({
+                    "returned": true,
+                    "target_state": target_state,
+                    "steps": execution.steps.len(),
+                }));
+                next_task = crate::task_ops::lock_task(db, task.id).await?;
+            }
             TaskOperation::Remind => {
                 if task
                     .reminded_ms
@@ -760,10 +870,31 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     .filter(smw_api::mo::smw_task::Column::Id.eq(task.id))
                     .exec(db)
                     .await?;
+                // 催办的落库动作到此为止：真正的投递在调用方事务提交之后做
+                // （见 smw-svr 的 notify::remind）。这里只把「通知谁、通知什么」
+                // 组装成结构化载荷，免得投递侧再拼一遍业务字段。
+                let notice = json!({
+                    "app_code": app_code,
+                    "instance_id": instance_id.to_string(),
+                    "task_id": task.id.to_string(),
+                    "task_definition_id": task.task_definition_id,
+                    "task_name": task.task_name,
+                    "state_id": task.state_id,
+                    "process_key": task.process_key,
+                    "business_key": task.business_key,
+                    "round_no": task.round_no,
+                    "due_ms": task.due_ms,
+                    "reminded_ms": now,
+                    "operator_id": actor.user_id.to_string(),
+                    "subjects": subjects.iter().map(crate::task_ops::subject_text).collect::<Vec<_>>(),
+                });
                 detail["reminder"] = json!({
                     "recorded": true,
-                    "notification_dispatched": false,
-                    "reason": "notification_provider_not_configured"
+                    "notification": {
+                        "dispatched": false,
+                        "reason": "pending_after_commit",
+                        "notice": notice
+                    }
                 });
                 next_task = crate::task_ops::lock_task(db, task.id).await?;
             }
@@ -836,6 +967,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                 comment: comment.map(str::to_string),
                 form_data,
                 expected_revision: request.expected_revision,
+                return_to: None,
             },
             actor,
             false,
@@ -1204,6 +1336,9 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     "任务 {task_id} 不存在"
                 )));
             };
+            // 同一环节可能被二次进入（退回、循环回退），轮次必须递增而不是回到 1。
+            let round_no =
+                crate::task_runtime::next_round_no(db, instance.id, &task.id).await?;
             let created = crate::task_runtime::create_task(
                 db,
                 crate::task_runtime::NewTask {
@@ -1217,7 +1352,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     state_id: task.state_id.clone(),
                     task_name: task.name.clone(),
                     task_mode: crate::task_runtime::task_mode_code(&task.mode),
-                    round_no: 1,
+                    round_no,
                     task_seq: 0,
                     completion_rule_json: serde_json::to_value(&task.completion)?,
                     due_ms: task.due_ms.map(|delay| now.saturating_add(delay as i64)),

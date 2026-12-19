@@ -10,7 +10,8 @@ export type TaskOperation =
   | 'delegate'
   | 'add-sign'
   | 'remove-sign'
-  | 'remind';
+  | 'remind'
+  | 'return';
 
 export interface TaskPageQuery {
   app_code: string;
@@ -38,6 +39,28 @@ export interface TaskCompleteInput {
   expected_revision?: number;
 }
 
+/** 可退回的人工环节；state_id 即退回命令的 return_to 取值。 */
+export interface TaskReturnTarget {
+  state_id: string;
+  state_name: string;
+  task_definition_id: string;
+  task_name: string;
+  handled_ms: number;
+}
+
+export interface TaskReturnTargets {
+  current_state: string;
+  targets: TaskReturnTarget[];
+}
+
+export interface TaskReturnInput {
+  app_code: string;
+  command_id: string;
+  return_to: string;
+  reason: string;
+  expected_revision?: number;
+}
+
 export function createCommandId(): string {
   return globalThis.crypto?.randomUUID?.()
     ?? `task-cmd-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -59,7 +82,7 @@ export const taskApi = {
   operate: (
     instanceId: string,
     taskId: string,
-    operation: Exclude<TaskOperation, 'complete'>,
+    operation: Exclude<TaskOperation, 'complete' | 'return'>,
     input: TaskOperationInput,
   ) => post<TaskCommandResult>(
     `/smw/instance/${encodeURIComponent(instanceId)}/task/${encodeURIComponent(taskId)}/${operation}`,
@@ -68,6 +91,17 @@ export const taskApi = {
 
   complete: (instanceId: string, taskId: string, input: TaskCompleteInput) => post<TaskCommandResult>(
     `/smw/instance/${encodeURIComponent(instanceId)}/task/${encodeURIComponent(taskId)}/complete`,
+    input,
+  ),
+
+  /** 可退回环节：本实例已办理过的人工环节，最近办理过的排前面。 */
+  returnTargets: (instanceId: string, taskId: string, appCode: string) => get<TaskReturnTargets>(
+    `/smw/instance/${encodeURIComponent(instanceId)}/task/${encodeURIComponent(taskId)}/return-targets?app_code=${encodeURIComponent(appCode)}`,
+  ),
+
+  /** 退回：驳回当前任务并把流程打回到指定的人工环节。 */
+  returnTask: (instanceId: string, taskId: string, input: TaskReturnInput) => post<TaskCommandResult>(
+    `/smw/instance/${encodeURIComponent(instanceId)}/task/${encodeURIComponent(taskId)}/return`,
     input,
   ),
 };

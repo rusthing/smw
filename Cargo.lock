@@ -2737,6 +2737,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "msg-api"
+version = "1.0.0"
+dependencies = [
+ "derive_setters",
+ "robotech",
+ "serde",
+ "serde_with",
+ "strum",
+ "typed-builder",
+ "utoipa",
+ "wheel-rs",
+]
+
+[[package]]
+name = "msg-api-client"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "config",
+ "msg-api",
+ "reqwest 0.13.5",
+ "robotech",
+ "serde",
+ "serde_json",
+ "serde_with",
+ "tracing",
+ "utoipa",
+ "wheel-rs",
+]
+
+[[package]]
+name = "msg-pub"
+version = "1.0.0"
+dependencies = [
+ "arc-swap",
+ "chrono",
+ "derive_setters",
+ "msg-api-client",
+ "o2o",
+ "robotech",
+ "serde",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "typed-builder",
+ "wheel-rs",
+]
+
+[[package]]
 name = "multer"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2973,6 +3023,37 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
  "libm",
+]
+
+[[package]]
+name = "o2o"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93a0d8296bd43ca3f7f8331de606fd191a673c7fdee3ac391a0d493d3d9e11c7"
+dependencies = [
+ "o2o-impl",
+ "o2o-macros",
+]
+
+[[package]]
+name = "o2o-impl"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6113fd04ff48f6cedcb359b1a148c02372581931eaae0c81f86f31c22770486"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
+name = "o2o-macros"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d69c3374e5d85ab5641278683e366e5a786f00cf387ccf1328d4067f72b170d"
+dependencies = [
+ "o2o-impl",
+ "syn 1.0.109",
 ]
 
 [[package]]
@@ -4694,6 +4775,7 @@ dependencies = [
  "futures-util",
  "idworker",
  "linkme",
+ "msg-pub",
  "openssl",
  "reqwest 0.13.5",
  "robotech",
@@ -4975,6 +5057,21 @@ name = "strum"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9628de9b8791db39ceda2b119bbe13134770b56c138ec1d3af810d045c04f9bd"
+dependencies = [
+ "strum_macros",
+]
+
+[[package]]
+name = "strum_macros"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab85eea0270ee17587ed4156089e10b9e6880ee688791d45a905f5b1ca36f664"
+dependencies = [
+ "heck 0.5.0",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "subtle"
@@ -4987,6 +5084,17 @@ name = "symlink"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7973cce6668464ea31f176d85b13c7ab3bba2cb3b77a2ed26abd7801688010a"
+
+[[package]]
+name = "syn"
+version = "1.0.109"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
+]
 
 [[package]]
 name = "syn"

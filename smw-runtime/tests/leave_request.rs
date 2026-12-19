@@ -107,15 +107,18 @@ fn unique(scenario: &str) -> String {
 }
 
 fn runtime_ids() -> i64 {
-    static ID: AtomicI64 = AtomicI64::new(0);
-    if ID.load(Ordering::SeqCst) == 0 {
+    // 同一进程内多个用例并行取 ID：基数只初始化一次，之后原子自增，
+    // 否则并发首次调用会各自算出一个基数，撞上主键。
+    static BASE: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    static OFFSET: AtomicI64 = AtomicI64::new(0);
+    let base = *BASE.get_or_init(|| {
         let millis = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as i64;
-        ID.store(millis.saturating_mul(1_000_000), Ordering::SeqCst);
-    }
-    ID.fetch_add(1_000_000, Ordering::SeqCst)
+        millis.saturating_mul(1_000_000)
+    });
+    base + OFFSET.fetch_add(1_000_000, Ordering::SeqCst)
 }
 
 struct Fixture {
@@ -268,6 +271,7 @@ async fn complete_task_with_id(
         }),
         form_data: approval_form(task, approve),
         expected_revision: None,
+        return_to: None,
     };
     let result = fixture
         .runtime
@@ -366,6 +370,7 @@ async fn blank_approval_form_is_rejected_with_stable_code() {
         comment: Some("同意".into()),
         form_data: json!({ "decision": "approve", "opinion": "  " }),
         expected_revision: None,
+        return_to: None,
     };
     let error = fixture
         .runtime
@@ -444,4 +449,248 @@ async fn manager_rejection_finishes_in_rejected_state() {
             .is_ok()
     );
     assert_final_state(&fixture, "rejected").await;
+}
+
+/// 退回：长假走完总经理后，经理把单据退回总经理环节重审。
+#[tokio::test]
+async fn postgres_manager_returns_to_general_manager() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, TransactionTrait};
+    use smw_runtime::task_ops::{TaskCommand, TaskOperation};
+
+    let Some(fixture) = start_postgres("return_gm", 10.0).await else {
+        eprintln!("SMW_TEST_DATABASE_URL 未设置：跳过 PostgreSQL 退回闭环");
+        return;
+    };
+    let manager = ActorContext::user(MANAGER);
+    let general_manager = ActorContext::user(GENERAL_MANAGER);
+
+    let gm_task = active_task(&fixture, "general_manager_approval_task").await;
+    complete_task(&fixture, &gm_task, &general_manager, true, "gm_approve_before_return")
+        .await
+        .unwrap();
+    let manager_task = active_task(&fixture, "manager_approval_task").await;
+
+    // 可退回清单只列已流转过的人工环节：总经理环节在，当前环节自己不在。
+    let definition = {
+        let instance = smw_api::mo::smw_instance::Entity::find_by_id(fixture.instance_id)
+            .one(&fixture.db)
+            .await
+            .unwrap()
+            .unwrap();
+        smw_runtime::store::load_version_by_id(&fixture.db, instance.definition_version_id)
+            .await
+            .unwrap()
+            .1
+    };
+    let targets =
+        smw_runtime::return_flow::targets(&fixture.db, fixture.instance_id, &definition, &manager_task)
+            .await
+            .unwrap();
+    assert_eq!(
+        targets
+            .iter()
+            .map(|target| target.state_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["general_manager_approval"],
+        "只允许退回已流转过的总经理环节"
+    );
+
+    // 未流转过的开始环节、结束环节都不能退。
+    let tx = fixture.db.begin().await.unwrap();
+    let rejected = fixture
+        .runtime
+        .execute_task(
+            &tx,
+            &fixture.app,
+            fixture.instance_id,
+            manager_task.id,
+            TaskCommand {
+                command_id: format!("{}-return-bad", fixture.unique),
+                operation: TaskOperation::Return,
+                targets: vec![],
+                reason: Some("退错地方".into()),
+                vote: None,
+                comment: None,
+                form_data: json!({}),
+                expected_revision: None,
+                return_to: Some("__start".into()),
+            },
+            &manager,
+            false,
+        )
+        .await
+        .expect_err("未流转过的环节不能退回");
+    tx.rollback().await.unwrap();
+    assert_eq!(rejected.code(), "SMW_TASK_OPERATION_INVALID");
+
+    let tx = fixture.db.begin().await.unwrap();
+    let outcome = fixture
+        .runtime
+        .execute_task(
+            &tx,
+            &fixture.app,
+            fixture.instance_id,
+            manager_task.id,
+            TaskCommand {
+                command_id: format!("{}-return", fixture.unique),
+                operation: TaskOperation::Return,
+                targets: vec![],
+                reason: Some("请假天数与调休抵扣不一致，请总经理复核".into()),
+                vote: None,
+                comment: None,
+                form_data: json!({}),
+                expected_revision: None,
+                return_to: Some("general_manager_approval".into()),
+            },
+            &manager,
+            false,
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        outcome.result["detail"]["return"]["target_state"],
+        json!("general_manager_approval")
+    );
+
+    let instance = smw_api::mo::smw_instance::Entity::find_by_id(fixture.instance_id)
+        .one(&fixture.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        instance.current_state_json["active"],
+        json!(["general_manager_approval"]),
+        "执行点回到总经理环节"
+    );
+
+    let tasks = smw_api::mo::smw_task::Entity::find()
+        .filter(smw_api::mo::smw_task::Column::InstanceId.eq(fixture.instance_id))
+        .all(&fixture.db)
+        .await
+        .unwrap();
+    let returned = tasks
+        .iter()
+        .find(|task| task.id == manager_task.id)
+        .unwrap();
+    assert_eq!(returned.task_status, 4, "被退回的任务以已驳回结束");
+    let reopened = tasks
+        .iter()
+        .find(|task| task.id != manager_task.id && task.task_status == 1)
+        .expect("总经理环节要重新生成待办");
+    assert_eq!(reopened.task_definition_id, "general_manager_approval_task");
+
+    // 流转历史里要留下退回这一步，并带上专用转移 ID 与退回原因。
+    let step = smw_api::mo::smw_transition::Entity::find()
+        .filter(smw_api::mo::smw_transition::Column::InstanceId.eq(fixture.instance_id))
+        .filter(
+            smw_api::mo::smw_transition::Column::TransitionId
+                .eq("__smw_return_to:general_manager_approval"),
+        )
+        .one(&fixture.db)
+        .await
+        .unwrap()
+        .expect("退回必须写入流转历史");
+    assert_eq!(step.source, "task");
+    assert_eq!(
+        step.event_payload_json.unwrap()["reason"],
+        json!("请假天数与调休抵扣不一致，请总经理复核")
+    );
+}
+
+/// 催办只负责「记录 + 产出通知载荷」，投递由 smw-svr 在事务提交后做：
+/// 这里断言载荷字段齐全（谁、哪张单、哪个环节、到期时间），以及 60s 频控。
+#[tokio::test]
+async fn postgres_remind_records_notice_for_message_center() {
+    use sea_orm::TransactionTrait;
+    use smw_runtime::task_ops::{TaskCommand, TaskOperation};
+
+    let Some(fixture) = start_postgres("remind_notice", 3.0).await else {
+        eprintln!("SMW_TEST_DATABASE_URL 未设置：跳过 PostgreSQL 催办载荷");
+        return;
+    };
+    let manager = ActorContext::user(MANAGER);
+    let task = active_task(&fixture, "manager_approval_task").await;
+
+    let tx = fixture.db.begin().await.unwrap();
+    let outcome = fixture
+        .runtime
+        .execute_task(
+            &tx,
+            &fixture.app,
+            fixture.instance_id,
+            task.id,
+            TaskCommand {
+                command_id: format!("{}-remind", fixture.unique),
+                operation: TaskOperation::Remind,
+                targets: vec![],
+                reason: Some("请尽快处理".into()),
+                vote: None,
+                comment: None,
+                form_data: json!({}),
+                expected_revision: None,
+                return_to: None,
+            },
+            &manager,
+            false,
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let reminder = &outcome.result["detail"]["reminder"];
+    assert_eq!(reminder["recorded"], json!(true));
+    let notification = &reminder["notification"];
+    assert_eq!(notification["dispatched"], json!(false));
+    assert_eq!(notification["reason"], json!("pending_after_commit"));
+    let notice = &notification["notice"];
+    assert_eq!(notice["task_id"], json!(task.id.to_string()));
+    assert_eq!(notice["task_name"], json!(task.task_name));
+    assert_eq!(notice["state_id"], json!("manager_approval"));
+    assert_eq!(notice["process_key"], json!(task.process_key));
+    assert_eq!(notice["round_no"], json!(task.round_no));
+    assert_eq!(
+        notice["business_key"],
+        json!(format!("leave-{}", fixture.unique))
+    );
+    assert!(
+        notice["subjects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|subject| subject == &json!(format!("user:{MANAGER}"))),
+        "催办对象必须包含当前办理人：{notice}"
+    );
+    assert!(
+        notice["reminded_ms"].as_i64().unwrap() >= NOW,
+        "载荷要带上本次催办时刻，作为消息中心幂等键"
+    );
+
+    // 60s 内重复催办按频控拒绝，避免同一个人被连点刷屏。
+    let tx = fixture.db.begin().await.unwrap();
+    let again = fixture
+        .runtime
+        .execute_task(
+            &tx,
+            &fixture.app,
+            fixture.instance_id,
+            task.id,
+            TaskCommand {
+                command_id: format!("{}-remind-2", fixture.unique),
+                operation: TaskOperation::Remind,
+                targets: vec![],
+                reason: None,
+                vote: None,
+                comment: None,
+                form_data: json!({}),
+                expected_revision: None,
+                return_to: None,
+            },
+            &manager,
+            false,
+        )
+        .await
+        .expect_err("60s 内重复催办必须拒绝");
+    tx.rollback().await.unwrap();
+    assert_eq!(again.code(), "SMW_TASK_OPERATION_INVALID");
 }

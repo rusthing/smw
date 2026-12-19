@@ -29,6 +29,8 @@ utoipa = { workspace = true, features = ["axum_extras"] }
 utoipa-swagger-ui = { workspace = true, features = ["axum", "vendored"] }
 validator = { workspace = true, features = ["derive"] }
 
+msg-pub = { workspace = true }
+
 wheel-rs = { workspace = true }
 idworker = { workspace = true, features = ["utils"] }
 robotech = { workspace = true, features = ["db", "config-center", "registry-center", "macros", "redis", "nats"] }

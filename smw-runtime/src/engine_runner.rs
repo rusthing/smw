@@ -74,3 +74,24 @@ pub fn dispatch_event(
         },
     )?)
 }
+
+/// 退回指定状态：运行时不查转移，直接让内核把执行点搬过去。
+pub fn return_to(
+    definition: &ProcessDefinition,
+    snapshot: &MachineSnapshot,
+    target_state: &str,
+    variables: &Value,
+    actor: ActorInput<'_>,
+) -> Result<Execution, WorkflowError> {
+    Ok(smw_core::engine::return_to(
+        definition,
+        snapshot,
+        smw_core::engine::ReturnCommand {
+            target_state,
+            variables: Some(variables),
+            task: None,
+            actor_subjects: actor.subjects,
+            now_ms: actor.now_ms,
+        },
+    )?)
+}

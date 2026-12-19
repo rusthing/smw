@@ -59,6 +59,20 @@ stuck-instance-ms = 600000
 # connection-timeout-ms = 5000
 # retry-on-initial-connect = false
 
+# 催办通知：把「催办」这个事件发到消息中心，由消息中心按模板投递到短信/邮箱/大屏。
+# 默认关闭——关闭时催办只记录（reminded_ms）不投递。
+# 打开后必须同时给出 [nats]：发布走 robotech 的全局 NATS 客户端。
+# 文案与投递目标都在消息中心侧配：事件编码 `smw.task.remind`，
+# 模板变量（labels）含 task_name / process_key / business_key / instance_id /
+# task_id / state_id / round_no / due_ms / reminded_ms / subjects 等。
+# [notify]
+# enabled = false
+# 必须是消息中心登记过的队列；`msg.message.normal` 是 msg-svr 启动时保底建好的那个
+# subject = "msg.message.normal"
+# event-code = "smw.task.remind"
+# 只有「事件编码」和「模板编码」不一致时才需要给
+# template-code = "smw.task.remind"
+
 # 端口由框架分配并登记；如需固定端口可取消注释。
 # [web]
 # port = 9015

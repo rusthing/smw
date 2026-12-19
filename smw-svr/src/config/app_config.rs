@@ -53,6 +53,49 @@ pub struct AppConfig {
     pub auth: AuthConfig,
     #[serde(default)]
     pub subject: SubjectConfig,
+    /// 催办通知（发到消息中心）。默认关闭：不开时 remind 只记录不投递。
+    #[serde(default)]
+    pub notify: NotifyConfig,
+}
+
+/// 催办通知配置：smw 只负责把「催办」这个业务事件发到消息中心，
+/// 文案模板、投递目标与渠道都在消息中心侧配置。
+///
+/// 打开后必须同时给出 `[nats]`：msg-pub 走 robotech 的全局 NATS 客户端发布。
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "kebab-case")]
+pub struct NotifyConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// 目标消息队列 subject，必须是消息中心登记过的队列。
+    /// 缺省 `msg.message.normal`——消息中心启动时保底建好的那个。
+    #[serde(default = "default_notify_subject")]
+    pub subject: String,
+    /// 催办事件编码，消息中心按它查模板。
+    #[serde(default = "default_notify_event_code")]
+    pub event_code: String,
+    /// 模板编码：只有「事件编码」和「模板编码」不一致时才需要给。
+    #[serde(default)]
+    pub template_code: Option<String>,
+}
+
+fn default_notify_subject() -> String {
+    "msg.message.normal".into()
+}
+
+fn default_notify_event_code() -> String {
+    "smw.task.remind".into()
+}
+
+impl Default for NotifyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            subject: default_notify_subject(),
+            event_code: default_notify_event_code(),
+            template_code: None,
+        }
+    }
 }
 
 /// 可信主体配置：决定“角色与组织候选任务”能否落到当前用户。
@@ -401,6 +444,14 @@ pub fn validate_app_config(config: &AppConfig) -> Result<(), String> {
         ));
     }
     validate_subject_config(&config.subject)?;
+    if config.notify.enabled {
+        if config.nats.is_none() {
+            return Err("notify.enabled=true 时必须配置 [nats]：催办经消息中心发布".into());
+        }
+        if config.notify.subject.trim().is_empty() || config.notify.event_code.trim().is_empty() {
+            return Err("notify.subject 与 notify.event-code 不能为空".into());
+        }
+    }
     if config.worker.timer_scan_interval_ms == 0 || config.worker.timer_batch_size == 0 {
         return Err("worker.timer-scan-interval-ms 和 timer-batch-size 必须大于 0".into());
     }

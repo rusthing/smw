@@ -28,6 +28,7 @@ pub enum TaskOperation {
     RemoveSign,
     Reassign,
     Remind,
+    Return,
 }
 
 impl TaskOperation {
@@ -42,6 +43,7 @@ impl TaskOperation {
             Self::RemoveSign => "REMOVE_SIGN",
             Self::Reassign => "REASSIGN",
             Self::Remind => "REMIND",
+            Self::Return => "RETURN",
         }
     }
 
@@ -56,6 +58,7 @@ impl TaskOperation {
             Self::RemoveSign => 16,
             Self::Reassign => 17,
             Self::Remind => 18,
+            Self::Return => 19,
         }
     }
 }
@@ -70,6 +73,9 @@ pub struct TaskCommand {
     pub comment: Option<String>,
     pub form_data: Value,
     pub expected_revision: Option<u64>,
+    /// 退回操作的目标状态 ID；其他操作留空。
+    #[serde(default)]
+    pub return_to: Option<String>,
 }
 
 pub fn parse_subject(value: &str) -> Result<(i16, String), WorkflowError> {
@@ -177,6 +183,15 @@ pub async fn assert_can_operate<C: ConnectionTrait>(
     } else {
         Err(WorkflowError::Forbidden)
     }
+}
+
+/// 主体的唯一文本形式 `kind:id`，与 `ActorContext::subjects` 同一套写法。
+pub fn subject_text(subject: &smw_task_subject::Model) -> String {
+    format!(
+        "{}:{}",
+        subject_kind_name(subject.subject_kind),
+        subject.subject_id
+    )
 }
 
 pub fn subject_kind_name(kind: i16) -> &'static str {

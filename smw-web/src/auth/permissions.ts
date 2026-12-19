@@ -51,6 +51,8 @@ export const PERM = {
   taskRemoveSign: 'POST:/smw/instance/{instance_id}/task/{task_id}/remove-sign',
   taskRemind: 'POST:/smw/instance/{instance_id}/task/{task_id}/remind',
   taskReassign: 'POST:/smw/instance/{instance_id}/task/{task_id}/reassign',
+  taskReturn: 'POST:/smw/instance/{instance_id}/task/{task_id}/return',
+  taskReturnTargets: 'GET:/smw/instance/{instance_id}/task/{task_id}/return-targets',
   appGrantSave: 'POST:/smw/authz/app/save',
   appGrantRevoke: 'POST:/smw/authz/app/{id}/revoke',
   subprocessGrantSave: 'POST:/smw/authz/subprocess/save',

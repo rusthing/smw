@@ -155,6 +155,12 @@ impl From<EngineError> for WorkflowError {
             }
             EngineError::NotStarted => Self::InvalidInstanceState("not_started".into()),
             EngineError::UnknownState(id) => Self::InvalidDefinition(format!("未知状态 {id}")),
+            EngineError::ReturnNeedsSingleToken { count } => Self::TaskOperationInvalid(format!(
+                "实例有 {count} 个活动分支，退回指定环节只支持单线流程"
+            )),
+            EngineError::InvalidReturnTarget(id) => {
+                Self::TaskOperationInvalid(format!("环节 {id} 不能作为退回目标"))
+            }
             EngineError::Variables(error) => Self::InvalidDefinition(error.to_string()),
         }
     }

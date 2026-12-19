@@ -3,11 +3,11 @@ use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
-use sea_orm::TransactionTrait;
+use sea_orm::{EntityTrait, TransactionTrait};
 use serde_json::{Value, json};
 use smw_api::dto::{
-    AppQuery, InboxCountsQuery, InboxQuery, TaskCompleteDto, TaskOperationDto, TaskVoteDto,
-    TodoQuery,
+    AppQuery, InboxCountsQuery, InboxQuery, TaskCompleteDto, TaskOperationDto, TaskReturnDto,
+    TaskVoteDto, TodoQuery,
 };
 use smw_runtime::actor::ActorContext;
 use smw_runtime::clock::{Clock, IdWorkerGenerator, SystemClock};
@@ -246,6 +246,7 @@ pub async fn complete_task(
             dto.form_data
         },
         expected_revision: dto.expected_revision,
+        return_to: None,
     };
     run_command(instance_id, task_id, &dto.app_code, command, actor, false).await
 }
@@ -355,6 +356,109 @@ pub async fn remove_sign(
 }
 
 #[utoipa::path(
+    get,
+    path = "/smw/instance/{instance_id}/task/{task_id}/return-targets",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn return_targets(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let (instance_id, task_id) = (path.0.0.value() as i64, path.0.1.value() as i64);
+    let instance = smw_api::mo::smw_instance::Entity::find_by_id(instance_id)
+        .one(db.as_ref())
+        .await
+        .map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?
+        .ok_or_else(|| http_error(smw_runtime::WorkflowError::InstanceNotFound(
+            instance_id.to_string(),
+        )))?;
+    // 能看这个任务的人才能拿到退回清单：候选人、被委托人、管理员都走同一判定。
+    // 只读查询不加行锁，避免普通 GET 抢办理流程的锁。
+    let task = smw_api::mo::smw_task::Entity::find_by_id(task_id)
+        .one(db.as_ref())
+        .await
+        .map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?
+        .ok_or_else(|| {
+            http_error(smw_runtime::WorkflowError::TaskNotFound(
+                task_id.to_string(),
+            ))
+        })?;
+    if task.instance_id != instance_id {
+        return Err(http_error(smw_runtime::WorkflowError::TaskNotFound(
+            task_id.to_string(),
+        )));
+    }
+    smw_runtime::task_ops::assert_can_operate(db.as_ref(), &task, &actor, false, SystemClock.now_ms())
+        .await
+        .map_err(http_error)?;
+    let definition = smw_runtime::store::load_version_by_id(db.as_ref(), instance.definition_version_id)
+        .await
+        .map_err(http_error)?
+        .1;
+    let targets =
+        smw_runtime::return_flow::targets(db.as_ref(), instance_id, &definition, &task)
+            .await
+            .map_err(http_error)?;
+    Ok(Json(
+        Ro::success("退回环节查询成功".into()).extra(Some(json!({
+            "current_state": task.state_id,
+            "targets": targets,
+        }))),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/return",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskReturnDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn return_task(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+    Json(dto): Json<TaskReturnDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    if dto.reason.trim().is_empty() {
+        return Err(http_error(smw_runtime::WorkflowError::TaskOperationInvalid(
+            "退回必须填写原因".into(),
+        )));
+    }
+    if dto.return_to.trim().is_empty() {
+        return Err(http_error(smw_runtime::WorkflowError::TaskOperationInvalid(
+            "退回必须指定目标环节".into(),
+        )));
+    }
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let command = TaskCommand {
+        command_id: dto.command_id,
+        operation: TaskOperation::Return,
+        targets: vec![],
+        reason: Some(dto.reason),
+        vote: None,
+        comment: None,
+        form_data: json!({}),
+        expected_revision: dto.expected_revision,
+        return_to: Some(dto.return_to),
+    };
+    run_command(path.0.0, path.0.1, &dto.app_code, command, actor, false).await
+}
+
+#[utoipa::path(
     post,
     path = "/smw/instance/{instance_id}/task/{task_id}/remind",
     params(
@@ -428,6 +532,7 @@ async fn execute(
         comment: None,
         form_data: json!({}),
         expected_revision: dto.expected_revision,
+        return_to: dto.return_to,
     };
     run_command(instance_id, task_id, &app_code, command, actor, admin).await
 }
@@ -447,6 +552,7 @@ async fn run_command(
         .begin()
         .await
         .map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let is_remind = command.operation == smw_runtime::task_ops::TaskOperation::Remind;
     let result = runtime
         .execute_task(
             &tx,
@@ -476,8 +582,35 @@ async fn run_command(
             return Err(http_error(error));
         }
     };
+    let mut result = outcome.result;
+    // 催办的通知在事务提交之后才发：投递失败不能回滚已经落库的催办记录，
+    // 也不该在事务里等一次 NATS 往返。投递结果原样写回同一字段，前端/调用方
+    // 能从「记录成功但没送达」里看到真实状态，而不是一律显示「已催办」。
+    if is_remind
+        && let Some(notice) = result
+            .pointer("/detail/reminder/notification/notice")
+            .cloned()
+    {
+        let dispatched = crate::notify::remind::dispatch(&notice).await;
+        if let Some(notification) = result
+            .pointer_mut("/detail/reminder/notification")
+            .and_then(|value| value.as_object_mut())
+        {
+            notification.insert("dispatched".into(), json!(dispatched.dispatched));
+            notification.insert("subject".into(), json!(dispatched.subject));
+            match dispatched.reason {
+                Some(reason) => {
+                    notification.insert("reason".into(), json!(reason));
+                }
+                None => {
+                    notification.remove("reason");
+                }
+            }
+            notification.remove("notice");
+        }
+    }
     Ok(Json(
-        Ro::success("任务命令处理完成".into()).extra(Some(outcome.result)),
+        Ro::success("任务命令处理完成".into()).extra(Some(result)),
     ))
 }
 

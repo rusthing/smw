@@ -11,12 +11,12 @@ use crate::web::ctrl::{
     inbox_counts, inbox_page, inspection_page, job_detail, job_page, list_compensations,
     list_instance_links, migrate_instance, migration_dry_run, page_commands, page_instances,
     pause_compensation, publish_definition, remind_task, remove_sign, resume_instance,
-    retention_report, retry_job, retry_link_result, revoke_app_grant, revoke_delegate_rule,
-    revoke_subprocess_grant, save_app_grant, save_delegate_rule, save_draft_definition,
-    save_endpoint, save_subprocess_grant, send_event, set_definition_enabled, set_endpoint_enabled,
-    skip_compensation, skip_job, start_instance, subprocess_grant_page, suspend_instance,
-    task_detail, terminate_instance, todo_page, transfer_task, trial_definition, unclaim_task,
-    unstick_instance, validate_definition,
+    retention_report, retry_job, retry_link_result, return_targets, revoke_app_grant,
+    revoke_delegate_rule, revoke_subprocess_grant, save_app_grant, save_delegate_rule,
+    save_draft_definition, save_endpoint, save_subprocess_grant, send_event, set_definition_enabled,
+    set_endpoint_enabled, skip_compensation, skip_job, start_instance, subprocess_grant_page,
+    suspend_instance, task_detail, terminate_instance, todo_page, transfer_task, trial_definition,
+    unclaim_task, unstick_instance, validate_definition, return_task,
 };
 
 const ROUTE_SPECS: &[RouteSpec] = &[
@@ -183,6 +183,14 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     RouteSpec {
         method: "POST",
         template: "/smw/instance/{instance_id}/task/{task_id}/remind",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/instance/{instance_id}/task/{task_id}/return-targets",
+    },
+    RouteSpec {
+        method: "POST",
+        template: "/smw/instance/{instance_id}/task/{task_id}/return",
     },
     RouteSpec {
         method: "POST",
@@ -353,6 +361,14 @@ static SMW_ROUTES: fn() -> Router = || {
         .route(
             "/smw/instance/{instance_id}/task/{task_id}/remind",
             post(remind_task),
+        )
+        .route(
+            "/smw/instance/{instance_id}/task/{task_id}/return-targets",
+            get(return_targets),
+        )
+        .route(
+            "/smw/instance/{instance_id}/task/{task_id}/return",
+            post(return_task),
         )
         .route(
             "/smw/instance/{instance_id}/task/{task_id}/reassign",

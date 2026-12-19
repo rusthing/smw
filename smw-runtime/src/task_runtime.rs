@@ -4,7 +4,9 @@
 //! `complete_event` 或 `reject_event`，从而复用同一状态转移与幂等链路。
 
 use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
+};
 use serde_json::Value;
 use smw_api::mo::{smw_task, smw_task_subject};
 use smw_core::tasks::{Vote, VoteRecord};
@@ -38,8 +40,26 @@ pub struct NewTask {
     pub now_ms: i64,
 }
 
-pub async fn create_task<C: ConnectionTrait>(
+/// 同一实例里同一个任务定义的下一个轮次。
+///
+/// 状态被二次进入（退回、循环回退、绕回同一环节）时不能再从 1 开始：任务表上
+/// `(instance_id, task_definition_id, round_no, task_seq)` 唯一，重复的轮次会撞键，
+/// 也会让「第几轮办理」失去意义。
+pub async fn next_round_no<C: ConnectionTrait>(
     db: &C,
+    instance_id: i64,
+    task_definition_id: &str,
+) -> Result<i32, WorkflowError> {
+    let last = smw_task::Entity::find()
+        .filter(smw_task::Column::InstanceId.eq(instance_id))
+        .filter(smw_task::Column::TaskDefinitionId.eq(task_definition_id))
+        .order_by_desc(smw_task::Column::RoundNo)
+        .one(db)
+        .await?;
+    Ok(last.map(|task| task.round_no.saturating_add(1)).unwrap_or(1))
+}
+
+pub async fn create_task<C: ConnectionTrait>(    db: &C,
     input: NewTask,
 ) -> Result<smw_task::Model, WorkflowError> {
     smw_task::ActiveModel {

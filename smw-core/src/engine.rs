@@ -142,6 +142,10 @@ pub enum EngineError {
     },
     #[error("状态 {0} 不存在")]
     UnknownState(String),
+    #[error("实例有 {count} 个活动分支，退回指定状态只支持单线流程")]
+    ReturnNeedsSingleToken { count: usize },
+    #[error("退回目标 {0} 不能是初始、历史或结束节点")]
+    InvalidReturnTarget(String),
     #[error("变量变更失败: {0}")]
     Variables(#[from] crate::variables::VariableError),
 }
@@ -164,6 +168,23 @@ pub struct EventCommand<'a> {
     pub actor_subjects: &'a [String],
     pub now_ms: i64,
 }
+
+/// 退回指定状态。
+///
+/// 与 [`send_event`] 的区别：不要求存在对应转移，直接把执行点搬到
+/// `target_state`。语义上是「办理人把单据退回某个环节重办」，所以退出当前
+/// 分支（取消任务与计时器、记历史）、进入目标状态（建任务、登记计时器）
+/// 都与普通转移一致，只是没有转移上的动作与变量变更。
+pub struct ReturnCommand<'a> {
+    pub target_state: &'a str,
+    pub variables: Option<&'a Value>,
+    pub task: Option<&'a Value>,
+    pub actor_subjects: &'a [String],
+    pub now_ms: i64,
+}
+
+/// 退回产生的转移记录 ID 前缀。历史与审计据此区分人工退回与定义里的转移。
+pub const RETURN_TRANSITION_PREFIX: &str = "__smw_return_to:";
 
 #[derive(Debug, Clone)]
 struct Candidate<'a> {
@@ -288,24 +309,14 @@ pub fn send_event(
     engine.apply_transition(candidate, &mut next, &mut steps, &mut effects)?;
     engine.run_automatic(&mut next, &mut steps, &mut effects)?;
     engine.collect_completion_events(&mut next, &mut internal_events);
-    if !internal_events.is_empty() {
-        let mut queue: VecDeque<String> = internal_events.iter().cloned().collect();
-        while let Some(event) = queue.pop_front() {
-            let candidates = engine.candidates(&next, Some(&event), true)?;
-            if let Some(candidate) = candidates.first().cloned() {
-                engine.apply_transition(candidate, &mut next, &mut steps, &mut effects)?;
-                engine.run_automatic(&mut next, &mut steps, &mut effects)?;
-            }
-            for generated in engine.drain_internal_events(&mut next) {
-                queue.push_back(generated);
-            }
-            if (steps.len() as u32) > definition.max_steps_per_command {
-                return Err(EngineError::StepLimitExceeded(
-                    definition.max_steps_per_command,
-                ));
-            }
-        }
-    }
+    settle_internal_events(
+        definition,
+        &mut engine,
+        &mut next,
+        &mut steps,
+        &mut effects,
+        &internal_events,
+    )?;
     let finished = is_finished(definition, &next);
     Ok(Execution {
         snapshot: next,
@@ -338,6 +349,119 @@ impl InitialTarget for StateNode {
                     .map(|state| state.id.as_str())
             })
     }
+}
+
+/// 把进入状态后产生的并行完成等内部事件推进完，避免留下半完成的分支。
+fn settle_internal_events<'a>(
+    definition: &ProcessDefinition,
+    engine: &mut Engine<'a>,
+    next: &mut MachineSnapshot,
+    steps: &mut Vec<Step>,
+    effects: &mut Vec<EngineEffect>,
+    internal_events: &[String],
+) -> Result<(), EngineError> {
+    if internal_events.is_empty() {
+        return Ok(());
+    }
+    let mut queue: VecDeque<String> = internal_events.iter().cloned().collect();
+    while let Some(event) = queue.pop_front() {
+        let candidates = engine.candidates(next, Some(&event), true)?;
+        if let Some(candidate) = candidates.first().cloned() {
+            engine.apply_transition(candidate, next, steps, effects)?;
+            engine.run_automatic(next, steps, effects)?;
+        }
+        for generated in engine.drain_internal_events(next) {
+            queue.push_back(generated);
+        }
+        if (steps.len() as u32) > definition.max_steps_per_command {
+            return Err(EngineError::StepLimitExceeded(
+                definition.max_steps_per_command,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// 把执行点退回指定状态。
+///
+/// 不做转移查找：调用方（运行时）已经按业务规则校验过目标是否允许退回。
+/// 退出与进入复用同一条 [`Engine::shift`] 路径，因此任务取消、计时器登记、
+/// 历史快照和动作效果与普通转移完全一致，区别是转移上没有动作与变量变更。
+pub fn return_to(
+    definition: &ProcessDefinition,
+    snapshot: &MachineSnapshot,
+    command: ReturnCommand<'_>,
+) -> Result<Execution, EngineError> {
+    if snapshot.active.is_empty() {
+        return Err(EngineError::NotStarted);
+    }
+    let target = definition
+        .state(command.target_state)
+        .ok_or_else(|| EngineError::UnknownState(command.target_state.into()))?;
+    if matches!(
+        target.kind,
+        StateKind::Initial | StateKind::History | StateKind::Final
+    ) {
+        return Err(EngineError::InvalidReturnTarget(target.id.clone()));
+    }
+    // 并行多分支时「退回」没有唯一执行点含义，宁可拒绝也不猜一条分支。
+    let leaves: Vec<String> = snapshot
+        .active_leaves(definition)
+        .map(str::to_string)
+        .collect();
+    if leaves.len() != 1 {
+        return Err(EngineError::ReturnNeedsSingleToken {
+            count: leaves.len(),
+        });
+    }
+    let source_id = leaves.into_iter().next().expect("长度已校验");
+    let mut next = snapshot.clone();
+    let mut engine = Engine::new(
+        definition,
+        command.variables,
+        command.task,
+        command.actor_subjects,
+        command.now_ms,
+    );
+    let mut steps = Vec::new();
+    let mut effects = Vec::new();
+    let (exited, entered, variable_diff) =
+        engine.shift(&source_id, &target.id, false, &[], &[], &mut next, &mut effects)?;
+    steps.push(Step {
+        record: TransitionRecord {
+            transition_id: format!("{RETURN_TRANSITION_PREFIX}{}", target.id),
+            source: source_id,
+            target: target.id.clone(),
+            event: None,
+            priority: 0,
+            guard_traces: vec![],
+        },
+        entered,
+        exited,
+        variable_diff,
+    });
+    engine.run_automatic(&mut next, &mut steps, &mut effects)?;
+    let mut internal_events = Vec::new();
+    engine.collect_completion_events(&mut next, &mut internal_events);
+    settle_internal_events(
+        definition,
+        &mut engine,
+        &mut next,
+        &mut steps,
+        &mut effects,
+        &internal_events,
+    )?;
+    let finished = is_finished(definition, &next);
+    Ok(Execution {
+        snapshot: next,
+        variables: engine.variables.clone(),
+        steps,
+        effects,
+        internal_events,
+        finished,
+        paused: false,
+        ignored: false,
+    })
 }
 
 fn is_finished(definition: &ProcessDefinition, snapshot: &MachineSnapshot) -> bool {
@@ -458,6 +582,58 @@ impl<'a> Engine<'a> {
         Ok(result)
     }
 
+    /// 从 `source_id` 退出、进入 `target_id`，把退出/进入产生的动作、任务、
+    /// 计时器效果与历史快照写入 `snapshot` / `effects`。
+    ///
+    /// 返回值是「退出节点、进入节点、变量差异」，由调用方组装成 [`Step`]：
+    /// 普通转移带转移上的动作与变量变更，退回指定状态两者都为空。
+    #[allow(clippy::too_many_arguments)]
+    fn shift(
+        &mut self,
+        source_id: &str,
+        target_id: &str,
+        internal: bool,
+        actions: &[String],
+        variable_changes: &[crate::variables::VariableChange],
+        snapshot: &mut MachineSnapshot,
+        effects: &mut Vec<EngineEffect>,
+    ) -> Result<(Vec<String>, Vec<String>, Value), EngineError> {
+        let source = self.state(source_id)?;
+        let target = self.state(target_id)?;
+        let variable_before = self.variables.clone();
+        if !variable_changes.is_empty() {
+            self.variables = crate::variables::apply_changes(
+                &self.variables,
+                variable_changes,
+                &self.definition.variables,
+            )?;
+        }
+        let variable_diff = crate::variables::changed_paths(
+            &variable_before,
+            &self.variables,
+            variable_changes,
+        );
+        if internal {
+            for action_id in actions {
+                effects.push(EngineEffect::Action {
+                    action_id: action_id.clone(),
+                    phase: ActionPhase::Transition,
+                });
+            }
+            return Ok((vec![], vec![], variable_diff));
+        }
+        let lca = self.external_lca(source, target);
+        let exited = self.exit_below(source, lca.as_deref(), snapshot, effects)?;
+        for action_id in actions {
+            effects.push(EngineEffect::Action {
+                action_id: action_id.clone(),
+                phase: ActionPhase::Transition,
+            });
+        }
+        let entered = self.enter(&target.id, lca.as_deref(), snapshot, effects)?;
+        Ok((exited, entered, variable_diff))
+    }
+
     fn apply_transition(
         &mut self,
         candidate: Candidate<'a>,
@@ -466,43 +642,15 @@ impl<'a> Engine<'a> {
         effects: &mut Vec<EngineEffect>,
     ) -> Result<(), EngineError> {
         let transition = candidate.transition;
-        let source = self.state(&transition.source)?;
-        let target = self.state(&transition.target)?;
-        let variable_before = self.variables.clone();
-        if !transition.variable_changes.is_empty() {
-            self.variables = crate::variables::apply_changes(
-                &self.variables,
-                &transition.variable_changes,
-                &self.definition.variables,
-            )?;
-        }
-        let variable_diff = crate::variables::changed_paths(
-            &variable_before,
-            &self.variables,
+        let (exited, entered, variable_diff) = self.shift(
+            &transition.source,
+            &transition.target,
+            transition.internal,
+            &transition.actions,
             &transition.variable_changes,
-        );
-        let (exited, entered) = if transition.internal {
-            (vec![], vec![])
-        } else {
-            let lca = self.external_lca(source, target);
-            let exited = self.exit_below(source, lca.as_deref(), snapshot, effects)?;
-            for action_id in &transition.actions {
-                effects.push(EngineEffect::Action {
-                    action_id: action_id.clone(),
-                    phase: ActionPhase::Transition,
-                });
-            }
-            let entered = self.enter(&target.id, lca.as_deref(), snapshot, effects)?;
-            (exited, entered)
-        };
-        if transition.internal {
-            for action_id in &transition.actions {
-                effects.push(EngineEffect::Action {
-                    action_id: action_id.clone(),
-                    phase: ActionPhase::Transition,
-                });
-            }
-        }
+            snapshot,
+            effects,
+        )?;
         steps.push(Step {
             record: TransitionRecord {
                 transition_id: transition.id.clone(),

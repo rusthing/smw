@@ -50,6 +50,15 @@ async fn connect() -> Option<DatabaseConnection> {
     )
 }
 
+/// 重放结果会把传输层标记 `replayed` 覆盖为 true，比较首次与重放结果时要去掉它。
+fn without_replayed(value: &Value) -> Value {
+    let mut value = value.clone();
+    if let Some(object) = value.as_object_mut() {
+        object.remove("replayed");
+    }
+    value
+}
+
 fn unique(scenario: &str) -> String {
     static SEQ: AtomicU64 = AtomicU64::new(1);
     let millis = std::time::SystemTime::now()
@@ -65,15 +74,17 @@ fn unique(scenario: &str) -> String {
 }
 
 fn runtime_ids() -> i64 {
-    static ID: AtomicI64 = AtomicI64::new(0);
-    if ID.load(Ordering::SeqCst) == 0 {
+    // 并行用例共用进程内基数：只初始化一次再自增，避免并发首次调用算出不同基数撞主键。
+    static BASE: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    static OFFSET: AtomicI64 = AtomicI64::new(0);
+    let base = *BASE.get_or_init(|| {
         let millis = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as i64;
-        ID.store(millis.saturating_mul(1_000_000), Ordering::SeqCst);
-    }
-    ID.fetch_add(1_000_000, Ordering::SeqCst)
+        millis.saturating_mul(1_000_000)
+    });
+    base + OFFSET.fetch_add(1_000_000, Ordering::SeqCst)
 }
 
 fn id_u64(value: i64) -> u64 {
@@ -246,6 +257,7 @@ fn task_command(unique: &str, operation: TaskOperation, seq: u32) -> TaskCommand
         comment: None,
         form_data: json!({}),
         expected_revision: None,
+        return_to: None,
     }
 }
 
@@ -404,7 +416,7 @@ async fn business_lifecycle_with_replay_binds_published_version() {
         .await
         .unwrap();
     assert!(start_replay.replayed);
-    assert_eq!(start_replay.result, f.started.result);
+    assert_eq!(without_replayed(&start_replay.result), without_replayed(&f.started.result));
     assert_eq!(
         command_count(&f.db, &f.app, &f.start_command.command_id).await,
         1
@@ -437,7 +449,7 @@ async fn business_lifecycle_with_replay_binds_published_version() {
     .await
     .unwrap();
     assert!(event_replay.replayed);
-    assert_eq!(event_replay.result, finished.result);
+    assert_eq!(without_replayed(&event_replay.result), without_replayed(&finished.result));
     assert_eq!(command_count(&f.db, &f.app, &finish_command).await, 1);
 
     let completed = instance(&f.db, f.instance_id).await;
@@ -606,7 +618,7 @@ async fn human_all_sign_permission_reverse_and_command_replay() {
     .await
     .unwrap();
     assert!(first_replay.replayed);
-    assert_eq!(first_replay.result, first.result);
+    assert_eq!(without_replayed(&first_replay.result), without_replayed(&first.result));
 
     let mut duplicate_vote = task_command(&f.unique, TaskOperation::Complete, 2);
     duplicate_vote.vote = Some(Vote::Approve);
@@ -660,7 +672,7 @@ async fn human_all_sign_permission_reverse_and_command_replay() {
     .await
     .unwrap();
     assert!(final_replay.replayed);
-    assert_eq!(final_replay.result, final_outcome.result);
+    assert_eq!(without_replayed(&final_replay.result), without_replayed(&final_outcome.result));
 
     let completed = instance(&f.db, f.instance_id).await;
     assert_eq!(completed.instance_status, 3);
@@ -822,7 +834,7 @@ async fn parallel_history_persist_and_recover_from_database() {
     .await
     .unwrap();
     assert!(replay.replayed);
-    assert_eq!(replay.result, second.result);
+    assert_eq!(without_replayed(&replay.result), without_replayed(&second.result));
     let parallel_history_rows = transitions(&p.db, p.instance_id).await;
     for id in ["finish1", "finish2", "p-done"] {
         assert_eq!(

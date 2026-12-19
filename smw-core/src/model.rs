@@ -265,6 +265,12 @@ pub struct TaskDefinition {
     pub claim_required: bool,
     #[serde(default)]
     pub allow_reassign: bool,
+    /// 办理时是否允许把单据退回此前的环节。OA 驳回是常规操作，默认允许。
+    #[serde(default = "default_true")]
+    pub allow_return: bool,
+    /// 允许退回的目标状态；空表示「任何在本次实例里流转过的人工环节」。
+    #[serde(default)]
+    pub return_states: Vec<String>,
     #[serde(default)]
     pub allow_delegate: bool,
     #[serde(default)]

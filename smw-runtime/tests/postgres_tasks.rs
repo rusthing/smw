@@ -137,6 +137,7 @@ fn command(unique: &str, operation: TaskOperation, seq: u32) -> TaskCommand {
         comment: None,
         form_data: json!({}),
         expected_revision: None,
+        return_to: None,
     }
 }
 
@@ -798,15 +799,17 @@ async fn transfer_add_remove_and_admin_reassign_are_audited() {
 
 fn runtime_ids() -> i64 {
     use std::sync::atomic::{AtomicI64, Ordering};
-    static ID: AtomicI64 = AtomicI64::new(0);
-    if ID.load(Ordering::SeqCst) == 0 {
+    // 并行用例共用进程内基数：只初始化一次再自增，避免并发首次调用算出不同基数撞主键。
+    static BASE: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    static OFFSET: AtomicI64 = AtomicI64::new(0);
+    let base = *BASE.get_or_init(|| {
         let millis = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as i64;
-        ID.store(millis.saturating_mul(1_000), Ordering::SeqCst);
-    }
-    ID.fetch_add(10_000, Ordering::SeqCst)
+        millis.saturating_mul(1_000)
+    });
+    base + OFFSET.fetch_add(10_000, Ordering::SeqCst)
 }
 
 #[allow(dead_code)]

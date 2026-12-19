@@ -772,6 +772,74 @@ fn validate_tasks(
                 .with_node(&task.id),
             );
         }
+        if !task.return_states.is_empty() {
+            if !task.allow_return {
+                push(
+                    errors,
+                    ValidationIssue::error(
+                        "RETURN_DISABLED_WITH_TARGETS",
+                        format!("{path}.return_states"),
+                        "已声明退回目标，但 allow_return 为 false",
+                    )
+                    .with_node(&task.id),
+                );
+            }
+            let mut seen = HashSet::new();
+            for (index, state_id) in task.return_states.iter().enumerate() {
+                let state_path = format!("{path}.return_states[{index}]");
+                if !seen.insert(state_id.as_str()) {
+                    push(
+                        errors,
+                        ValidationIssue::error(
+                            "DUPLICATE_RETURN_TARGET",
+                            &state_path,
+                            format!("退回目标 {state_id} 重复"),
+                        )
+                        .with_node(&task.id),
+                    );
+                    continue;
+                }
+                if !states.contains_key(state_id.as_str()) {
+                    push(
+                        errors,
+                        ValidationIssue::error(
+                            "UNKNOWN_RETURN_TARGET",
+                            &state_path,
+                            format!("退回目标状态 {state_id} 不存在"),
+                        )
+                        .with_node(&task.id),
+                    );
+                    continue;
+                }
+                if state_id == &task.state_id {
+                    push(
+                        errors,
+                        ValidationIssue::error(
+                            "RETURN_TARGET_SELF",
+                            &state_path,
+                            "退回目标不能是任务自身所在状态",
+                        )
+                        .with_node(&task.id),
+                    );
+                }
+                // 退回只能落到有人工环节的位置，否则执行点会停在没人能办理的状态。
+                if !definition
+                    .tasks
+                    .iter()
+                    .any(|other| &other.state_id == state_id)
+                {
+                    push(
+                        errors,
+                        ValidationIssue::error(
+                            "RETURN_TARGET_WITHOUT_TASK",
+                            &state_path,
+                            format!("退回目标状态 {state_id} 没有人工任务"),
+                        )
+                        .with_node(&task.id),
+                    );
+                }
+            }
+        }
     }
 }
 

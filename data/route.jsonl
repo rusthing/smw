@@ -52,6 +52,8 @@
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/reassign","a":"authz","g":"012002003","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/remind","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/remove-sign","a":"authz","g":"012002002","o":"modify"}
+{"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/return","a":"authz","g":"012002002","o":"modify"}
+{"m":"GET","p":"/smw/instance/{instance_id}/task/{task_id}/return-targets","a":"authz","g":"012002002","o":"query"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/transfer","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/unclaim","a":"authz","g":"012002002","o":"modify"}
 {"m":"GET","p":"/smw/job/page","a":"authz","g":"012003001","o":"query"}
@@ -61,3 +63,4 @@
 {"m":"POST","p":"/smw/subprocess/link/{id}/retry-result","a":"authz","g":"012003010","o":"modify"}
 {"m":"GET","p":"/smw/task/page","a":"authz","g":"012002002","o":"query"}
 {"m":"GET","p":"/smw/task/{id}","a":"authz","g":"012002002","o":"query"}
+{"m":"GET","p":"/smw/openapi.json","a":"authn"}

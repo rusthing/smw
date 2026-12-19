@@ -30,11 +30,17 @@ async fn setup(
     setup_id_worker(app_config.id_worker.clone(), changed).await?;
     setup_db_conn(app_config.db.clone(), changed).await?;
     smw_svr::subject::adm::setup(&app_config.subject).await?;
-    if app_config.worker.nats_publisher_enabled || app_config.worker.nats_command_consumer_enabled {
-        let nats = app_config
-            .nats
-            .clone()
-            .ok_or_else(|| anyhow!("启用 NATS 动作发布或命令消费时缺少 [nats] 配置"))?;
+    // 催办要发到消息中心（msg-pub 走 robotech 的全局 NATS 客户端），
+    // 所以 NATS 的初始化条件是「动作发布 / 命令消费 / 催办通知」三者之一。
+    // 催办不依赖 worker 的其余部分，运维可以只开 notify 不开 worker。
+    smw_svr::notify::configure(&app_config.notify);
+    if app_config.worker.nats_publisher_enabled
+        || app_config.worker.nats_command_consumer_enabled
+        || app_config.notify.enabled
+    {
+        let nats = app_config.nats.clone().ok_or_else(|| {
+            anyhow!("启用 NATS 动作发布、命令消费或催办通知时缺少 [nats] 配置")
+        })?;
         robotech::mq::nats::setup_nats_client(nats, changed)
             .await
             .map_err(|error| anyhow!("初始化 NATS 失败：{error}"))?;

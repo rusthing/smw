@@ -4,14 +4,14 @@ import {
   Segmented, Select, Space, Table, Tag, Timeline, Typography,
 } from 'antd';
 import {
-  AuditOutlined, CheckOutlined, ClockCircleOutlined,
+  AuditOutlined, CheckOutlined, ClockCircleOutlined, RollbackOutlined,
   SendOutlined, SwapOutlined, UserAddOutlined, UserDeleteOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useSearchParams } from 'react-router-dom';
 import { SmwApiError } from '../api/client';
 import { createCommandId, taskApi } from '../api/tasks';
-import type { TaskOperation, TaskStatusFilter } from '../api/tasks';
+import type { TaskOperation, TaskReturnTarget, TaskStatusFilter } from '../api/tasks';
 import type {
   TaskAudit, TaskDetail, TaskSubject, TaskSummary,
 } from '../api/types';
@@ -56,6 +56,7 @@ const AUDIT_LABELS: Record<string, string> = {
   ADD_SIGN: '加签',
   REMOVE_SIGN: '减签',
   REMIND: '催办',
+  RETURN: '退回',
   REASSIGN: '管理员改派',
 };
 
@@ -99,6 +100,21 @@ function errorText(cause: unknown): string {
 
 function formatMs(ms?: number): string {
   return ms ? new Date(ms).toLocaleString() : '-';
+}
+
+interface ReminderNotification {
+  dispatched?: boolean;
+  reason?: string;
+  subject?: string;
+}
+
+/// 催办命令的投递结果挂在 `detail.reminder.notification` 上（由服务端在事务提交后回填）。
+function reminderNotification(result: unknown): ReminderNotification | undefined {
+  const notification = (result as { detail?: { reminder?: { notification?: unknown } } })
+    ?.detail?.reminder?.notification;
+  return notification && typeof notification === 'object'
+    ? notification as ReminderNotification
+    : undefined;
 }
 
 function taskName(task: TaskLike): string {
@@ -160,6 +176,11 @@ export default function TasksPage() {
   const [completeValue, setCompleteValue] = useState<Record<string, unknown>>({});
   const [completeErrors, setCompleteErrors] = useState<Record<string, string>>({});
   const [completeLoading, setCompleteLoading] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnLoading, setReturnLoading] = useState(false);
+  const [returnTargets, setReturnTargets] = useState<TaskReturnTarget[]>([]);
+  const [returnTo, setReturnTo] = useState<string>();
+  const [returnReason, setReturnReason] = useState('');
   const [operation, setOperation] = useState<'transfer' | 'delegate' | 'add-sign'>('transfer');
   const [operationOpen, setOperationOpen] = useState(false);
   const [delegateOpen, setDelegateOpen] = useState(false);
@@ -265,6 +286,7 @@ export default function TasksPage() {
       vote?: 'approve' | 'reject';
       comment?: string;
       form_data?: unknown;
+      return_to?: string;
     },
     successText: string,
     onError?: (cause: unknown) => void,
@@ -287,12 +309,29 @@ export default function TasksPage() {
           ...input,
           vote: body.vote ?? 'approve',
         });
+      } else if (op === 'return') {
+        await taskApi.returnTask(task.instance_id, task.id, {
+          app_code: input.app_code,
+          command_id: input.command_id,
+          expected_revision: input.expected_revision,
+          return_to: body.return_to ?? '',
+          reason: body.reason ?? '',
+        });
       } else {
-        await taskApi.operate(task.instance_id, task.id, op, input);
+        const result = await taskApi.operate(task.instance_id, task.id, op, input);
+        if (op === 'remind') {
+          // 催办有两种结果：消息中心收到了，或只落了催办记录（通知未启用/投递失败）。
+          // 都算成功，但让操作人知道对方到底有没有收到。
+          const notification = reminderNotification(result);
+          successText = notification?.dispatched
+            ? '催办已通知到消息中心'
+            : `催办已记录，但通知未送达：${notification?.reason ?? '通知未启用'}`;
+        }
       }
       commandStore.finish(operationKey);
       message.success(successText);
       if (op === 'complete') setCompleteOpen(false);
+      if (op === 'return') setReturnOpen(false);
       await refreshAfterCommand(task.id);
       return true;
     } catch (cause) {
@@ -431,6 +470,44 @@ export default function TasksPage() {
     await submit();
   };
 
+  // 退回不是「办理」的另一个结论：它不改结论，而是把流程打回到某个已流转过的人工环节，
+  // 所以单独一个弹窗，只选目标环节 + 必填原因，表单数据不参与。
+  const openReturn = async (task: TaskLike) => {
+    setActiveTask(task);
+    setReturnOpen(true);
+    setReturnTargets([]);
+    setReturnTo(undefined);
+    setReturnReason('');
+    setReturnLoading(true);
+    try {
+      const result = await taskApi.returnTargets(task.instance_id, task.id, appCode);
+      const targets = result?.targets ?? [];
+      setReturnTargets(targets);
+      if (targets.length === 1) setReturnTo(targets[0].state_id);
+      if (!targets.length) {
+        message.warning('本实例还没有可退回的人工环节：只能退回到已经办理过的环节');
+      }
+    } catch (cause) {
+      message.error(errorText(cause));
+    } finally {
+      setReturnLoading(false);
+    }
+  };
+
+  const submitReturn = async () => {
+    if (!activeTask || busyRef.current) return;
+    if (!returnTo) {
+      message.warning('请选择要退回到的环节');
+      return;
+    }
+    const reason = returnReason.trim();
+    if (!reason) {
+      message.warning('退回必须填写原因');
+      return;
+    }
+    await runOperation(activeTask, 'return', { return_to: returnTo, reason }, '已退回');
+  };
+
   const openTargets = (task: TaskLike, op: 'transfer' | 'delegate' | 'add-sign') => {
     setActiveTask(task);
     setOperation(op);
@@ -539,6 +616,10 @@ export default function TasksPage() {
           icon={<AuditOutlined />} disabled={commandDisabled}
           onClick={() => { void openComplete(task); }}
         >办理</PermButton>}
+        {!ended && <PermButton
+          size="small" perm={PERM.taskReturn} icon={<RollbackOutlined />} disabled={commandDisabled}
+          onClick={() => { void openReturn(task); }}
+        >退回</PermButton>}
         {task.status === 2 && <PermButton
           size="small" perm={PERM.taskUnclaim} loading={busy('unclaim')} disabled={commandDisabled}
           onClick={() => void runOperation(task, 'unclaim', {}, '已取消签收')}
@@ -668,6 +749,7 @@ export default function TasksPage() {
               onClick={() => void runOperation(currentTask, 'claim', {}, '签收成功')}
             >签收</PermButton>}
             <PermButton type="primary" ghost perm={PERM.taskComplete} disabled={!!busyKey} onClick={() => { void openComplete(currentTask); }}>办理</PermButton>
+            <PermButton icon={<RollbackOutlined />} perm={PERM.taskReturn} disabled={!!busyKey} onClick={() => { void openReturn(currentTask); }}>退回</PermButton>
             <PermButton icon={<SwapOutlined />} perm={PERM.taskTransfer} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'transfer')}>转办</PermButton>
             <PermButton icon={<SendOutlined />} perm={PERM.taskDelegate} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'delegate')}>委派</PermButton>
             <PermButton icon={<UserAddOutlined />} perm={PERM.taskAddSign} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'add-sign')}>加签</PermButton>
@@ -773,6 +855,57 @@ export default function TasksPage() {
               <Input.TextArea rows={4} placeholder='可选，例如 {"amount": 100}' />
             </Form.Item>
           )}
+        </Form>
+      </Modal>
+
+      <Modal
+        open={returnOpen}
+        title={activeTask ? `退回到指定环节：${taskName(activeTask)}` : '退回任务'}
+        okText="确认退回"
+        cancelText="取消"
+        okButtonProps={{ danger: true }}
+        confirmLoading={!!activeTask && busyKey === `${activeTask.id}:return`}
+        cancelButtonProps={{ disabled: !!busyKey }}
+        closable={!busyKey}
+        maskClosable={!busyKey}
+        keyboard={!busyKey}
+        onOk={() => void submitReturn()}
+        onCancel={() => { if (!busyKey) setReturnOpen(false); }}
+        destroyOnHidden
+      >
+        <Alert
+          type="warning" showIcon
+          message="退回会把当前任务记为已驳回，并把流程打回到选定环节"
+          description="只能退回到本实例已经办理过的人工环节；退回原因必填，会写入流转历史与审批记录。"
+          style={{ marginBottom: 16 }}
+        />
+        {returnLoading && <Alert type="info" showIcon message="正在读取可退回环节…" style={{ marginBottom: 12 }} />}
+        <Form layout="vertical">
+          <Form.Item label="退回到" required>
+            <Select
+              placeholder={returnLoading ? '加载中…' : '请选择要退回到的环节'}
+              loading={returnLoading}
+              disabled={!!busyKey || returnLoading || !returnTargets.length}
+              value={returnTo}
+              onChange={(value: string) => setReturnTo(value)}
+              notFoundContent="没有可退回的环节"
+              options={returnTargets.map((target) => ({
+                value: target.state_id,
+                label: `${target.task_name}（${target.state_name}）· 上次办理 ${formatMs(target.handled_ms)}`,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item label="退回原因" required>
+            <Input.TextArea
+              rows={3}
+              maxLength={500}
+              showCount
+              value={returnReason}
+              disabled={!!busyKey}
+              onChange={(event) => setReturnReason(event.target.value)}
+              placeholder="例如：金额超出部门预算，请重新核定"
+            />
+          </Form.Item>
         </Form>
       </Modal>
 

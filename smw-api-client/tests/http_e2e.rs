@@ -78,6 +78,7 @@ async fn api_client_completes_publish_start_event_claim_and_task() {
         target_subjects: vec![],
         reason: None,
         expected_revision: None,
+        return_to: None,
     };
     client
         .claim_task(&instance_id, &task_id, &claim)

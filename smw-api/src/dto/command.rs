@@ -65,6 +65,24 @@ pub struct TaskOperationDto {
     pub reason: Option<String>,
     #[serde(default)]
     pub expected_revision: Option<u64>,
+    /// 退回操作的目标环节（状态 ID）；其他操作不需要。
+    #[serde(default)]
+    pub return_to: Option<String>,
+}
+
+/// 办理人把单据退回此前某个环节。
+///
+/// 与 [`TaskOperationDto`] 分开，是因为退回必须说清「退到哪」和「为什么退」：
+/// 原因会写进流转历史与审计，方便被退回的环节知道要改什么。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TaskReturnDto {
+    pub app_code: String,
+    pub command_id: String,
+    /// 目标环节状态 ID，取自 `/return-targets`。
+    pub return_to: String,
+    pub reason: String,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

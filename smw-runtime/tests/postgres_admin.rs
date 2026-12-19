@@ -690,7 +690,11 @@ async fn failed_command_replay_preserves_error_code_message_and_result_snapshot(
         .await
         .unwrap();
     assert!(outcome.replayed);
-    assert_eq!(outcome.result, snapshot, "已有首次结果快照必须原样重放");
+    assert_eq!(
+        without_replayed(&outcome.result),
+        without_replayed(&snapshot),
+        "已有首次结果快照必须原样重放（传输层 replayed 标记除外）"
+    );
 }
 
 #[tokio::test]
@@ -918,6 +922,7 @@ async fn task_completion_step_limit_marks_both_commands_and_commits_at_http_boun
                 comment: None,
                 form_data: json!({}),
                 expected_revision: None,
+                return_to: None,
             },
             &actor,
             false,
@@ -1153,15 +1158,26 @@ async fn admin(
     tx.commit().await.unwrap();
 }
 
+/// 重放结果会把传输层标记 `replayed` 覆盖为 true，比较首次与重放结果时要去掉它。
+fn without_replayed(value: &serde_json::Value) -> serde_json::Value {
+    let mut value = value.clone();
+    if let Some(object) = value.as_object_mut() {
+        object.remove("replayed");
+    }
+    value
+}
+
 fn runtime_ids() -> i64 {
     use std::sync::atomic::{AtomicI64, Ordering};
-    static ID: AtomicI64 = AtomicI64::new(0);
-    if ID.load(Ordering::SeqCst) == 0 {
+    // 并行用例共用进程内基数：只初始化一次再自增，避免并发首次调用算出不同基数撞主键。
+    static BASE: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    static OFFSET: AtomicI64 = AtomicI64::new(0);
+    let base = *BASE.get_or_init(|| {
         let millis = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as i64;
-        ID.store(millis.saturating_mul(1_000), Ordering::SeqCst);
-    }
-    ID.fetch_add(10_000, Ordering::SeqCst)
+        millis.saturating_mul(1_000)
+    });
+    base + OFFSET.fetch_add(10_000, Ordering::SeqCst)
 }
