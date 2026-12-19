@@ -1,6 +1,7 @@
 import {
   forwardRef,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -140,20 +141,58 @@ export function CopyButton({ value, label = "复制", className }: { value: stri
 
 /* ---------------------------------------------------------------- Inputs */
 
+const INPUT_CLASS =
+  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] text-ink transition-colors placeholder:text-muted/80 hover:border-line-strong focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:bg-sunken disabled:text-muted";
+
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, ...rest }, ref) {
-    return (
-      <input
-        ref={ref}
-        className={cn(
-          "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] text-ink transition-colors placeholder:text-muted/80 hover:border-line-strong focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:bg-sunken disabled:text-muted",
-          className,
-        )}
-        {...rest}
-      />
-    );
+    return <input ref={ref} className={cn(INPUT_CLASS, className)} {...rest} />;
   },
 );
+
+export interface NumberInputProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "min" | "max" | "step"> {
+  value?: number | null;
+  /** 清空时回调 `null`（不是 0），调用方据此区分「没填」与「填了 0」。 */
+  onChange?: (value: number | null) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  /** 小数位；只用于推导 step，不做四舍五入（金额/计数由后端校验）。 */
+  precision?: number;
+}
+
+/** 数字输入：受控值保持 `number | null`，其余属性透传给原生 input。 */
+export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
+  { value, onChange, min, max, step, precision, className, ...rest },
+  ref,
+) {
+  return (
+    <input
+      ref={ref}
+      type="number"
+      role="spinbutton"
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value ?? undefined}
+      min={min}
+      max={max}
+      step={step ?? (precision != null ? 10 ** -precision : undefined)}
+      value={value ?? ""}
+      onChange={(event) => {
+        const text = event.target.value;
+        if (text === "") {
+          onChange?.(null);
+          return;
+        }
+        const next = Number(text);
+        onChange?.(Number.isFinite(next) ? next : null);
+      }}
+      className={cn(INPUT_CLASS, className)}
+      {...rest}
+    />
+  );
+});
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
   function Textarea({ className, ...rest }, ref) {
@@ -394,7 +433,7 @@ export function Field({
       </div>
       {children}
       {error ? (
-        <p className="text-[11.5px] leading-4 text-danger">{error}</p>
+        <p role="alert" className="text-[11.5px] leading-4 text-danger">{error}</p>
       ) : hint ? (
         <p className="text-[11.5px] leading-4 text-muted">{hint}</p>
       ) : null}
@@ -942,24 +981,32 @@ export function Mono({ children, className, title }: { children: ReactNode; clas
   );
 }
 
+const HINT_TONES: Record<Tone, string> = {
+  neutral: "border-line bg-sunken text-ink-soft",
+  accent: "border-accent/25 bg-accent-soft text-accent",
+  success: "border-success/25 bg-success-soft text-success",
+  warn: "border-warn/25 bg-warn-soft text-warn",
+  danger: "border-danger/25 bg-danger-soft text-danger",
+  info: "border-info/25 bg-info-soft text-info",
+  violet: "border-violet/25 bg-violet-soft text-violet",
+};
+
+/** 行内提示条：用于表单校验、加载失败、权限不足等说明性文案。 */
 export function Hint({
   children,
   tone = "neutral",
   className,
+  style,
 }: {
-  children: ReactNode;
-  tone?: "neutral" | "warn" | "danger";
+  children?: ReactNode;
+  tone?: Tone;
   className?: string;
+  style?: CSSProperties;
 }) {
   return (
     <div
-      className={cn(
-        "rounded-lg border px-2.5 py-2 text-[12px] leading-5",
-        tone === "neutral" && "border-line bg-sunken text-ink-soft",
-        tone === "warn" && "border-warn/25 bg-warn-soft text-warn",
-        tone === "danger" && "border-danger/25 bg-danger-soft text-danger",
-        className,
-      )}
+      className={cn("rounded-lg border px-2.5 py-2 text-[12px] leading-5", HINT_TONES[tone], className)}
+      style={style}
     >
       {children}
     </div>

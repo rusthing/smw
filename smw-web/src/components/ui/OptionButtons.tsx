@@ -87,6 +87,7 @@ export function OptionButtons<T extends string | number = string>({
             type="button"
             role="radio"
             aria-checked={active}
+            aria-label={typeof option.label === "string" ? option.label : undefined}
             aria-disabled={readOnly || undefined}
             disabled={optionDisabled}
             title={option.title}

@@ -1,9 +1,8 @@
-import { Button, Checkbox, DatePicker, Input, InputNumber, Radio, Select, Switch, Table, Typography } from 'antd';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import dayjs from 'dayjs';
-import type { ColumnsType } from 'antd/es/table';
-import type { FormSchemaNode } from '../../lib/form-schema';
-import { errorFor } from '../../lib/form-schema';
+import { Plus, Trash2 } from "lucide-react";
+import { Button, Checkbox, Field, Hint, Input, NumberInput, Select, Switch, Textarea } from "@/components/ui/primitives";
+import { OptionButtons } from "@/components/ui/OptionButtons";
+import type { FormSchemaNode } from "../../lib/form-schema";
+import { errorFor } from "../../lib/form-schema";
 
 interface SchemaFormProps {
   schema: FormSchemaNode;
@@ -12,8 +11,6 @@ interface SchemaFormProps {
   errors?: Record<string, string>;
   disabled?: boolean;
 }
-
-const REQUIRED_MARK = <span style={{ color: '#ff4d4f', marginLeft: 2 }}>*</span>;
 
 function labelOf(name: string, schema: FormSchemaNode): string {
   return schema.title ?? name;
@@ -25,8 +22,8 @@ function labelOf(name: string, schema: FormSchemaNode): string {
  */
 export default function SchemaForm({ schema, value, onChange, errors = {}, disabled }: SchemaFormProps) {
   const properties = schema.properties ?? {};
-  const twoColumn = schema['x-ui']?.layout === 'two-column';
-  const declared = schema['x-ui']?.sections?.length ? schema['x-ui'].sections : undefined;
+  const twoColumn = schema["x-ui"]?.layout === "two-column";
+  const declared = schema["x-ui"]?.sections?.length ? schema["x-ui"].sections : undefined;
   const covered = new Set((declared ?? []).flatMap((section) => section.fields ?? []));
   // 声明了分组也必须把漏掉的字段兜住：schema 里的字段一个都不能不渲染。
   const rest = Object.keys(properties).filter((name) => !covered.has(name));
@@ -38,9 +35,9 @@ export default function SchemaForm({ schema, value, onChange, errors = {}, disab
           fields: (section.fields ?? []).filter((name) => properties[name]),
         }))
         .filter((section) => section.fields.length > 0),
-      ...(rest.length ? [{ title: '其他', fields: rest }] : []),
+      ...(rest.length ? [{ title: "其他", fields: rest }] : []),
     ]
-    : [{ title: '', fields: Object.keys(properties) }];
+    : [{ title: "", fields: Object.keys(properties) }];
 
   const setField = (name: string, next: unknown) => {
     const draft = { ...value };
@@ -50,21 +47,15 @@ export default function SchemaForm({ schema, value, onChange, errors = {}, disab
   };
 
   return (
-    <div style={{ display: 'grid', gap: 12 }}>
-      {schema.description && (
-        <Typography.Text type="secondary">{schema.description}</Typography.Text>
-      )}
+    <div className="flex flex-col gap-3">
+      {schema.description ? <p className="text-[12px] leading-5 text-muted">{schema.description}</p> : null}
       {sections.map((section, index) => {
         const fields = section.fields;
         if (!section.title && fields.length === 0) return null;
         return (
-          <div key={`${section.title}-${index}`}>
-            {section.title && (
-              <Typography.Text strong style={{ display: 'block', marginBottom: 8 }}>
-                {section.title}
-              </Typography.Text>
-            )}
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: twoColumn ? '1fr 1fr' : '1fr' }}>
+          <section key={`${section.title}-${index}`} className="flex flex-col gap-2.5">
+            {section.title ? <h3 className="text-[12.5px] font-medium text-ink">{section.title}</h3> : null}
+            <div className={twoColumn ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
               {fields.map((name) => (
                 <FieldControl
                   key={name}
@@ -79,7 +70,7 @@ export default function SchemaForm({ schema, value, onChange, errors = {}, disab
                 />
               ))}
             </div>
-          </div>
+          </section>
         );
       })}
     </div>
@@ -97,58 +88,35 @@ interface FieldControlProps {
   onChange: (next: unknown) => void;
 }
 
-function FieldControl({
-  name, path, schema, required, value, errors, disabled, onChange,
-}: FieldControlProps) {
+function FieldControl({ name, path, schema, required, value, errors, disabled, onChange }: FieldControlProps) {
   const error = errorFor(errors, path);
+  const unit = schema["x-unit"];
   return (
-    <div data-field={path}>
-      <div style={{ marginBottom: 4 }}>
-        <Typography.Text>{labelOf(name, schema)}</Typography.Text>
-        {required && REQUIRED_MARK}
-        {schema['x-unit'] && <Typography.Text type="secondary">（{schema['x-unit']}）</Typography.Text>}
-      </div>
-      {schema.description && (
-        <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 4, fontSize: 12 }}>
-          {schema.description}
-        </Typography.Text>
-      )}
-      <Control path={path} schema={schema} value={value} errors={errors} disabled={disabled} onChange={onChange} />
-      {error && (
-        <div role="alert" style={{ color: '#ff4d4f', fontSize: 12, marginTop: 4 }}>{error}</div>
-      )}
+    <div data-field={path} className="min-w-0">
+      <Field
+        label={unit ? `${labelOf(name, schema)}（${unit}）` : labelOf(name, schema)}
+        required={required}
+        hint={schema.description}
+        error={error}
+      >
+        <Control path={path} schema={schema} value={value} errors={errors} disabled={disabled} onChange={onChange} />
+      </Field>
     </div>
   );
 }
 
-function Control({
-  path, schema, value, errors, disabled, onChange,
-}: Omit<FieldControlProps, 'name' | 'required'>) {
-  if (schema.type === 'boolean') {
-    if (schema['x-widget'] === 'checkbox') {
-      return (
-        <Checkbox
-          checked={value === true}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-      );
+function Control({ path, schema, value, errors, disabled, onChange }: Omit<FieldControlProps, "name" | "required">) {
+  if (schema.type === "boolean") {
+    if (schema["x-widget"] === "checkbox") {
+      return <Checkbox checked={value === true} disabled={disabled} onChange={(next) => onChange(next)} />;
     }
-    return (
-      <Switch
-        checked={value === true}
-        disabled={disabled}
-        checkedChildren="是"
-        unCheckedChildren="否"
-        onChange={(next) => onChange(next)}
-      />
-    );
+    return <Switch checked={value === true} disabled={disabled} onText="是" offText="否" onChange={(next) => onChange(next)} />;
   }
 
-  if (schema.type === 'array') {
-    if (schema.items?.type === 'object') {
+  if (schema.type === "array") {
+    if (schema.items?.type === "object") {
       return (
-        <ObjectTable
+        <ObjectRows
           path={path}
           schema={schema}
           rows={Array.isArray(value) ? (value as Record<string, unknown>[]) : []}
@@ -158,21 +126,28 @@ function Control({
         />
       );
     }
+    // 标量数组：一行一个值，避免再引入多选控件；空行自动忽略。
+    const text = Array.isArray(value) ? (value as unknown[]).map((item) => String(item)).join("\n") : "";
     return (
-      <Select
-        mode="tags"
-        style={{ width: '100%' }}
+      <Textarea
+        rows={3}
         disabled={disabled}
-        value={Array.isArray(value) ? (value as string[]) : []}
-        placeholder="输入后回车添加"
-        onChange={(next: string[]) => onChange(next)}
+        value={text}
+        placeholder="一行一个值"
+        onChange={(event) => {
+          const items = event.target.value
+            .split("\n")
+            .map((item) => item.trim())
+            .filter((item) => item !== "");
+          onChange(items.length ? items : undefined);
+        }}
       />
     );
   }
 
-  if (schema.type === 'object') {
+  if (schema.type === "object") {
     return (
-      <div style={{ borderLeft: '2px solid #f0f0f0', paddingLeft: 12, display: 'grid', gap: 12 }}>
+      <div className="flex flex-col gap-3 border-l-2 border-line pl-3">
         {Object.entries(schema.properties ?? {}).map(([childName, child]) => (
           <FieldControl
             key={childName}
@@ -195,30 +170,30 @@ function Control({
     );
   }
 
-  if (schema.type === 'number' || schema.type === 'integer') {
+  if (schema.type === "number" || schema.type === "integer") {
     return (
-      <InputNumber
-        style={{ width: '100%' }}
+      <NumberInput
         disabled={disabled}
-        value={typeof value === 'number' ? value : undefined}
+        value={typeof value === "number" ? value : null}
         min={schema.minimum}
         max={schema.maximum}
-        step={schema.type === 'integer' ? 1 : 0.01}
-        precision={schema.type === 'integer' ? 0 : undefined}
+        step={schema.type === "integer" ? 1 : 0.01}
+        precision={schema.type === "integer" ? 0 : undefined}
         onChange={(next) => onChange(next ?? undefined)}
       />
     );
   }
 
   if (schema.enum) {
-    if (schema['x-widget'] === 'radio') {
+    if (schema["x-widget"] === "radio") {
       return (
-        <Radio.Group
+        <OptionButtons
+          value={value === undefined || value === null ? "" : String(value)}
           disabled={disabled}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
+          ariaLabel={`${labelOf(schema.title ?? "枚举", schema)}单选`}
+          onChange={(next) => onChange(next)}
           options={schema.enum.map((option) => ({
-            value: option as string,
+            value: String(option),
             label: labelForOption(schema, option),
           }))}
         />
@@ -226,69 +201,52 @@ function Control({
     }
     return (
       <Select
-        style={{ width: '100%' }}
         disabled={disabled}
-        value={value as string | undefined}
-        allowClear
-        placeholder="请选择"
-        onChange={(next) => onChange(next)}
-        options={schema.enum.map((option) => ({
-          value: option as string,
-          label: labelForOption(schema, option),
-        }))}
-      />
+        value={value === undefined || value === null ? "" : String(value)}
+        onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)}
+      >
+        <option value="">请选择</option>
+        {schema.enum.map((option) => (
+          <option key={String(option)} value={String(option)}>
+            {labelForOption(schema, option)}
+          </option>
+        ))}
+      </Select>
     );
   }
 
-  if (schema.format === 'date' || schema.format === 'date-time') {
-    const text = typeof value === 'string' ? value : '';
+  if (schema.format === "date" || schema.format === "date-time") {
+    const text = typeof value === "string" ? value : "";
+    const local = schema.format === "date-time" ? text.slice(0, 16) : text.slice(0, 10);
     return (
-      <DatePicker
-        style={{ width: '100%' }}
+      <Input
+        type={schema.format === "date-time" ? "datetime-local" : "date"}
         disabled={disabled}
-        showTime={schema.format === 'date-time'}
-        value={text ? dayjs(text) : null}
-        onChange={(next) => {
+        value={local}
+        onChange={(event) => {
+          const next = event.target.value;
           if (!next) return onChange(undefined);
-          onChange(schema.format === 'date-time' ? next.format('YYYY-MM-DDTHH:mm:ss') : next.format('YYYY-MM-DD'));
+          onChange(schema.format === "date-time" ? `${next.length === 16 ? `${next}:00` : next}` : next.slice(0, 10));
         }}
       />
     );
   }
 
-  const long = (schema.maxLength ?? 0) >= 200 || schema['x-widget'] === 'textarea';
-  const text = typeof value === 'string' ? value : '';
+  const long = (schema.maxLength ?? 0) >= 200 || schema["x-widget"] === "textarea";
+  const text = typeof value === "string" ? value : "";
   const handleChange = (event: { target: { value: string } }) => onChange(event.target.value);
   if (long) {
-    return (
-      <Input.TextArea
-        disabled={disabled}
-        value={text}
-        rows={3}
-        placeholder="请输入"
-        maxLength={schema.maxLength}
-        showCount
-        onChange={handleChange}
-      />
-    );
+    return <Textarea disabled={disabled} value={text} rows={3} placeholder="请输入" maxLength={schema.maxLength} onChange={handleChange} />;
   }
-  return (
-    <Input
-      disabled={disabled}
-      value={text}
-      placeholder="请输入"
-      maxLength={schema.maxLength}
-      onChange={handleChange}
-    />
-  );
+  return <Input disabled={disabled} value={text} placeholder="请输入" maxLength={schema.maxLength} onChange={handleChange} />;
 }
 
 function labelForOption(schema: FormSchemaNode, option: unknown): string {
   const key = String(option);
-  return schema['x-labels']?.[key] ?? key;
+  return schema["x-labels"]?.[key] ?? key;
 }
 
-interface ObjectTableProps {
+interface ObjectRowsProps {
   path: string;
   schema: FormSchemaNode;
   rows: Record<string, unknown>[];
@@ -297,87 +255,61 @@ interface ObjectTableProps {
   onChange: (next: unknown) => void;
 }
 
-/** 明细行：schema.items 决定列，增删行即增删数组元素。 */
+/** 明细行：schema.items 决定字段，增删行即增删数组元素。 */
 function newRowKey(): string {
   return globalThis.crypto?.randomUUID?.() ?? `row-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function ObjectTable({ path, schema, rows, errors, disabled, onChange }: ObjectTableProps) {
+function ObjectRows({ path, schema, rows, errors, disabled, onChange }: ObjectRowsProps) {
   const items = schema.items as FormSchemaNode;
-  // 行必须有自己的键，否则删中间一行后 React 会复用错行的输入态。
-  const keyed = rows.map((row, index) => ({
-    key: typeof row.__rowKey === 'string' ? row.__rowKey : `row-${index}`,
-    row,
-  }));
-  const columns: ColumnsType<{ key: string; row: Record<string, unknown> }> = [
-    {
-      title: '#',
-      width: 48,
-      render: (_value, _row, index) => index + 1,
-    },
-    ...Object.entries(items.properties ?? {}).map(([name, child]) => ({
-      dataIndex: ['row', name],
-      title: (
-        <span>
-          {labelOf(name, child)}
-          {(items.required ?? []).includes(name) && REQUIRED_MARK}
-        </span>
-      ),
-      key: name,
-      render: (_value: unknown, _record: { row: Record<string, unknown> }, index: number) => (
-        <Control
-          path={`${path}[${index}].${name}`}
-          schema={child}
-          value={rows[index]?.[name]}
-          errors={errors}
-          disabled={disabled}
-          onChange={(next) => {
-            const nextRows = rows.map((row, rowIndex) => (rowIndex === index
-              ? { ...row, [name]: next }
-              : row));
-            onChange(nextRows);
-          }}
-        />
-      ),
-    })),
-    {
-      title: '操作',
-      width: 64,
-      render: (_value, _row, index) => (
-        <Button
-          type="text"
-          danger
-          size="small"
-          aria-label={`删除第 ${index + 1} 行`}
-          disabled={disabled}
-          icon={<DeleteOutlined />}
-          onClick={() => onChange(rows.filter((_row, rowIndex) => rowIndex !== index))}
-        />
-      ),
-    },
-  ];
-
+  const atMax = schema.maxItems !== undefined && rows.length >= schema.maxItems;
   return (
-    <div>
-      <Table
-        size="small"
-        rowKey="key"
-        dataSource={keyed}
-        columns={columns}
-        pagination={false}
-        locale={{ emptyText: '暂无明细，请添加' }}
-      />
-      {errorFor(errors, path) && (
-        <div role="alert" style={{ color: '#ff4d4f', fontSize: 12, marginTop: 4 }}>
-          {errorFor(errors, path)}
+    <div className="flex flex-col gap-2">
+      {rows.length === 0 ? <Hint tone="neutral">暂无明细，请添加</Hint> : null}
+      {rows.map((row, index) => (
+        <div
+          key={typeof row.__rowKey === "string" ? row.__rowKey : `row-${index}`}
+          data-row={index}
+          className="rounded-lg border border-line p-2.5"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[11.5px] text-muted">第 {index + 1} 行</span>
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label={`删除第 ${index + 1} 行`}
+              disabled={disabled}
+              icon={<Trash2 className="size-3.5" />}
+              onClick={() => onChange(rows.filter((_row, rowIndex) => rowIndex !== index))}
+            />
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {Object.entries(items.properties ?? {}).map(([name, child]) => (
+              <FieldControl
+                key={name}
+                name={name}
+                path={`${path}[${index}].${name}`}
+                schema={child}
+                required={(items.required ?? []).includes(name)}
+                value={row[name]}
+                errors={errors}
+                disabled={disabled}
+                onChange={(next) => {
+                  const nextRows = rows.map((current, rowIndex) => (rowIndex === index ? { ...current, [name]: next } : current));
+                  onChange(nextRows);
+                }}
+              />
+            ))}
+          </div>
         </div>
-      )}
+      ))}
+      {errorFor(errors, path) ? <Hint tone="danger">{errorFor(errors, path)}</Hint> : null}
       <Button
-        size="small"
-        type="dashed"
-        style={{ marginTop: 8 }}
-        disabled={disabled || (schema.maxItems !== undefined && rows.length >= schema.maxItems)}
-        icon={<PlusOutlined />}
+        variant="secondary"
+        size="sm"
+        className="self-start"
+        disabled={disabled || atMax}
+        icon={<Plus className="size-3.5" />}
         onClick={() => onChange([...rows, { __rowKey: newRowKey() }])}
       >
         添加一行

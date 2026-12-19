@@ -65,7 +65,7 @@ describe('SchemaForm 渲染', () => {
     expect(amount?.getAttribute('aria-valuemax')).toBe('1000000');
   });
 
-  it('两列布局的明细行渲染在同一张表里', () => {
+  it('明细行按 schema 逐行渲染并可删除', () => {
     const { container } = render(
       <SchemaForm
         schema={expenseInput}
@@ -73,7 +73,7 @@ describe('SchemaForm 渲染', () => {
         onChange={() => {}}
       />,
     );
-    expect(container.querySelectorAll('[data-field="lines"] tbody tr')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-field="lines"] [data-row]')).toHaveLength(1);
     expect(screen.getByLabelText('删除第 1 行')).toBeTruthy();
   });
 });

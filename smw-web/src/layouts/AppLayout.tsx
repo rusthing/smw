@@ -2,7 +2,7 @@ import {
   ApartmentOutlined, AuditOutlined, DeploymentUnitOutlined,
   ProfileOutlined, SafetyCertificateOutlined, ToolOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
-import { Layout, Menu, Typography } from 'antd';
+import { Layout, Menu } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 const { Sider, Header, Content } = Layout;
@@ -29,7 +29,7 @@ export default function AppLayout() {
         <Menu mode="inline" selectedKeys={[selected]} items={NAV_ITEMS} onClick={({ key }) => navigate(key)} />
       </Sider>
       <Layout>
-        <Header className="smw-header"><Typography.Title level={4}>{title}</Typography.Title></Header>
+        <Header className="smw-header"><h2>{title}</h2></Header>
         <Content className="smw-content"><Outlet /></Content>
       </Layout>
     </Layout>

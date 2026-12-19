@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Alert, Button, Descriptions, Input, Modal, Select, Space, Table, Tag, Typography,
-} from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { RefreshCw } from 'lucide-react';
 import { useLiveQuery } from '../components/query/useLiveQuery';
-import type { ColumnsType } from 'antd/es/table';
+import { SpecTable, type SpecColumn } from '../components/SpecTable';
 import { workflowApi } from '../api/workflow';
 import type { CommandRecord } from '../api/types';
 import { errorText, formatMs, JsonSnapshot, MonoText } from './consoleShared';
+
+import { Badge, Button, Hint, Input, Select } from '@/components/ui/primitives';
+import { Modal } from '@/components/ui/overlay';
+
+import { Description, DescriptionList } from '@/components/ui/description-list';
 
 const COMMAND_STATUS: Record<number, { text: string; color: string }> = {
   0: { text: '处理中', color: 'processing' },
@@ -83,130 +85,108 @@ export default function CommandHistoryPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appCode, instanceId, refreshToken]);
 
-  const columns: ColumnsType<CommandRecord> = [
+  const columns: SpecColumn<CommandRecord>[] = [
     {
       title: '命令 / 记录 ID', width: 245, fixed: 'left',
-      render: (_, row) => <Space direction="vertical" size={0}>
+      render: (_, row) => <div className="flex flex-col gap-2">
         <MonoText value={row.command_id} />
-        <Typography.Text type="secondary" className="smw-compact-time">record=<MonoText value={row.record_id} /></Typography.Text>
-      </Space>,
+        <span className="text-muted smw-compact-time">record=<MonoText value={row.record_id} /></span>
+      </div>,
     },
     {
       title: '类型 / 来源', width: 125,
-      render: (_, row) => <Space direction="vertical" size={0}>
-        <Typography.Text>{COMMAND_TYPE[row.command_type] ?? `类型 ${row.command_type}`}</Typography.Text>
-        <Typography.Text type="secondary" className="smw-compact-time">{row.source}</Typography.Text>
-      </Space>,
+      render: (_, row) => <div className="flex flex-col gap-2">
+        <span>{COMMAND_TYPE[row.command_type] ?? `类型 ${row.command_type}`}</span>
+        <span className="text-muted smw-compact-time">{row.source}</span>
+      </div>,
     },
     {
       title: '状态', dataIndex: 'command_status', width: 95,
-      render: (value: number) => <Tag color={COMMAND_STATUS[value]?.color}>{COMMAND_STATUS[value]?.text ?? value}</Tag>,
+      render: (value: number) => <Badge tone="neutral">{COMMAND_STATUS[value]?.text ?? value}</Badge>,
     },
     { title: '操作人', dataIndex: 'operator_id', width: 165, render: (value: string) => <MonoText value={value} /> },
     { title: '创建时间', dataIndex: 'create_ms', width: 170, render: (value: number) => formatMs(value) },
     {
       title: '错误', width: 210, ellipsis: true,
       render: (_, row) => row.error_code || row.error_message
-        ? <Typography.Text type="danger" className="smw-break-all">{row.error_code || ''} {row.error_message || ''}</Typography.Text>
-        : <Typography.Text type="secondary">-</Typography.Text>,
+        ? <span className="text-danger smw-break-all">{row.error_code || ''} {row.error_message || ''}</span>
+        : <span className="text-muted">-</span>,
     },
     {
       title: '关联', width: 180,
-      render: (_, row) => <Typography.Text type="secondary" className="smw-compact-time smw-break-all">
+      render: (_, row) => <span className="text-muted smw-compact-time smw-break-all">
         转移 {row.transition_ids?.length ?? 0} · 作业 {row.job_ids?.length ?? 0}
-      </Typography.Text>,
+      </span>,
     },
     {
       title: '详情', key: 'detail', width: 75, fixed: 'right',
-      render: (_, row) => <Button type="link" size="small" onClick={() => setDetail(row)}>查看</Button>,
+      render: (_, row) => <Button variant="ghost" size="sm" onClick={() => setDetail(row)} className="text-accent">查看</Button>,
     },
   ];
 
-  return <Space direction="vertical" size={8} style={{ width: '100%' }}>
-    <Space wrap size={8}>
-      <Input
-        allowClear
-        size="small"
-        style={{ width: 250 }}
-        placeholder="精确 command_id"
-        value={commandId}
-        onChange={(event) => {
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    <div className="flex flex-row flex-wrap gap-2">
+      <Input placeholder="精确 command_id" value={commandId} onChange={(event) => {
           setCommandId(event.target.value);
           liveQuery.schedule();
-        }}
-        onPressEnter={() => liveQuery.flush()}
-      />
-      <Select
-        allowClear
-        size="small"
-        style={{ width: 120 }}
-        placeholder="命令状态"
-        value={status}
-        onChange={(value) => {
-          setStatus(value);
-          liveQuery.schedule();
-        }}
-        options={Object.entries(COMMAND_STATUS).map(([value, meta]) => ({ value: Number(value), label: meta.text }))}
-      />
-      <Button
-        size="small" icon={<ReloadOutlined />} loading={loading}
-        aria-label="刷新命令记录" title="刷新命令记录"
-        onClick={() => void load(page)}
-      />
-      <Typography.Text type="secondary" className="smw-compact-time">
+        }} onKeyDown={(event) => { if (event.key === 'Enter') liveQuery.flush(); }} style={ { width: 250 } }/>
+      <Select aria-label="命令状态" value={status === undefined ? '' : String(status)} onChange={(event) => { const next = event.target.value; setStatus(next === '' ? undefined : Number(next));
+          liveQuery.schedule(); }} style={ { width: 120 } }><option value="">全部状态</option>{(Object.entries(COMMAND_STATUS).map(([value, meta]) => ({ value: Number(value), label: meta.text }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
+      <Button variant="secondary" size="sm" icon={<RefreshCw className="size-3.5" />} loading={loading} aria-label="刷新命令记录" title="刷新命令记录" onClick={() => void load(page)}/>
+      <span className="text-muted smw-compact-time">
         actor、请求、结果与错误均经后端脱敏；ID 全部按字符串展示。
-      </Typography.Text>
-    </Space>
-    {error && <Alert type="error" showIcon message="命令记录加载失败" description={error} />}
-    <Table<CommandRecord>
+      </span>
+    </div>
+    {error && <Hint tone="danger"><p className="font-medium">命令记录加载失败</p><p className="mt-0.5 text-[11.5px] leading-5">{error}</p></Hint>}
+    <SpecTable<CommandRecord>
+      pageKey="smw-command-history"
       rowKey="record_id"
-      size="small"
       columns={columns}
       dataSource={rows}
       loading={loading}
+      minWidth={1265}
+      onReload={() => void load(page)}
       pagination={{
-        position: ['bottomLeft'],
-        showTotal: (count: number) => `共 ${count} 条`,
-        current: page, pageSize, total, size: 'small', showSizeChanger: false,
+        current: page,
+        pageSize,
+        total,
         onChange: (next) => void load(next),
       }}
-      scroll={{ x: 1265 }}
       locale={{ emptyText: loading ? '正在加载命令…' : '暂无命令记录' }}
     />
     <Modal
       open={!!detail}
-      width={900}
+      width="w-full max-w-[900px]"
       title={detail ? `命令详情 ${detail.command_id}` : '命令详情'}
-      footer={<Button onClick={() => setDetail(undefined)}>关闭</Button>}
-      onCancel={() => setDetail(undefined)}
-      destroyOnHidden
+      footer={<Button variant="secondary" onClick={() => setDetail(undefined)}>关闭</Button>}
+      onClose={() => setDetail(undefined)}
     >
-      {detail && <Space direction="vertical" size={10} style={{ width: '100%' }}>
-        <Descriptions size="small" column={2} bordered>
-          <Descriptions.Item label="记录 ID"><MonoText value={detail.record_id} /></Descriptions.Item>
-          <Descriptions.Item label="实例 ID"><MonoText value={detail.instance_id} /></Descriptions.Item>
-          <Descriptions.Item label="状态"><Tag>{COMMAND_STATUS[detail.command_status]?.text ?? detail.command_status}</Tag></Descriptions.Item>
-          <Descriptions.Item label="类型 / 来源">{COMMAND_TYPE[detail.command_type] ?? detail.command_type} / {detail.source}</Descriptions.Item>
-          <Descriptions.Item label="操作人"><MonoText value={detail.operator_id} /></Descriptions.Item>
-          <Descriptions.Item label="尝试次数">{detail.attempt_count}</Descriptions.Item>
-          <Descriptions.Item label="开始 / 完成">{formatMs(detail.started_ms)} / {formatMs(detail.finished_ms)}</Descriptions.Item>
-          <Descriptions.Item label="关联转移 / 作业">
+      {detail && <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+        <DescriptionList columns={2}>
+          <Description label="记录 ID"><MonoText value={detail.record_id} /></Description>
+          <Description label="实例 ID"><MonoText value={detail.instance_id} /></Description>
+          <Description label="状态"><Badge tone="neutral">{COMMAND_STATUS[detail.command_status]?.text ?? detail.command_status}</Badge></Description>
+          <Description label="类型 / 来源">{COMMAND_TYPE[detail.command_type] ?? detail.command_type} / {detail.source}</Description>
+          <Description label="操作人"><MonoText value={detail.operator_id} /></Description>
+          <Description label="尝试次数">{detail.attempt_count}</Description>
+          <Description label="开始 / 完成">{formatMs(detail.started_ms)} / {formatMs(detail.finished_ms)}</Description>
+          <Description label="关联转移 / 作业">
             {(detail.transition_ids ?? []).join(', ') || '-'} / {(detail.job_ids ?? []).join(', ') || '-'}
-          </Descriptions.Item>
-          {detail.error_code && <Descriptions.Item label="错误码" span={2}><Typography.Text type="danger">{detail.error_code}</Typography.Text></Descriptions.Item>}
-          {detail.error_message && <Descriptions.Item label="错误信息" span={2}>{detail.error_message}</Descriptions.Item>}
-        </Descriptions>
+          </Description>
+          {detail.error_code && <Description label="错误码" span={2}><span className="text-danger">{detail.error_code}</span></Description>}
+          {detail.error_message && <Description label="错误信息" span={2}>{detail.error_message}</Description>}
+        </DescriptionList>
         <CardJson title="可信 actor" value={detail.actor} />
         <CardJson title="请求（脱敏）" value={detail.request} />
         <CardJson title="结果（脱敏）" value={detail.result} />
-      </Space>}
+      </div>}
     </Modal>
-  </Space>;
+  </div>;
 }
 
 function CardJson({ title, value }: { title: string; value: unknown }) {
   return <div>
-    <Typography.Text strong>{title}</Typography.Text>
+    <span className="font-medium text-ink">{title}</span>
     <JsonSnapshot value={value} emptyText="暂无内容" />
   </div>;
 }

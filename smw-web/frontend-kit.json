@@ -66,6 +66,7 @@
     "src/components/ui/OptionButtons.tsx",
     "src/components/ui/audit-password.tsx",
     "src/components/ui/date-range-picker.tsx",
+    "src/components/ui/description-list.tsx",
     "src/components/ui/overlay.tsx",
     "src/components/ui/primitives.tsx",
     "src/components/ui/tree-expand-controls.tsx",

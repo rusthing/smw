@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { Alert, App, Card, Input, InputNumber, Space, Tag, Typography } from 'antd';
+import { App, Space, Tag, Typography } from 'antd';
 import { workflowApi, type MigrationMappings } from '../api/workflow';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
+
+import { Hint, NumberInput, Panel, Textarea } from '@/components/ui/primitives';
 
 interface DryRunReport {
   compatible: boolean;
@@ -73,34 +75,24 @@ export default function InstanceMigration({ appCode, instanceId, currentVersion,
     }
   };
 
-  return <Card size="small" title="版本迁移" extra={<Typography.Text type="secondary">当前 v{currentVersion}；先 dry-run，再确认执行</Typography.Text>}>
-    <Space direction="vertical" size={8} style={{ width: '100%' }}>
-      <Space wrap>
-        <InputNumber size="small" min={1} value={targetVersion} placeholder="目标版本" onChange={(value) => { setTargetVersion(value ?? undefined); setReport(undefined); }} />
+  return <Panel title="版本迁移" actions={<Typography.Text type="secondary">当前 v{currentVersion}；先 dry-run，再确认执行</Typography.Text>}>
+    <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+      <div className="flex flex-row flex-wrap gap-2">
+        <NumberInput min={1} value={targetVersion} placeholder="目标版本" onChange={(value) => { setTargetVersion(value ?? undefined); setReport(undefined); }}/>
         <PermButton size="small" perm={PERM.migrationDryRun} loading={checking} onClick={() => void dryRun()}>迁移预检</PermButton>
-      </Space>
-      {report && <Alert
-        type={report.compatible ? 'success' : 'warning'}
-        showIcon
-        message={report.compatible ? '预检兼容' : `发现 ${report.issues.length} 个不兼容项`}
-        description={<Space direction="vertical" size={4} style={{ width: '100%' }}>
+      </div>
+      {report && <Hint tone="info"><p className="font-medium">{report.compatible ? '预检兼容' : `发现 ${report.issues.length} 个不兼容项`}</p><p className="mt-0.5 text-[11.5px] leading-5">{<Space direction="vertical" size={4} style={{ width: '100%' }}>
           <Typography.Text>活动状态：{(report.active_states ?? []).join(', ') || '-'}；任务 {report.task_count ?? 0}，计时器 {report.timer_count ?? 0}</Typography.Text>
           {report.issues.map((issue, index) => <Tag color="warning" key={index}>{typeof issue === 'string' ? issue : JSON.stringify(issue)}</Tag>)}
-        </Space>}
-      />}
-      <Input.TextArea
-        rows={3}
-        value={mappingText}
-        placeholder={'可选映射 JSON：{"active_states":{"old":"new"},"tasks":{},"timers":{}}'}
-        onChange={(event) => { setMappingText(event.target.value); setReport(undefined); }}
-      />
-      <Typography.Text type="secondary" className="smw-compact-time">
+        </Space>}</p></Hint>}
+      <Textarea rows={3} value={mappingText} placeholder={'可选映射 JSON：{"active_states":{"old":"new"},"tasks":{},"timers":{}}'} onChange={(event) => { setMappingText(event.target.value); setReport(undefined); }}/>
+      <span className="text-muted smw-compact-time">
         仅在预检提示缺失或父级/区域不兼容时填写；执行与预检使用同一份映射，历史转移不改写。
-      </Typography.Text>
-      <Input.TextArea rows={2} value={reason} placeholder="迁移原因（执行时必填）" onChange={(event) => setReason(event.target.value)} />
+      </span>
+      <Textarea rows={2} value={reason} placeholder="迁移原因（执行时必填）" onChange={(event) => setReason(event.target.value)}/>
       <PermButton size="small" danger perm={PERM.migrationExecute} disabled={!report?.compatible || !reason.trim()} loading={migrating} onClick={() => void migrate()}>
         确认执行迁移
       </PermButton>
-    </Space>
-  </Card>;
+    </div>
+  </Panel>;
 }

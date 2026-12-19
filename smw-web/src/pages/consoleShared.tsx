@@ -1,4 +1,3 @@
-import { Typography } from 'antd';
 
 export { errorText } from './errorText';
 
@@ -69,8 +68,8 @@ export function redactUrl(value?: string | null): string {
 
 export function MonoText({ value }: { value?: string | null }) {
   return value
-    ? <Typography.Text className="smw-id">{value}</Typography.Text>
-    : <Typography.Text type="secondary">-</Typography.Text>;
+    ? <span className="smw-id">{value}</span>
+    : <span className="text-muted">-</span>;
 }
 
 export function JsonSnapshot({ value, emptyText = '后端未返回内容' }: {
@@ -78,7 +77,7 @@ export function JsonSnapshot({ value, emptyText = '后端未返回内容' }: {
   emptyText?: string;
 }) {
   if (value === undefined) {
-    return <div className="smw-json-empty"><Typography.Text type="secondary">{emptyText}</Typography.Text></div>;
+    return <div className="smw-json-empty"><span className="text-muted">{emptyText}</span></div>;
   }
   let text: string;
   try {

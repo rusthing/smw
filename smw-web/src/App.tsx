@@ -17,6 +17,7 @@ import { isCrossShell } from "@/lib/shell";
 import { Badge, Button, EmptyState, PageHeader, Panel, Spinner } from "@/components/ui/primitives";
 import type { AdmMenuContract } from "@/lib/adm-contract";
 
+
 const USE_HASH = import.meta.env.VITE_ROUTER === "hash";
 const BASENAME = USE_HASH ? "" : import.meta.env.BASE_URL.replace(/\/+$/, "");
 const Router = USE_HASH ? HashRouter : BrowserRouter;

@@ -24,14 +24,5 @@ export default function PermButton({ perm, disabled, title, type = 'default', si
   const mappedVariant = variant
     ?? (danger ? 'danger' : ghost || type === 'text' || type === 'link' ? 'ghost' : type === 'primary' ? 'primary' : 'secondary');
   const mappedSize = size === 'large' ? 'md' : size === 'middle' ? 'sm' : 'xs';
-  return <Button
-    {...props}
-    variant={mappedVariant}
-    size={mappedSize}
-    disabled={disabled || denied}
-    aria-disabled={disabled || denied}
-    title={denied ? '当前账号缺少该操作权限（后端仍会再次校验）' : title}
-    data-perm={perm}
-    data-perm-loading={loading ? 'true' : undefined}
-  />;
+  return <Button {...props} variant={mappedVariant} size={mappedSize} disabled={disabled || denied} aria-disabled={disabled || denied} title={denied ? '当前账号缺少该操作权限（后端仍会再次校验）' : title} data-perm={perm} data-perm-loading={loading ? 'true' : undefined}/>;
 }
