@@ -4,7 +4,7 @@ import {
   InputNumber, Select, Space, Table, Tag, Typography,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { ReloadOutlined, SendOutlined } from '@ant-design/icons';
+import { SendOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { workflowApi } from '../api/workflow';
 import InstanceMigration from './InstanceMigration';
@@ -31,6 +31,7 @@ import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
 import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
+import { useLiveQuery } from '../components/query/useLiveQuery';
 
 const STATUS: Record<number, { text: string; color: string }> = {
   1: { text: '运行中', color: 'processing' },
@@ -212,6 +213,9 @@ export default function InstancesPage() {
     void load();
     return () => { listRequest.current += 1; };
   }, [load]);
+
+  // 条件即时生效：值变动 350ms 后自动查询，回车立即查询
+  const liveQuery = useLiveQuery(() => submitQuery());
 
   const submitQuery = () => {
     const values = form.getFieldsValue();
@@ -748,7 +752,7 @@ export default function InstancesPage() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card>
-        <Form form={form} layout="inline" className="smw-query-form" initialValues={{ app_code: appCode, relation: 'all' }} onFinish={submitQuery}>
+        <Form form={form} layout="inline" className="smw-query-form" initialValues={{ app_code: appCode, relation: 'all' }} onFinish={liveQuery.flush} onValuesChange={liveQuery.schedule}>
           <Form.Item name="app_code" label="应用域" rules={[{ required: true }]}><Input placeholder={initialAppCode} /></Form.Item>
           <Form.Item name="process_key" label="流程标识"><Input allowClear /></Form.Item>
           <Form.Item name="business_key" label="业务键（精确匹配）" tooltip="不支持部分前缀或模糊搜索"><Input allowClear placeholder="输入完整业务键" /></Form.Item>
@@ -779,7 +783,6 @@ export default function InstancesPage() {
               { value: 'child', label: '仅子实例' },
             ]} />
           </Form.Item>
-          <Form.Item><Space><Button type="primary" htmlType="submit" loading={loading}>查询</Button><Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button></Space></Form.Item>
         </Form>
       </Card>
       {error && <Alert type="error" showIcon message="实例查询失败" description={error} />}
@@ -787,7 +790,6 @@ export default function InstancesPage() {
         className={tablePrefs.tableClassName}
         title="流程实例"
         extra={<Space wrap>
-          <Typography.Text type="secondary">服务端筛选与分页 · 共 {total} 条</Typography.Text>
           <SmwTableTools
             columns={tablePrefs.toolColumns}
             prefs={tablePrefs.prefs}

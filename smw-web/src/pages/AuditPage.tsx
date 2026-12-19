@@ -3,7 +3,6 @@ import {
   Alert, App, Button, Card, DatePicker, Descriptions, Drawer, Form,
   Input, Segmented, Select, Space, Table, Tag, Typography,
 } from 'antd';
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import type { Dayjs } from 'dayjs';
 import { auditApi, RETENTION_CLEANUP_ACTION } from '../api/audit';
@@ -16,6 +15,7 @@ import {
 } from './consoleShared';
 import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
+import { useLiveQuery } from '../components/query/useLiveQuery';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
 const PAGE_SIZE = 20;
@@ -140,6 +140,9 @@ export default function AuditPage() {
     // 首次进入查询；后续由筛选和游标操作触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 条件即时生效：值变动 350ms 后自动查询，回车立即查询
+  const liveQuery = useLiveQuery(() => void submitQuery());
 
   const submitQuery = async () => {
     let values: QueryValues;
@@ -322,7 +325,7 @@ export default function AuditPage() {
         <Form<QueryValues>
           form={form} layout="inline" className="smw-query-form"
           initialValues={{ app_code: initialAppCode }}
-          onFinish={() => void submitQuery()}
+          onFinish={liveQuery.flush} onValuesChange={liveQuery.schedule}
         >
           <Form.Item
             name="app_code" label="应用域"
@@ -367,12 +370,6 @@ export default function AuditPage() {
           </Form.Item>
           <Form.Item name="before_ms" label="发生时间早于">
             <DatePicker showTime placeholder="作为首页时间游标" className="smw-time-input" />
-          </Form.Item>
-          <Form.Item>
-            <Space wrap>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />} loading={loading}>查询</Button>
-              <Button icon={<ReloadOutlined />} disabled={loading} onClick={() => void refresh()}>刷新</Button>
-            </Space>
           </Form.Item>
         </Form>
         <Typography.Text type="secondary" className="smw-console-note">

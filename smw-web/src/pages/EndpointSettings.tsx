@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { App, Button, Card, Form, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd';
-import { PlusOutlined, SaveOutlined } from '@ant-design/icons';
+import { PlusOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons';
 import { workflowApi } from '../api/workflow';
 import type { EndpointSummary } from '../api/types';
 import PermButton from '../auth/PermButton';
@@ -112,7 +112,11 @@ export default function EndpointSettings({ appCode }: { appCode: string }) {
   };
 
   return <Card size="small" title="HTTP 接入配置" extra={<Space>
-    <Button size="small" onClick={() => void refresh()}>刷新</Button>
+    <Button
+      size="small" icon={<ReloadOutlined />}
+      aria-label="刷新接入配置" title="刷新接入配置"
+      onClick={() => void refresh()}
+    />
     <PermButton size="small" type="primary" icon={<PlusOutlined />} perm={PERM.endpointSave} onClick={() => edit()}>新增端点</PermButton>
   </Space>}>
     <Typography.Paragraph type="secondary">

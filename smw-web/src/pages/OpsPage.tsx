@@ -4,7 +4,7 @@ import {
   Modal, Select, Space, Table, Tabs, Tag, Typography,
 } from 'antd';
 import {
-  ClockCircleOutlined, ReloadOutlined, SearchOutlined,
+  ClockCircleOutlined, ReloadOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { opsApi } from '../api/ops';
@@ -23,6 +23,7 @@ import { usePermission } from '../auth/PermissionContext';
 import { PERM } from '../auth/permissions';
 import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
+import { useLiveQuery } from '../components/query/useLiveQuery';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
 const PAGE_SIZE = 20;
@@ -189,6 +190,9 @@ export default function OpsPage() {
     setDetailError(undefined);
     setDetailLoading(false);
   };
+
+  // 条件即时生效：值变动 350ms 后自动查询，回车立即查询
+  const liveQuery = useLiveQuery(() => void submitQuery());
 
   const submitQuery = async () => {
     let values: QueryValues;
@@ -439,7 +443,7 @@ export default function OpsPage() {
         <Form<QueryValues>
           form={queryForm} layout="inline" className="smw-query-form"
           initialValues={{ app_code: initialAppCode }}
-          onFinish={() => void submitQuery()}
+          onFinish={liveQuery.flush} onValuesChange={liveQuery.schedule}
         >
           <Form.Item
             name="app_code" label="应用域"
@@ -460,15 +464,6 @@ export default function OpsPage() {
                 value: Number(value), label: meta.text,
               }))}
             />
-          </Form.Item>
-          <Form.Item>
-            <Space wrap>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />} loading={jobsLoading}>查询</Button>
-              <Button
-                icon={<ReloadOutlined />} disabled={commandDisabled}
-                onClick={() => void loadJobs(offset, filters)}
-              >刷新作业</Button>
-            </Space>
           </Form.Item>
         </Form>
         <Typography.Text type="secondary" className="smw-console-note">

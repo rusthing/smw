@@ -3,8 +3,9 @@ import {
   Alert, App, Button, Card, Input, Modal, Segmented, Select, Space, Table, Tag, Typography,
 } from 'antd';
 import {
-  CheckCircleOutlined, CloudUploadOutlined, CopyOutlined, DownloadOutlined,
-  PlusOutlined, SafetyCertificateOutlined, UploadOutlined,
+  CheckCircleOutlined, CloudUploadOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined,
+  PlayCircleOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, StopOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { workflowApi } from '../api/workflow';
@@ -421,8 +422,18 @@ export default function DefinitionsPage() {
     { key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80, render: (enabled: boolean) => <Tag color={enabled ? 'green' : 'default'}>{enabled ? '启用' : '停用'}</Tag> },
     { key: 'actions', title: '操作', width: 190, fixed: 'right', render: (_, row) => <Space size={2}>
       <Button size="small" type="link" onClick={() => void openDefinition(row)}>版本</Button>
-      <PermButton size="small" type="link" perm={PERM.definitionEnabled} onClick={() => toggleEnabled(row)}>{row.enabled ? '停用' : '启用'}</PermButton>
-      <PermButton size="small" type="link" danger perm={PERM.definitionDelete} onClick={() => remove(row)}>删除</PermButton>
+      <PermButton
+        size="small" type="text" perm={PERM.definitionEnabled}
+        icon={row.enabled ? <StopOutlined /> : <PlayCircleOutlined />}
+        aria-label={row.enabled ? '停用流程定义' : '启用流程定义'}
+        title={row.enabled ? '停用流程定义' : '启用流程定义'}
+        onClick={() => toggleEnabled(row)}
+      />
+      <PermButton
+        size="small" type="text" danger perm={PERM.definitionDelete}
+        icon={<DeleteOutlined />} aria-label="删除流程定义" title="删除流程定义"
+        onClick={() => remove(row)}
+      />
     </Space> },
   ];
   const tablePrefs = useSmwTablePrefs<DefinitionSummary>(
@@ -443,7 +454,11 @@ export default function DefinitionsPage() {
       <Select size="small" allowClear placeholder="全部状态" style={{ width: 110 }} value={enabledFilter}
         options={[{ value: true, label: '启用' }, { value: false, label: '停用' }]}
         onChange={(value) => { setEnabledFilter(value); setPage(1); }} />
-      <Button size="small" onClick={() => void refreshDefinitions()}>刷新</Button>
+      <Button
+        size="small" icon={<ReloadOutlined />}
+        aria-label="刷新流程定义" title="刷新流程定义"
+        onClick={() => void refreshDefinitions()}
+      />
       <Button size="small" icon={<PlusOutlined />} onClick={() => applyDefinition(EXAMPLE)}>新建示例</Button>
       <Button size="small" onClick={() => applyDefinition(leaveRequestExample)}>请假示例</Button>
       <SmwTableTools

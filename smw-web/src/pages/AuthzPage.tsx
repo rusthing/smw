@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, DatePicker, Form, Input, Modal, Pagination,
   Select, Space, Table, Tabs, Tag, Typography,
 } from 'antd';
-import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { authzApi } from '../api/authz';
@@ -24,6 +24,7 @@ import { AuditPasswordInput } from '../auth/AuditPasswordInput';
 import { verifyAuditPassword } from '../auth/auditPassword';
 import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
+import { useLiveQuery } from '../components/query/useLiveQuery';
 
 const PAGE_SIZE = 20;
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
@@ -200,6 +201,15 @@ function AppGrantPanel() {
   const [editorForm] = Form.useForm<AppEditorValues>();
   const [revokeForm] = Form.useForm<{ reason: string; auditPassword: string }>();
   const list = useGrantList<AppGrant, AppGrantPageQuery>(authzApi.appPage, {});
+  // 条件即时生效：值变动 350ms 后自动查询，回车立即查询
+  const liveQuery = useLiveQuery(() => {
+    filterForm.validateFields()
+      .then((values) => list.search({
+        app_code: values.app_code?.trim() || undefined,
+        subject: values.subject?.trim() || undefined,
+      }))
+      .catch(() => undefined);
+  });
   const [editor, setEditor] = useState<{ row?: AppGrant }>();
   const [saving, setSaving] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<AppGrant>();
@@ -317,13 +327,16 @@ function AppGrantPanel() {
     {
       title: '操作', key: 'actions', width: 125, fixed: 'right',
       render: (_, row) => <Space size={0}>
-        <PermButton type="link" size="small" perm={PERM.appGrantSave} onClick={() => openEditor(row)}>编辑</PermButton>
         <PermButton
-          type="link" size="small" danger perm={PERM.appGrantRevoke} disabled={!row.enabled}
+          type="text" size="small" perm={PERM.appGrantSave}
+          icon={<EditOutlined />} aria-label="编辑授权" title="编辑授权"
+          onClick={() => openEditor(row)}
+        />
+        <PermButton
+          type="text" size="small" danger perm={PERM.appGrantRevoke} disabled={!row.enabled}
+          icon={<DeleteOutlined />} aria-label="停用授权" title="停用授权"
           onClick={() => openRevoke(row)}
-        >
-          停用
-        </PermButton>
+        />
       </Space>,
     },
   ];
@@ -341,10 +354,7 @@ function AppGrantPanel() {
     <Card className="smw-query-card">
       <Form<AppFilterValues>
         form={filterForm} layout="inline" className="smw-query-form"
-        onFinish={(values) => list.search({
-          app_code: values.app_code?.trim() || undefined,
-          subject: values.subject?.trim() || undefined,
-        })}
+        onFinish={() => liveQuery.flush()} onValuesChange={liveQuery.schedule}
       >
         <Form.Item name="app_code" label="app_code">
           <Input placeholder="精确匹配，可选" allowClear className="smw-id-input" autoComplete="off" />
@@ -360,14 +370,16 @@ function AppGrantPanel() {
           <Input placeholder="完整主体，精确匹配" allowClear className="smw-id-input" autoComplete="off" />
         </Form.Item>
         <Form.Item>
-          <Space wrap>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />} loading={list.loading}>查询</Button>
-            <Button icon={<ReloadOutlined />} disabled={list.loading} onClick={() => void list.load()}>刷新</Button>
-            <Button onClick={() => {
+          {/* 条件改动即查；重置只看惯用的回转箭头图标 + hint，紧跟条件之后 */}
+          <Button
+            aria-label="重置关键字与筛选条件"
+            title="重置关键字与筛选条件"
+            icon={<UndoOutlined />}
+            onClick={() => {
               filterForm.resetFields();
               list.search({});
-            }}>重置</Button>
-          </Space>
+            }}
+          />
         </Form.Item>
       </Form>
       <Typography.Text type="secondary" className="smw-console-note">
@@ -552,6 +564,16 @@ function SubprocessGrantPanel() {
   const [editorForm] = Form.useForm<SubprocessEditorValues>();
   const [revokeForm] = Form.useForm<{ reason: string; auditPassword: string }>();
   const list = useGrantList<SubprocessGrant, SubprocessGrantPageQuery>(authzApi.subprocessPage, {});
+  // 条件即时生效：值变动 350ms 后自动查询，回车立即查询
+  const liveQuery = useLiveQuery(() => {
+    filterForm.validateFields()
+      .then((values) => list.search({
+        source_app_code: values.source_app_code?.trim() || undefined,
+        target_app_code: values.target_app_code?.trim() || undefined,
+        caller_subject: values.caller_subject?.trim() || undefined,
+      }))
+      .catch(() => undefined);
+  });
   const [editor, setEditor] = useState<{ row?: SubprocessGrant }>();
   const [saving, setSaving] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<SubprocessGrant>();
@@ -684,13 +706,16 @@ function SubprocessGrantPanel() {
     {
       title: '操作', key: 'actions', width: 125, fixed: 'right',
       render: (_, row) => <Space size={0}>
-        <PermButton type="link" size="small" perm={PERM.subprocessGrantSave} onClick={() => openEditor(row)}>编辑</PermButton>
         <PermButton
-          type="link" size="small" danger perm={PERM.subprocessGrantRevoke} disabled={!row.enabled}
+          type="text" size="small" perm={PERM.subprocessGrantSave}
+          icon={<EditOutlined />} aria-label="编辑授权" title="编辑授权"
+          onClick={() => openEditor(row)}
+        />
+        <PermButton
+          type="text" size="small" danger perm={PERM.subprocessGrantRevoke} disabled={!row.enabled}
+          icon={<DeleteOutlined />} aria-label="停用授权" title="停用授权"
           onClick={() => openRevoke(row)}
-        >
-          停用
-        </PermButton>
+        />
       </Space>,
     },
   ];
@@ -708,11 +733,7 @@ function SubprocessGrantPanel() {
     <Card className="smw-query-card">
       <Form<SubprocessFilterValues>
         form={filterForm} layout="inline" className="smw-query-form"
-        onFinish={(values) => list.search({
-          source_app_code: values.source_app_code?.trim() || undefined,
-          target_app_code: values.target_app_code?.trim() || undefined,
-          caller_subject: values.caller_subject?.trim() || undefined,
-        })}
+        onFinish={() => liveQuery.flush()} onValuesChange={liveQuery.schedule}
       >
         <Form.Item name="source_app_code" label="源 app_code">
           <Input placeholder="精确匹配，可选" allowClear className="smw-id-input" autoComplete="off" />
@@ -731,14 +752,16 @@ function SubprocessGrantPanel() {
           <Input placeholder="完整调用主体，精确匹配" allowClear className="smw-id-input" autoComplete="off" />
         </Form.Item>
         <Form.Item>
-          <Space wrap>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />} loading={list.loading}>查询</Button>
-            <Button icon={<ReloadOutlined />} disabled={list.loading} onClick={() => void list.load()}>刷新</Button>
-            <Button onClick={() => {
+          {/* 条件改动即查；重置只看惯用的回转箭头图标 + hint，紧跟条件之后 */}
+          <Button
+            aria-label="重置关键字与筛选条件"
+            title="重置关键字与筛选条件"
+            icon={<UndoOutlined />}
+            onClick={() => {
               filterForm.resetFields();
               list.search({});
-            }}>重置</Button>
-          </Space>
+            }}
+          />
         </Form.Item>
       </Form>
       <Typography.Text type="secondary" className="smw-console-note">

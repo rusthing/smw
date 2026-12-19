@@ -8,7 +8,7 @@
     "src/lib/perm-subject.ts": "ad259f4ba62ef87a309f2d20169b6c35a5c0531035b6e00e764abeb389cdead8",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
-    "scripts/frontend-kit.mjs": "58e07a43bb924f45b948699a4d890418b1464361475ce8a754a996f3be5e9a43"
+    "scripts/frontend-kit.mjs": "73fcdbff83d89a9ad484487d4ac09e2beb38a623c2edd72bb2b5b00c297970aa"
   },
   "localOverrides": {}
 }

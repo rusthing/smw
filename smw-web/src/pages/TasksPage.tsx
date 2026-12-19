@@ -4,7 +4,7 @@ import {
   Segmented, Select, Space, Table, Tag, Timeline, Typography,
 } from 'antd';
 import {
-  AuditOutlined, CheckOutlined, ClockCircleOutlined, ReloadOutlined,
+  AuditOutlined, CheckOutlined, ClockCircleOutlined,
   SendOutlined, SwapOutlined, UserAddOutlined, UserDeleteOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -18,6 +18,7 @@ import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
 import { useSmwTablePrefs, type SmwColumnMeta } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
+import { useLiveQuery } from '../components/query/useLiveQuery';
 import { readAppCode, rememberAppCode } from './consoleShared';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
@@ -375,6 +376,9 @@ export default function TasksPage() {
     });
   };
 
+  // 条件即时生效：值变动 350ms 后自动查询，回车立即查询
+  const liveQuery = useLiveQuery(() => query());
+
   const query = () => {
     const values = queryForm.getFieldsValue();
     void load(0, {
@@ -461,18 +465,12 @@ export default function TasksPage() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card>
-        <Form form={queryForm} layout="inline" initialValues={{ app_code: appCode }} onFinish={query}>
+        <Form form={queryForm} layout="inline" initialValues={{ app_code: appCode }} onFinish={liveQuery.flush} onValuesChange={liveQuery.schedule}>
           <Form.Item name="app_code" label="应用域" rules={[{ required: true, message: '请输入应用域' }]}>
             <Input placeholder="demo" allowClear />
           </Form.Item>
           <Form.Item name="process_key" label="流程标识"><Input allowClear placeholder="精确匹配" /></Form.Item>
           <Form.Item name="business_key" label="业务键"><Input allowClear placeholder="精确匹配" /></Form.Item>
-          <Form.Item>
-            <Space wrap>
-              <Button type="primary" htmlType="submit" loading={loading}>查询</Button>
-              <Button icon={<ReloadOutlined />} onClick={() => void load(offset)}>刷新</Button>
-            </Space>
-          </Form.Item>
         </Form>
         <div className="smw-task-filter">
           <Typography.Text type="secondary">任务范围</Typography.Text>

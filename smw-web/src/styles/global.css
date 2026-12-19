@@ -271,8 +271,15 @@ a[aria-disabled='true'],
 
 .smw-pagination-bar {
   display: flex;
-  justify-content: flex-end;
+  /* 统一规范：条数与翻页统一停在列表左下角 */
+  justify-content: flex-start;
   margin-top: 16px;
+}
+
+/* antd 表格自带分页同样停在左下角，总数贴在分页左侧 */
+.ant-table-wrapper .ant-table-pagination.ant-pagination {
+  justify-content: flex-start;
+  margin: 16px 0 0;
 }
 
 .smw-compact-time {

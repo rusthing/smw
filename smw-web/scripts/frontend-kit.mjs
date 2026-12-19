@@ -179,7 +179,13 @@ function checkTarget(target, { write = false } = {}) {
   const appCode = appCodeFor(target);
   const overrides = overrideMap(targetManifest, appCode);
   const profile = manifest.apps?.[appCode]?.profile ?? targetManifest?.profile ?? targetLock?.profile ?? "full";
-  const files = profile === "contracts" ? manifest.contractFiles : manifest.files;
+  // dropFiles：某个端不引入某个受管文件（例如 dtw 不用 adm 的 CrudPage 通用页框架）。
+  // 必须是 manifest.files 里的条目，写错了要报出来，否则「排除」会变成静默失效。
+  const dropped = new Set(manifest.apps?.[appCode]?.dropFiles ?? []);
+  for (const file of dropped) {
+    if (!manifest.files.includes(file)) problems.push(`dropFiles 列了不在受管清单里的文件：${file}`);
+  }
+  const files = (profile === "contracts" ? manifest.contractFiles : manifest.files).filter((file) => !dropped.has(file));
   const optionalEntries = profile === "full" ? Object.entries(manifest.optionalFiles ?? {}) : [];
   const appConfigPath = resolve(target, "src/app.config.ts");
   const customShell = existsSync(appConfigPath) &&
@@ -304,7 +310,14 @@ function approveTarget(target) {
   }
   writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
   const profile = manifest.apps?.[appCode]?.profile ?? targetManifest?.profile ?? lock.profile ?? "full";
-  writeTargetManifest(target, appCode, profile, profile === "contracts" ? manifest.contractFiles : manifest.files, overrides);
+  const dropped = new Set(manifest.apps?.[appCode]?.dropFiles ?? []);
+  writeTargetManifest(
+    target,
+    appCode,
+    profile,
+    (profile === "contracts" ? manifest.contractFiles : manifest.files).filter((file) => !dropped.has(file)),
+    overrides,
+  );
 }
 
 function writeLock() {

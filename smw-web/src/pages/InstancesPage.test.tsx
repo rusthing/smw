@@ -117,7 +117,8 @@ async function openCompensationDialog(user: ReturnType<typeof userEvent.setup>) 
   const appInput = document.querySelector('#app_code') as HTMLInputElement;
   await user.clear(appInput);
   await user.type(appInput, APP_CODE);
-  fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }));
+  // 条件即时生效，不再有「查询」按钮：回车立即提交
+  await user.keyboard('{Enter}');
   await waitFor(() => expect(mocks.api.instances).toHaveBeenLastCalledWith(
     expect.objectContaining({ app_code: APP_CODE }),
   ));

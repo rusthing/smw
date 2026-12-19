@@ -138,8 +138,9 @@ export default function JobTracePanel({ appCode, job, attempts, refreshToken = 0
       />
       <Button
         size="small" icon={<ReloadOutlined />} loading={loading}
+        aria-label="刷新链路数据" title="刷新链路数据"
         onClick={() => void loadFirstPage()}
-      >刷新</Button>
+      />
     </Space>}
   >
     <Space direction="vertical" size={10} style={{ width: '100%' }}>

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, Button, Descriptions, Input, Modal, Select, Space, Table, Tag, Typography,
 } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import { useLiveQuery } from '../components/query/useLiveQuery';
 import type { ColumnsType } from 'antd/es/table';
 import { workflowApi } from '../api/workflow';
 import type { CommandRecord } from '../api/types';
@@ -42,6 +44,9 @@ export default function CommandHistoryPanel({
   const [error, setError] = useState<string>();
   const [detail, setDetail] = useState<CommandRecord>();
   const requestId = useRef(0);
+
+  // 条件即时生效：关键字/状态变动 350ms 后自动查询，回车立即查询
+  const liveQuery = useLiveQuery(() => void load(1));
 
   const load = useCallback(async (nextPage = page) => {
     const seq = ++requestId.current;
@@ -125,8 +130,11 @@ export default function CommandHistoryPanel({
         style={{ width: 250 }}
         placeholder="精确 command_id"
         value={commandId}
-        onChange={(event) => setCommandId(event.target.value)}
-        onPressEnter={() => void load(1)}
+        onChange={(event) => {
+          setCommandId(event.target.value);
+          liveQuery.schedule();
+        }}
+        onPressEnter={() => liveQuery.flush()}
       />
       <Select
         allowClear
@@ -134,11 +142,17 @@ export default function CommandHistoryPanel({
         style={{ width: 120 }}
         placeholder="命令状态"
         value={status}
-        onChange={setStatus}
+        onChange={(value) => {
+          setStatus(value);
+          liveQuery.schedule();
+        }}
         options={Object.entries(COMMAND_STATUS).map(([value, meta]) => ({ value: Number(value), label: meta.text }))}
       />
-      <Button size="small" type="primary" loading={loading} onClick={() => void load(1)}>查询命令</Button>
-      <Button size="small" onClick={() => void load(page)}>刷新</Button>
+      <Button
+        size="small" icon={<ReloadOutlined />} loading={loading}
+        aria-label="刷新命令记录" title="刷新命令记录"
+        onClick={() => void load(page)}
+      />
       <Typography.Text type="secondary" className="smw-compact-time">
         actor、请求、结果与错误均经后端脱敏；ID 全部按字符串展示。
       </Typography.Text>
@@ -151,6 +165,8 @@ export default function CommandHistoryPanel({
       dataSource={rows}
       loading={loading}
       pagination={{
+        position: ['bottomLeft'],
+        showTotal: (count: number) => `共 ${count} 条`,
         current: page, pageSize, total, size: 'small', showSizeChanger: false,
         onChange: (next) => void load(next),
       }}
