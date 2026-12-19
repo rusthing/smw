@@ -19,6 +19,11 @@ import { PERM } from '../auth/permissions';
 import { useSmwTablePrefs, type SmwColumnMeta } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
 import { useLiveQuery } from '../components/query/useLiveQuery';
+import SchemaForm from '../components/form/SchemaForm';
+import {
+  compactForm, initialFormValue, isFormSchema, parseViolations, toErrorMap, validateForm,
+} from '../lib/form-schema';
+import type { FormSchemaNode } from '../lib/form-schema';
 import { readAppCode, rememberAppCode } from './consoleShared';
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
@@ -149,6 +154,10 @@ export default function TasksPage() {
   const [activeTask, setActiveTask] = useState<TaskLike>();
   const [drawerTask, setDrawerTask] = useState<TaskLike>();
   const [completeOpen, setCompleteOpen] = useState(false);
+  const [completeSchema, setCompleteSchema] = useState<FormSchemaNode | undefined>(undefined);
+  const [completeValue, setCompleteValue] = useState<Record<string, unknown>>({});
+  const [completeErrors, setCompleteErrors] = useState<Record<string, string>>({});
+  const [completeLoading, setCompleteLoading] = useState(false);
   const [operation, setOperation] = useState<'transfer' | 'delegate' | 'add-sign'>('transfer');
   const [operationOpen, setOperationOpen] = useState(false);
   const [busyKey, setBusyKey] = useState<string>();
@@ -219,6 +228,7 @@ export default function TasksPage() {
       form_data?: unknown;
     },
     successText: string,
+    onError?: (cause: unknown) => void,
   ) => {
     if (busyRef.current) return false;
     const operationKey = `${task.id}:${op}`;
@@ -247,7 +257,8 @@ export default function TasksPage() {
       await refreshAfterCommand(task.id);
       return true;
     } catch (cause) {
-      message.error(errorText(cause));
+      if (onError) onError(cause);
+      else message.error(errorText(cause));
       return false;
     } finally {
       busyRef.current = false;
@@ -277,11 +288,37 @@ export default function TasksPage() {
     setDetailLoading(false);
   };
 
-  const openComplete = (task: TaskLike) => {
+  const openComplete = async (task: TaskLike) => {
     setActiveTask(task);
     completeForm.setFieldsValue({ vote: 'approve', comment: undefined, form_data: undefined });
+    setCompleteSchema(undefined);
+    setCompleteValue({});
+    setCompleteErrors({});
     setCompleteOpen(true);
+    setCompleteLoading(true);
+    try {
+      const current = detail?.task.id === task.id
+        ? detail
+        : await taskApi.detail(appCode, task.id);
+      const schema = isFormSchema(current.task.form_schema) ? current.task.form_schema : undefined;
+      setCompleteSchema(schema);
+      setCompleteValue(initialFormValue(schema));
+    } catch (cause) {
+      message.warning(`未能读取办理表单，可改用 JSON 模式填写：${errorText(cause)}`);
+    } finally {
+      setCompleteLoading(false);
+    }
   };
+
+  // 表单单据里叫 decision 的字段就是流程结论，叫 opinion 的就是审批意见：
+  // 让填单人只面对一套表单，而不是“表单里填同意、外面再选一次通过”。
+  const formDecision = completeSchema?.properties?.decision
+    ? completeValue.decision
+    : undefined;
+  const decisionFromForm = formDecision === 'approve' || formDecision === 'reject'
+    ? formDecision
+    : undefined;
+  const opinionInForm = !!completeSchema?.properties?.opinion;
 
   const submitComplete = async () => {
     if (!activeTask || busyRef.current) return;
@@ -292,7 +329,16 @@ export default function TasksPage() {
       return;
     }
     let formData: unknown;
-    if (values.form_data?.trim()) {
+    if (completeSchema) {
+      const violations = validateForm(completeSchema, completeValue);
+      if (violations.length) {
+        setCompleteErrors(toErrorMap(violations));
+        message.error(`有 ${violations.length} 处未填写或格式不正确`);
+        return;
+      }
+      setCompleteErrors({});
+      formData = compactForm(completeSchema, completeValue);
+    } else if (values.form_data?.trim()) {
       try {
         formData = JSON.parse(values.form_data) as unknown;
       } catch {
@@ -304,13 +350,32 @@ export default function TasksPage() {
         return;
       }
     }
+    const vote = decisionFromForm ?? values.vote;
+    const comment = (opinionInForm
+      ? String(completeValue.opinion ?? '')
+      : values.comment ?? '').trim() || undefined;
+    const onError = (cause: unknown) => {
+      if (cause instanceof SmwApiError && cause.code === 'SMW_FORM_INVALID') {
+        const violations = parseViolations(cause.message);
+        const fields = toErrorMap(violations);
+        setCompleteErrors(fields);
+        const formLevel = violations.filter((item) => !item.path).map((item) => item.message);
+        message.error(
+          Object.keys(fields).length
+            ? '表单校验未通过，请按提示修改'
+            : `表单校验未通过：${formLevel.join('；') || cause.message}`,
+        );
+        return;
+      }
+      message.error(errorText(cause));
+    };
     const submit = () => runOperation(activeTask, 'complete', {
-      vote: values.vote,
-      comment: values.comment?.trim() || undefined,
+      vote,
+      comment,
       form_data: formData,
-    }, values.vote === 'reject' ? '已驳回' : '已通过');
+    }, vote === 'reject' ? '已驳回' : '已通过', onError);
 
-    if (values.vote === 'reject') {
+    if (vote === 'reject') {
       modal.confirm({
         title: '确认驳回该任务？',
         content: '驳回将记录本次审批意见，并可能结束当前流程任务。',
@@ -433,7 +498,7 @@ export default function TasksPage() {
         {!ended && <PermButton
           type={task.status === 2 ? 'primary' : 'default'} size="small" perm={PERM.taskComplete}
           icon={<AuditOutlined />} disabled={commandDisabled}
-          onClick={() => openComplete(task)}
+          onClick={() => { void openComplete(task); }}
         >办理</PermButton>}
         {task.status === 2 && <PermButton
           size="small" perm={PERM.taskUnclaim} loading={busy('unclaim')} disabled={commandDisabled}
@@ -562,7 +627,7 @@ export default function TasksPage() {
               type="primary" perm={PERM.taskClaim} loading={busyKey === `${currentTask.id}:claim`} disabled={!!busyKey}
               onClick={() => void runOperation(currentTask, 'claim', {}, '签收成功')}
             >签收</PermButton>}
-            <PermButton type="primary" ghost perm={PERM.taskComplete} disabled={!!busyKey} onClick={() => openComplete(currentTask)}>办理</PermButton>
+            <PermButton type="primary" ghost perm={PERM.taskComplete} disabled={!!busyKey} onClick={() => { void openComplete(currentTask); }}>办理</PermButton>
             <PermButton icon={<SwapOutlined />} perm={PERM.taskTransfer} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'transfer')}>转办</PermButton>
             <PermButton icon={<SendOutlined />} perm={PERM.taskDelegate} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'delegate')}>委派</PermButton>
             <PermButton icon={<UserAddOutlined />} perm={PERM.taskAddSign} disabled={!!busyKey} onClick={() => openTargets(currentTask, 'add-sign')}>加签</PermButton>
@@ -639,18 +704,35 @@ export default function TasksPage() {
         destroyOnHidden
       >
         <Form form={completeForm} layout="vertical" preserve={false}>
-          <Form.Item name="vote" label="审批结论" rules={[{ required: true }]}>
-            <Select options={[
-              { value: 'approve', label: '通过' },
-              { value: 'reject', label: '驳回' },
-            ]} />
-          </Form.Item>
-          <Form.Item name="comment" label="审批意见">
-            <Input.TextArea rows={3} maxLength={1000} showCount placeholder="请输入审批意见（可选）" />
-          </Form.Item>
-          <Form.Item name="form_data" label="表单数据 JSON">
-            <Input.TextArea rows={4} placeholder='可选，例如 {"amount": 100}' />
-          </Form.Item>
+          {!completeSchema?.properties?.decision && (
+            <Form.Item name="vote" label="审批结论" rules={[{ required: true }]}>
+              <Select options={[
+                { value: 'approve', label: '通过' },
+                { value: 'reject', label: '驳回' },
+              ]} />
+            </Form.Item>
+          )}
+          {!opinionInForm && (
+            <Form.Item name="comment" label="审批意见">
+              <Input.TextArea rows={3} maxLength={1000} showCount placeholder="请输入审批意见（可选）" />
+            </Form.Item>
+          )}
+          {completeLoading && <Alert type="info" showIcon message="正在读取办理表单…" style={{ marginBottom: 12 }} />}
+          {completeSchema ? (
+            <div style={{ marginBottom: 12 }}>
+              <SchemaForm
+                schema={completeSchema}
+                value={completeValue}
+                errors={completeErrors}
+                disabled={!!busyKey}
+                onChange={(next) => { setCompleteValue(next); setCompleteErrors({}); }}
+              />
+            </div>
+          ) : (
+            <Form.Item name="form_data" label="表单数据 JSON" extra="该任务未定义办理表单，可按键值对直接填写">
+              <Input.TextArea rows={4} placeholder='可选，例如 {"amount": 100}' />
+            </Form.Item>
+          )}
         </Form>
       </Modal>
 

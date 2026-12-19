@@ -65,7 +65,7 @@
         "additionalProperties": false,
         "x-ui": { "layout": "one-column" },
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "审批结论",
+          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "审批结论",
             "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
           "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "审批意见" },
           "budget_available": { "type": "boolean", "title": "本年预算充足", "x-widget": "switch" }
@@ -91,7 +91,7 @@
         "additionalProperties": false,
         "x-ui": { "layout": "two-column", "submit_label": "确认供应商" },
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "是否立项",
+          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "是否立项",
             "x-widget": "radio", "x-labels": { "approve": "立项采购", "reject": "不予采购" } },
           "supplier": { "type": "string", "minLength": 2, "maxLength": 100, "title": "供应商" },
           "quote_amount": { "type": "number", "minimum": 0.01, "maximum": 10000000, "title": "报价金额（元）" },

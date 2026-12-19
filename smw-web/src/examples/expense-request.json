@@ -89,7 +89,7 @@
         "additionalProperties": false,
         "x-ui": { "layout": "one-column" },
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "审批结论",
+          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "审批结论",
             "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
           "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "审批意见" }
         }
@@ -113,7 +113,7 @@
         "required": ["decision", "opinion"],
         "additionalProperties": false,
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "审批结论",
+          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "审批结论",
             "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
           "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "审批意见" },
           "budget_confirmed": { "type": "boolean", "title": "已确认预算科目", "x-widget": "switch" }
@@ -139,7 +139,7 @@
         "additionalProperties": false,
         "x-ui": { "layout": "two-column" },
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "复核结论",
+          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "复核结论",
             "x-widget": "radio", "x-labels": { "approve": "通过", "reject": "退回" } },
           "approved_amount": { "type": "number", "minimum": 0, "maximum": 1000000, "title": "核定金额（元）" },
           "invoice_count": { "type": "integer", "minimum": 0, "maximum": 500, "title": "发票张数" },

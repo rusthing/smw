@@ -76,7 +76,7 @@
         "additionalProperties": false,
         "x-ui": { "layout": "one-column", "submit_label": "提交审批" },
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "审批结论",
+          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "审批结论",
             "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
           "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "审批意见" },
           "approved_days": { "type": "number", "minimum": 0.5, "maximum": 365, "title": "核定天数" },
@@ -102,7 +102,7 @@
         "required": ["decision", "opinion"],
         "additionalProperties": false,
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "复核结论",
+          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "复核结论",
             "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
           "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "复核意见" }
         }

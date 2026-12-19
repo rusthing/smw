@@ -1,3 +1,4 @@
+import type { FormSchemaNode } from '../lib/form-schema';
 export interface ValidationIssue {
   code: string;
   path: string;
@@ -373,6 +374,8 @@ export interface TaskDetailTask extends Omit<TaskSummary, 'task_name' | 'task_mo
   handle_result?: number | string;
   handle_comment?: string;
   form_data?: unknown;
+  /** 办理表单定义，随详情下发；无表单的任务为空。 */
+  form_schema?: FormSchemaNode;
 }
 
 export interface TaskSubject {
