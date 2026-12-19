@@ -51,6 +51,64 @@ pub struct AppConfig {
     pub worker: WorkerConfig,
     #[serde(default)]
     pub auth: AuthConfig,
+    #[serde(default)]
+    pub subject: SubjectConfig,
+}
+
+/// 可信主体配置：决定“角色与组织候选任务”能否落到当前用户。
+///
+/// 默认 `user-only`，只信任用户本人，此时派给角色/组织的任务不会出现在本人
+/// 待办里。接入 ADM 后由只读连接展开角色、组建（含上级组织）。
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "kebab-case")]
+pub struct SubjectConfig {
+    /// 主体提供者：`user-only`（默认）或 `adm`。
+    #[serde(default = "default_subject_provider")]
+    pub provider: String,
+    /// ADM 库只读连接串；`provider=adm` 时必填，账号不得有写权限。
+    #[serde(default)]
+    pub adm_url: Option<String>,
+    /// 本地缓存有效期；多副本部署时请控制在可接受的最终一致窗口内。
+    #[serde(default = "default_subject_cache_ttl_ms")]
+    pub cache_ttl_ms: u64,
+    /// 单进程缓存的用户条数上限，超出后先清过期项，仍超出则整体清空。
+    #[serde(default = "default_subject_cache_capacity")]
+    pub cache_capacity: usize,
+    /// ADM 查询失败时允许继续使用过期缓存的最长时间；0 表示失败即报错。
+    #[serde(default = "default_subject_stale_on_error_ms")]
+    pub stale_on_error_ms: u64,
+    /// 是否把本人所在组织的全部上级组织也计入主体（部门负责人看下级提交）。
+    #[serde(default = "default_true")]
+    pub include_org_ancestors: bool,
+}
+
+fn default_subject_provider() -> String {
+    "user-only".into()
+}
+fn default_subject_cache_ttl_ms() -> u64 {
+    30_000
+}
+fn default_subject_cache_capacity() -> usize {
+    20_000
+}
+fn default_subject_stale_on_error_ms() -> u64 {
+    600_000
+}
+fn default_true() -> bool {
+    true
+}
+
+impl Default for SubjectConfig {
+    fn default() -> Self {
+        Self {
+            provider: default_subject_provider(),
+            adm_url: None,
+            cache_ttl_ms: default_subject_cache_ttl_ms(),
+            cache_capacity: default_subject_cache_capacity(),
+            stale_on_error_ms: default_subject_stale_on_error_ms(),
+            include_org_ancestors: true,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -281,6 +339,34 @@ impl AppConfig {
     }
 }
 
+/// 校验可信主体配置：提供者取值、ADM 连接串与缓存边界。
+pub fn validate_subject_config(config: &SubjectConfig) -> Result<(), String> {
+    match config.provider.trim().to_ascii_lowercase().as_str() {
+        "user-only" => Ok(()),
+        "adm" => {
+            if config
+                .adm_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|url| !url.is_empty())
+                .is_none()
+            {
+                return Err("subject.provider=adm 时必须配置 subject.adm-url".into());
+            }
+            if config.cache_ttl_ms == 0 {
+                return Err("subject.cache-ttl-ms 必须大于 0，否则每次请求都会压到 ADM 库".into());
+            }
+            if config.cache_capacity == 0 {
+                return Err("subject.cache-capacity 必须大于 0".into());
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "subject.provider={other} 不受支持：只能是 user-only 或 adm"
+        )),
+    }
+}
+
 pub fn validate_app_config(config: &AppConfig) -> Result<(), String> {
     let profile = config.profile_name();
     if !ALLOWED_PROFILES.contains(&profile) {
@@ -314,6 +400,7 @@ pub fn validate_app_config(config: &AppConfig) -> Result<(), String> {
             "已配置可信服务身份，但 {token_env} 缺失或短于 32 字节；拒绝以未认证服务模式启动"
         ));
     }
+    validate_subject_config(&config.subject)?;
     if config.worker.timer_scan_interval_ms == 0 || config.worker.timer_batch_size == 0 {
         return Err("worker.timer-scan-interval-ms 和 timer-batch-size 必须大于 0".into());
     }

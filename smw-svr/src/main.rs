@@ -29,6 +29,7 @@ async fn setup(
 
     setup_id_worker(app_config.id_worker.clone(), changed).await?;
     setup_db_conn(app_config.db.clone(), changed).await?;
+    smw_svr::subject::adm::setup(&app_config.subject).await?;
     if app_config.worker.nats_publisher_enabled || app_config.worker.nats_command_consumer_enabled {
         let nats = app_config
             .nats

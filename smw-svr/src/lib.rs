@@ -1,6 +1,7 @@
 pub mod config;
 pub mod error;
 pub mod nats_commands;
+pub mod subject;
 pub mod web;
 pub mod worker;
 

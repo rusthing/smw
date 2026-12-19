@@ -11,6 +11,16 @@ url = "postgresql://smw:smw@localhost:5432/smw"
 # trusted-services = ["order-worker"]
 # gateway-service-token-env = "SMW_GATEWAY_SERVICE_TOKEN"
 
+# 可信主体：默认 user-only，只信任用户本人；此时派给角色/组织的任务
+# 不会出现在本人待办里。接入 ADM 后由只读连接展开角色与组织（含上级）。
+# [subject]
+# provider = "adm"
+# adm-url = "postgresql://smw_ro:******@localhost:5432/adm"
+# cache-ttl-ms = 30000
+# cache-capacity = 20000
+# stale-on-error-ms = 600000
+# include-org-ancestors = true
+
 [worker]
 enabled = true
 timer-scan-interval-ms = 1000
