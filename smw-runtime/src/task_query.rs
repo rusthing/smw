@@ -34,9 +34,37 @@ pub enum TodoFilter {
     All,
 }
 
+/// 单个应用域的待办分页；等价于 `inbox_page` 传入确定的 `app_code`。
 pub async fn todo_page<C: ConnectionTrait>(
     db: &C,
     app_code: &str,
+    actor: &ActorContext,
+    filter: TodoFilter,
+    process_key: Option<&str>,
+    business_key: Option<&str>,
+    limit: u64,
+    offset: u64,
+) -> Result<Value, WorkflowError> {
+    inbox_page(
+        db,
+        Some(app_code),
+        actor,
+        filter,
+        process_key,
+        business_key,
+        limit,
+        offset,
+    )
+    .await
+}
+
+/// 跨应用域的待办分页。`app_code` 为空表示不限应用，用于桌面端统一收件箱。
+///
+/// 额外交付 `counts`：按应用域分组的待处理/已签收数量，供角标直接使用；
+/// 调用方需要分页时只取 `items`，不需要再按应用循环请求。
+pub async fn inbox_page<C: ConnectionTrait>(
+    db: &C,
+    app_code: Option<&str>,
     actor: &ActorContext,
     filter: TodoFilter,
     process_key: Option<&str>,
@@ -106,8 +134,7 @@ pub async fn todo_page<C: ConnectionTrait>(
         .collect();
     let mut tasks_by_id = BTreeMap::new();
     if !page_ids.is_empty() {
-        let tasks = smw_task::Entity::find()
-            .filter(smw_task::Column::AppCode.eq(app_code))
+        let tasks = apply_app_filter(smw_task::Entity::find(), app_code)
             .filter(smw_task::Column::Id.is_in(page_ids.clone()))
             .all(db)
             .await?;
@@ -135,6 +162,7 @@ pub async fn todo_page<C: ConnectionTrait>(
             let instance = instances.get(&task.instance_id);
             json!({
                 "id": task.id.to_string(),
+                "app_code": task.app_code,
                 "instance_id": task.instance_id.to_string(),
                 "process_key": task.process_key,
                 "business_key": task.business_key,
@@ -154,7 +182,13 @@ pub async fn todo_page<C: ConnectionTrait>(
             })
         })
         .collect::<Vec<_>>();
-    Ok(json!({ "items": items, "limit": limit, "offset": offset }))
+    let counts = inbox_counts(db, app_code, actor, filter).await?;
+    Ok(json!({
+        "items": items,
+        "counts": counts,
+        "limit": limit,
+        "offset": offset
+    }))
 }
 
 const MAX_TODO_OFFSET: u64 = 100_000;
@@ -173,6 +207,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn counts_are_grouped_by_app_and_ignore_other_statuses() {
+        let rows = vec![
+            ("dtw".to_owned(), TASK_PENDING, 3),
+            ("dtw".to_owned(), TASK_CLAIMED, 1),
+            ("oa".to_owned(), TASK_PENDING, 2),
+            ("oa".to_owned(), 8, 9),
+        ];
+        let value = merge_counts(&rows);
+        assert_eq!(value["total"]["pending"], 5);
+        assert_eq!(value["total"]["claimed"], 1);
+        let apps = value["apps"].as_array().expect("apps 是数组");
+        assert_eq!(apps.len(), 2);
+        // 按应用编码升序，保证角标顺序稳定
+        assert_eq!(apps[0]["app_code"], "dtw");
+        assert_eq!(apps[1]["app_code"], "oa");
+    }
+
+    #[test]
     fn todo_offset_is_bounded_before_database_access() {
         assert!(validate_todo_offset(100_000).is_ok());
         let error = validate_todo_offset(u64::MAX).unwrap_err();
@@ -186,6 +238,92 @@ fn todo_statuses(filter: TodoFilter) -> Vec<i16> {
         TodoFilter::Claimed => vec![TASK_CLAIMED],
         TodoFilter::All => vec![TASK_PENDING, TASK_CLAIMED],
     }
+}
+
+/// `app_code` 为空表示跨应用；空串按未指定处理，避免前端清空输入框时查空。
+fn apply_app_filter(
+    query: sea_orm::Select<smw_task::Entity>,
+    app_code: Option<&str>,
+) -> sea_orm::Select<smw_task::Entity> {
+    match app_code.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(app_code) => query.filter(smw_task::Column::AppCode.eq(app_code)),
+        None => query,
+    }
+}
+
+/// 待办可见性：未签收且本人是当前候选，或已指派给本人。
+fn todo_visible_condition(actor: &ActorContext) -> sea_orm::Condition {
+    sea_orm::Condition::any()
+        .add(
+            sea_orm::Condition::all()
+                .add(smw_task::Column::TaskStatus.eq(TASK_PENDING))
+                .add(Expr::exists(current_subject_exists(actor))),
+        )
+        .add(
+            sea_orm::Condition::all()
+                .add(smw_task::Column::AssigneeId.eq(actor.user_id as i64))
+                .add(smw_task::Column::TaskStatus.is_in([TASK_PENDING, TASK_CLAIMED])),
+        )
+}
+
+/// 按应用域统计待处理/已签收数量，供桌面角标与分组展示。
+///
+/// 同一条待办既可能是“本人候选”又“已指派给本人”，所以按任务 ID 去重计数，
+/// 与分页结果保持同一口径。
+pub async fn inbox_counts<C: ConnectionTrait>(
+    db: &C,
+    app_code: Option<&str>,
+    actor: &ActorContext,
+    filter: TodoFilter,
+) -> Result<Value, WorkflowError> {
+    let statuses = todo_statuses(filter);
+    let rows = apply_app_filter(smw_task::Entity::find(), app_code)
+        .filter(smw_task::Column::TaskStatus.is_in(statuses))
+        .filter(todo_visible_condition(actor))
+        .select_only()
+        .column(smw_task::Column::AppCode)
+        .column(smw_task::Column::TaskStatus)
+        .column_as(
+            Expr::col((smw_task::Entity, smw_task::Column::Id)).count_distinct(),
+            "task_count",
+        )
+        .group_by(smw_task::Column::AppCode)
+        .group_by(smw_task::Column::TaskStatus)
+        .into_tuple::<(String, i16, i64)>()
+        .all(db)
+        .await?;
+    Ok(merge_counts(&rows))
+}
+
+/// 把 `(应用域, 任务状态, 数量)` 聚合成角标结构。
+fn merge_counts(rows: &[(String, i16, i64)]) -> Value {
+    let mut apps: BTreeMap<&str, (i64, i64)> = BTreeMap::new();
+    for (app_code, status, count) in rows {
+        let entry = apps.entry(app_code.as_str()).or_insert((0, 0));
+        match *status {
+            TASK_PENDING => entry.0 += count,
+            TASK_CLAIMED => entry.1 += count,
+            _ => {}
+        }
+    }
+    let mut pending_total = 0;
+    let mut claimed_total = 0;
+    let items: Vec<Value> = apps
+        .iter()
+        .map(|(app_code, (pending, claimed))| {
+            pending_total += pending;
+            claimed_total += claimed;
+            json!({
+                "app_code": app_code,
+                "pending": pending,
+                "claimed": claimed,
+            })
+        })
+        .collect();
+    json!({
+        "apps": items,
+        "total": { "pending": pending_total, "claimed": claimed_total },
+    })
 }
 
 fn apply_todo_optional_filters(
@@ -212,13 +350,12 @@ fn has_trusted_subject(actor: &ActorContext) -> bool {
 }
 
 fn todo_candidate_query(
-    app_code: &str,
+    app_code: Option<&str>,
     actor: &ActorContext,
     process_key: Option<&str>,
     business_key: Option<&str>,
 ) -> sea_orm::Select<smw_task::Entity> {
-    let query = smw_task::Entity::find()
-        .filter(smw_task::Column::AppCode.eq(app_code))
+    let query = apply_app_filter(smw_task::Entity::find(), app_code)
         .filter(smw_task::Column::TaskStatus.eq(TASK_PENDING))
         // 先用可信主体命中的少量 task_id 收敛驱动集，避免从全部待办反向做
         // Bitmap 扫描后逐行执行 EXISTS。下面的相关条件继续校验当前轮次。
@@ -262,14 +399,13 @@ fn candidate_task_ids(actor: &ActorContext) -> sea_orm::sea_query::SelectStateme
 }
 
 fn todo_assigned_query(
-    app_code: &str,
+    app_code: Option<&str>,
     actor: &ActorContext,
     statuses: &[i16],
     process_key: Option<&str>,
     business_key: Option<&str>,
 ) -> sea_orm::Select<smw_task::Entity> {
-    let query = smw_task::Entity::find()
-        .filter(smw_task::Column::AppCode.eq(app_code))
+    let query = apply_app_filter(smw_task::Entity::find(), app_code)
         .filter(smw_task::Column::AssigneeId.eq(actor.user_id as i64))
         .filter(smw_task::Column::TaskStatus.is_in(statuses.iter().copied()));
     apply_todo_optional_filters(query, process_key, business_key)
@@ -284,23 +420,12 @@ pub fn todo_select(
     process_key: Option<&str>,
     business_key: Option<&str>,
 ) -> sea_orm::Select<smw_task::Entity> {
-    let subject_exists = current_subject_exists(actor);
     let statuses: Vec<i16> = match filter {
         TodoFilter::Candidate => vec![TASK_PENDING],
         TodoFilter::Claimed => vec![TASK_CLAIMED],
         TodoFilter::All => vec![TASK_PENDING, TASK_CLAIMED],
     };
-    let visible = sea_orm::Condition::any()
-        .add(
-            sea_orm::Condition::all()
-                .add(smw_task::Column::TaskStatus.eq(TASK_PENDING))
-                .add(sea_orm::sea_query::Expr::exists(subject_exists)),
-        )
-        .add(
-            sea_orm::Condition::all()
-                .add(smw_task::Column::AssigneeId.eq(actor.user_id as i64))
-                .add(smw_task::Column::TaskStatus.is_in([TASK_PENDING, TASK_CLAIMED])),
-        );
+    let visible = todo_visible_condition(actor);
     let mut query = smw_task::Entity::find()
         .filter(smw_task::Column::AppCode.eq(app_code))
         .filter(smw_task::Column::TaskStatus.is_in(statuses))

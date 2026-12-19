@@ -5,7 +5,9 @@ use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
 use sea_orm::TransactionTrait;
 use serde_json::{Value, json};
-use smw_api::dto::{AppQuery, TaskCompleteDto, TaskOperationDto, TaskVoteDto, TodoQuery};
+use smw_api::dto::{
+    AppQuery, InboxQuery, TaskCompleteDto, TaskOperationDto, TaskVoteDto, TodoQuery,
+};
 use smw_runtime::actor::ActorContext;
 use smw_runtime::clock::{IdWorkerGenerator, SystemClock};
 use smw_runtime::task_ops::{TaskCommand, TaskOperation};
@@ -26,17 +28,7 @@ pub async fn todo_page(
     let actor = crate::web::auth::current_actor(&headers)
         .await
         .map_err(http_error)?;
-    let filter = match query.status.as_deref().unwrap_or("all") {
-        "candidate" => TodoFilter::Candidate,
-        "claimed" => TodoFilter::Claimed,
-        "all" => TodoFilter::All,
-        other => {
-            return Err(validation(
-                "invalid_task_status",
-                format!("不支持的待办状态 {other}"),
-            ));
-        }
-    };
+    let filter = todo_filter(query.status.as_deref())?;
     let db =
         robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
     let result = task_query::todo_page(
@@ -52,6 +44,49 @@ pub async fn todo_page(
     .await
     .map_err(http_error)?;
     Ok(Json(Ro::success("待办查询成功".into()).extra(Some(result))))
+}
+
+/// 跨应用收件箱：桌面端一次拿到“全部待办 + 按应用分组角标”。
+///
+/// 与 `/smw/task/page` 的区别只有 `app_code` 可省略；返回体额外带 `counts`。
+#[utoipa::path(
+    get,
+    path = "/smw/inbox/page",
+    params(
+        ("app_code" = Option<String>, Query, description = "应用域；省略表示全部应用"),
+        ("status" = Option<String>, Query, description = "candidate=待签收，claimed=我已签收，all=全部"),
+        ("process_key" = Option<String>, Query, description = "流程标识"),
+        ("business_key" = Option<String>, Query, description = "业务键"),
+        ("limit" = Option<u64>, Query, description = "每页条数"),
+        ("offset" = Option<u64>, Query, description = "偏移量")
+    ),
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn inbox_page(
+    headers: HeaderMap,
+    Query(query): Query<InboxQuery>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let filter = todo_filter(query.status.as_deref())?;
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let result = task_query::inbox_page(
+        db.as_ref(),
+        query.app_code.as_deref(),
+        &actor,
+        filter,
+        query.process_key.as_deref(),
+        query.business_key.as_deref(),
+        query.limit,
+        query.offset,
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(
+        Ro::success("收件箱查询成功".into()).extra(Some(result)),
+    ))
 }
 
 #[utoipa::path(
@@ -406,6 +441,19 @@ async fn run_command(
     Ok(Json(
         Ro::success("任务命令处理完成".into()).extra(Some(outcome.result)),
     ))
+}
+
+/// 待办状态参数解析：缺省为全部可见待办。
+fn todo_filter(status: Option<&str>) -> Result<TodoFilter, CtrlError> {
+    match status.unwrap_or("all") {
+        "candidate" => Ok(TodoFilter::Candidate),
+        "claimed" => Ok(TodoFilter::Claimed),
+        "all" => Ok(TodoFilter::All),
+        other => Err(validation(
+            "invalid_task_status",
+            format!("不支持的待办状态 {other}"),
+        )),
+    }
 }
 
 fn validation(code: &'static str, message: String) -> CtrlError {

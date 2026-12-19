@@ -47,8 +47,8 @@ pub use smw_migration_ctrl::{migrate_instance, migration_dry_run};
 pub use smw_retention_ctrl::retention_report;
 pub use smw_subprocess_ctrl::retry_link_result;
 pub use smw_task_ctrl::{
-    add_sign, admin_reassign, claim_task, complete_task, delegate_task, remind_task, remove_sign,
-    task_detail, todo_page, transfer_task, unclaim_task,
+    add_sign, admin_reassign, claim_task, complete_task, delegate_task, inbox_page, remind_task,
+    remove_sign, task_detail, todo_page, transfer_task, unclaim_task,
 };
 
 pub fn ensure_same_migration_request(

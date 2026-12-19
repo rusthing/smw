@@ -57,6 +57,20 @@ pub struct TodoQuery {
     pub status: Option<String>,
 }
 
+/// 跨应用收件箱查询：`app_code` 省略表示不限应用域，用于桌面统一待办。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
+pub struct InboxQuery {
+    pub app_code: Option<String>,
+    #[serde(default = "default_page_limit")]
+    pub limit: u64,
+    #[serde(default)]
+    pub offset: u64,
+    pub process_key: Option<String>,
+    pub business_key: Option<String>,
+    /// candidate=待签收，claimed=我已签收，all=全部可见待办。
+    pub status: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
 pub struct AppQuery {
     pub app_code: String,

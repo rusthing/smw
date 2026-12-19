@@ -142,6 +142,13 @@ mod tests {
                 if method == "GET" { "query" } else { "modify" },
             );
         }
+        if path.starts_with("/smw/inbox/") {
+            // 跨应用收件箱与单应用待办同属“人工任务”权限，查询即读。
+            return (
+                "012002002",
+                if method == "GET" { "query" } else { "modify" },
+            );
+        }
         if path.starts_with("/smw/task/") || path.contains("/task/") {
             return (
                 "012002002",
