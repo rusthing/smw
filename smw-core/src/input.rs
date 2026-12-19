@@ -31,6 +31,7 @@ const SUPPORTED_KEYWORDS: &[&str] = &[
     "max_items",
     "minItems",
     "maxItems",
+    "format",
     "title",
     "description",
     "default",
@@ -41,6 +42,11 @@ pub fn validate_schema_definition(schema: &Value, path: &str, errors: &mut Vec<V
         Value::Object(map) => {
             let allowed: HashSet<&str> = SUPPORTED_KEYWORDS.iter().copied().collect();
             for key in map.keys() {
+                // `x-` 前缀是渲染扩展（控件类型、分组、字典标签），不参与值校验；
+                // 放行它们是为了让同一份 schema 既能校验也能驱动前端表单。
+                if key.starts_with("x-") {
+                    continue;
+                }
                 if !allowed.contains(key.as_str()) {
                     errors.push(ValidationIssue::error(
                         "UNSUPPORTED_INPUT_SCHEMA_KEYWORD",
@@ -63,6 +69,18 @@ pub fn validate_schema_definition(schema: &Value, path: &str, errors: &mut Vec<V
                         "INVALID_INPUT_SCHEMA",
                         format!("{path}.properties"),
                         "properties 必须是对象",
+                    ));
+                }
+            }
+            if let Some(format) = map.get("format") {
+                let known = format
+                    .as_str()
+                    .is_some_and(|value| SUPPORTED_FORMATS.contains(&value));
+                if !known {
+                    errors.push(ValidationIssue::error(
+                        "UNSUPPORTED_FORMAT",
+                        format!("{path}.format"),
+                        "format 只支持 date、date-time、email；其他格式请改用 pattern 之外的自定义控件标识",
                     ));
                 }
             }
@@ -140,6 +158,11 @@ fn validate_node(schema: &Value, value: &Value, path: &str, violations: &mut Vec
     }
     match value {
         Value::String(text) => {
+            if let Some(format) = map.get("format").and_then(Value::as_str)
+                && let Some(message) = format_violation(format, text)
+            {
+                InputViolation::push(violations, path, message);
+            }
             let len = text.chars().count();
             let min = number_usize(map, &["minLength", "min_length"]);
             let max = number_usize(map, &["maxLength", "max_length"]);
@@ -168,11 +191,15 @@ fn validate_node(schema: &Value, value: &Value, path: &str, violations: &mut Vec
         Value::Array(items) => {
             let min = number_usize(map, &["minItems", "min_items"]);
             let max = number_usize(map, &["maxItems", "max_items"]);
-            if min.is_some_and(|min| items.len() < min) {
-                InputViolation::push(violations, path, format!("数组至少需要 {min:?} 项"));
+            if let Some(min) = min
+                && items.len() < min
+            {
+                InputViolation::push(violations, path, format!("数组至少需要 {min} 项"));
             }
-            if max.is_some_and(|max| items.len() > max) {
-                InputViolation::push(violations, path, format!("数组最多允许 {max:?} 项"));
+            if let Some(max) = max
+                && items.len() > max
+            {
+                InputViolation::push(violations, path, format!("数组最多允许 {max} 项"));
             }
             if let Some(item_schema) = map.get("items") {
                 for (index, item) in items.iter().enumerate() {
@@ -230,6 +257,74 @@ fn matches_type(value: &Value, expected: &str) -> bool {
         "null" => value.is_null(),
         _ => false,
     }
+}
+
+const SUPPORTED_FORMATS: &[&str] = &["date", "date-time", "email"];
+
+fn format_violation(format: &str, text: &str) -> Option<String> {
+    match format {
+        "date" if !is_plain_date(text) => Some("日期必须是合法的 YYYY-MM-DD".into()),
+        "date-time" if !is_date_time(text) => Some("时间必须是合法的 YYYY-MM-DDTHH:MM:SS".into()),
+        "email"
+            if !text.contains('@')
+                || text.starts_with('@')
+                || text.ends_with('@')
+                || !text
+                    .rsplit('@')
+                    .next()
+                    .is_some_and(|host| host.contains('.')) =>
+        {
+            Some("邮箱格式不合法".into())
+        }
+        _ => None,
+    }
+}
+
+fn is_plain_date(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let (Some(year), Some(month), Some(day)) = (
+        text.get(0..4).and_then(|s| s.parse::<i32>().ok()),
+        text.get(5..7).and_then(|s| s.parse::<u32>().ok()),
+        text.get(8..10).and_then(|s| s.parse::<u32>().ok()),
+    ) else {
+        return false;
+    };
+    if !(1..=12).contains(&month) {
+        return false;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let limit = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    (1..=limit).contains(&day)
+}
+
+fn is_date_time(text: &str) -> bool {
+    let Some((date, time)) = text.split_once('T') else {
+        return false;
+    };
+    if !is_plain_date(date) {
+        return false;
+    }
+    let time = time.trim_end_matches('Z');
+    let parts: Vec<&str> = time.split(':').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    matches!(
+        (
+            parts[0].parse::<u32>().ok(),
+            parts[1].parse::<u32>().ok(),
+            parts[2].parse::<u32>().ok(),
+        ),
+        (Some(h), Some(m), Some(s)) if h < 24 && m < 60 && s < 60
+    )
 }
 
 fn number_usize(map: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<usize> {

@@ -19,6 +19,8 @@ pub enum WorkflowError {
     TaskAlreadyResponded(String),
     #[error("任务操作与当前状态或办理模式不匹配: {0}")]
     TaskOperationInvalid(String),
+    #[error("表单校验失败: {0}")]
+    FormInvalid(String),
     #[error("命令正在处理中，请使用相同 command_id 重试")]
     CommandInProgress,
     #[error("命令已处理，重放结果与当前请求不一致")]
@@ -60,6 +62,7 @@ impl WorkflowError {
             Self::TaskNotFound(_) => "SMW_TASK_NOT_FOUND",
             Self::TaskAlreadyResponded(_) => "SMW_TASK_ALREADY_RESPONDED",
             Self::TaskOperationInvalid(_) => "SMW_TASK_OPERATION_INVALID",
+            Self::FormInvalid(_) => "SMW_FORM_INVALID",
             Self::CommandInProgress => "SMW_COMMAND_IN_PROGRESS",
             Self::CommandPayloadMismatch => "SMW_COMMAND_PAYLOAD_MISMATCH",
             Self::RevisionConflict => "SMW_REVISION_CONFLICT",
@@ -101,6 +104,7 @@ impl WorkflowError {
             "SMW_TASK_OPERATION_INVALID" => {
                 Self::TaskOperationInvalid(detail(&message, "任务操作与当前状态或办理模式不匹配: "))
             }
+            "SMW_FORM_INVALID" => Self::FormInvalid(detail(&message, "表单校验失败: ")),
             "SMW_COMMAND_IN_PROGRESS" => Self::CommandInProgress,
             "SMW_COMMAND_PAYLOAD_MISMATCH" => Self::CommandPayloadMismatch,
             "SMW_REVISION_CONFLICT" => Self::RevisionConflict,

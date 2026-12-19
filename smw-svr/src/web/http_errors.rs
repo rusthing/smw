@@ -40,7 +40,8 @@ fn status_for_code(code: &str) -> Option<StatusCode> {
         "SMW_DEFINITION_INVALID"
         | "SMW_INVALID_DEFINITION"
         | "SMW_INVALID_REQUEST"
-        | "SMW_TASK_OPERATION_INVALID" => Some(StatusCode::BAD_REQUEST),
+        | "SMW_TASK_OPERATION_INVALID"
+        | "SMW_FORM_INVALID" => Some(StatusCode::BAD_REQUEST),
         _ => None,
     }
 }

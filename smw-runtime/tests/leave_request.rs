@@ -225,6 +225,21 @@ async fn complete_task(
     .await
 }
 
+/// 审批表单：请假单给审批节点定义了 form_schema，办理必须按字段填写。
+fn approval_form(task: &smw_api::mo::smw_task::Model, approve: bool) -> Value {
+    let decision = if approve { "approve" } else { "reject" };
+    let opinion = if approve {
+        "同意，注意工作交接"
+    } else {
+        "请假时间与发布窗口冲突，请调整"
+    };
+    if task.task_definition_id == "general_manager_approval_task" {
+        json!({ "decision": decision, "opinion": opinion })
+    } else {
+        json!({ "decision": decision, "opinion": opinion, "approved_days": 2, "handover_done": true })
+    }
+}
+
 async fn complete_task_with_id(
     fixture: &Fixture,
     task: &smw_api::mo::smw_task::Model,
@@ -251,7 +266,7 @@ async fn complete_task_with_id(
         } else {
             "请假时间与发布窗口冲突，请调整".into()
         }),
-        form_data: json!({ "comment": "已核对申请与工作安排" }),
+        form_data: approval_form(task, approve),
         expected_revision: None,
     };
     let result = fixture
@@ -313,6 +328,64 @@ async fn short_leave_manager_approves_and_replay_is_marked() {
     assert!(replay.replayed);
     assert_eq!(replay.result["replayed"], true);
     assert_final_state(&fixture, "approved").await;
+}
+
+#[tokio::test]
+async fn blank_approval_form_is_rejected_with_stable_code() {
+    let Some(fixture) = start_postgres("blank_form", 2.0).await else {
+        eprintln!("SMW_TEST_DATABASE_URL 未设置：跳过表单校验");
+        return;
+    };
+    use sea_orm::TransactionTrait;
+    use smw_runtime::task_ops::{TaskCommand, TaskOperation};
+
+    let manager = ActorContext::user(MANAGER);
+    let task = active_task(&fixture, "manager_approval_task").await;
+    let detail = smw_runtime::task_query::task_detail(
+        &fixture.db,
+        &fixture.app,
+        task.id,
+        &manager,
+        false,
+        NOW,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        detail["task"]["form_schema"]["required"],
+        json!(["decision", "opinion"]),
+        "任务详情必须带出办理表单 schema"
+    );
+    let tx = fixture.db.begin().await.unwrap();
+    let command = TaskCommand {
+        command_id: format!("{}-blank-form", fixture.unique),
+        operation: TaskOperation::Complete,
+        targets: vec![],
+        reason: None,
+        vote: Some(smw_core::tasks::Vote::Approve),
+        comment: Some("同意".into()),
+        form_data: json!({ "decision": "approve", "opinion": "  " }),
+        expected_revision: None,
+    };
+    let error = fixture
+        .runtime
+        .execute_task(
+            &tx,
+            &fixture.app,
+            fixture.instance_id,
+            task.id,
+            command,
+            &manager,
+            false,
+        )
+        .await
+        .expect_err("空白审批意见必须被拒");
+    tx.rollback().await.unwrap();
+    assert_eq!(error.code(), "SMW_FORM_INVALID");
+    assert!(
+        error.to_string().contains("opinion"),
+        "错误信息要指向具体字段: {error}"
+    );
 }
 
 #[tokio::test]

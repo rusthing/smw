@@ -758,6 +758,9 @@ fn validate_tasks(
                 .with_node(&task.id),
             );
         }
+        if let Some(schema) = &task.form_schema {
+            crate::form::validate_form_definition(schema, &format!("{path}.form_schema"), errors);
+        }
         if task.due_ms == Some(0) {
             push(
                 errors,

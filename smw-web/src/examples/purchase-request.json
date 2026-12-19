@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "app_code": "smw_test",
+  "process_key": "purchase-request",
+  "name": "采购申请（部门主管审批后由采购部询价定供应商）",
+  "category": "office",
+  "description": "可导入 SMW 流程设计器的采购单据示例。申请人与主管确认需求与预算，采购部填写供应商、报价与预计到货日期。示例审批人 user:101（部门主管）与 user:401（采购专员）仅用于本地测试，部署前请替换为真实用户、角色或组织。",
+  "states": [
+    { "id": "__start", "name": "开始", "kind": "initial", "x": 80, "y": 200 },
+    { "id": "manager_approval", "name": "主管审批", "kind": "simple", "x": 330, "y": 200 },
+    { "id": "procurement_review", "name": "采购询价", "kind": "simple", "x": 580, "y": 200 },
+    { "id": "approved", "name": "已立项", "kind": "final", "x": 830, "y": 130 },
+    { "id": "rejected", "name": "已驳回", "kind": "final", "x": 830, "y": 300 }
+  ],
+  "transitions": [
+    {
+      "id": "submit",
+      "name": "提交申请",
+      "source": "__start",
+      "target": "manager_approval",
+      "trigger": { "kind": "automatic" }
+    },
+    {
+      "id": "manager_approve",
+      "source": "manager_approval",
+      "target": "procurement_review",
+      "trigger": { "kind": "event", "event": "purchase_manager_approved" }
+    },
+    {
+      "id": "manager_reject",
+      "source": "manager_approval",
+      "target": "rejected",
+      "trigger": { "kind": "event", "event": "purchase_manager_rejected" }
+    },
+    {
+      "id": "procurement_approve",
+      "source": "procurement_review",
+      "target": "approved",
+      "trigger": { "kind": "event", "event": "procurement_approved" }
+    },
+    {
+      "id": "procurement_reject",
+      "source": "procurement_review",
+      "target": "rejected",
+      "trigger": { "kind": "event", "event": "procurement_rejected" }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "manager_approval_task",
+      "state_id": "manager_approval",
+      "name": "主管审批",
+      "mode": "single",
+      "subjects": [{ "kind": "user", "value": "101" }],
+      "complete_event": "purchase_manager_approved",
+      "reject_event": "purchase_manager_rejected",
+      "claim_required": false,
+      "allow_reassign": true,
+      "allow_delegate": true,
+      "allow_add_sign": false,
+      "due_ms": 86400000,
+      "form_schema": {
+        "type": "object",
+        "required": ["decision", "opinion"],
+        "additionalProperties": false,
+        "x-ui": { "layout": "one-column" },
+        "properties": {
+          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "审批结论",
+            "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
+          "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "审批意见" },
+          "budget_available": { "type": "boolean", "title": "本年预算充足", "x-widget": "switch" }
+        }
+      }
+    },
+    {
+      "id": "procurement_review_task",
+      "state_id": "procurement_review",
+      "name": "采购询价",
+      "mode": "single",
+      "subjects": [{ "kind": "user", "value": "401" }],
+      "complete_event": "procurement_approved",
+      "reject_event": "procurement_rejected",
+      "claim_required": true,
+      "allow_reassign": true,
+      "allow_delegate": true,
+      "allow_add_sign": false,
+      "due_ms": 259200000,
+      "form_schema": {
+        "type": "object",
+        "required": ["decision", "supplier", "quote_amount", "expected_date"],
+        "additionalProperties": false,
+        "x-ui": { "layout": "two-column", "submit_label": "确认供应商" },
+        "properties": {
+          "decision": { "type": "string", "enum": ["approve", "reject"], "title": "是否立项",
+            "x-widget": "radio", "x-labels": { "approve": "立项采购", "reject": "不予采购" } },
+          "supplier": { "type": "string", "minLength": 2, "maxLength": 100, "title": "供应商" },
+          "quote_amount": { "type": "number", "minimum": 0.01, "maximum": 10000000, "title": "报价金额（元）" },
+          "expected_date": { "type": "string", "format": "date", "title": "预计到货日期" },
+          "contact": { "type": "string", "maxLength": 100, "title": "供应商联系人" },
+          "opinion": { "type": "string", "maxLength": 500, "title": "采购意见" }
+        }
+      }
+    }
+  ],
+  "business_key": {
+    "required": true,
+    "allow_multiple_active": false
+  },
+  "variables": {
+    "writable_top_level": ["purchase"],
+    "sensitive_paths": ["applicant_id", "supplier"]
+  },
+  "input_schema": {
+    "type": "object",
+    "required": ["applicant_id", "item_name", "quantity", "budget_amount", "needed_by"],
+    "additionalProperties": false,
+    "x-ui": {
+      "layout": "two-column",
+      "sections": [
+        { "title": "需求", "fields": ["applicant_id", "item_name", "quantity"] },
+        { "title": "预算与时间", "fields": ["budget_amount", "needed_by", "spec"] }
+      ]
+    },
+    "properties": {
+      "applicant_id": { "type": "string", "minLength": 1, "maxLength": 64, "title": "申请人" },
+      "item_name": { "type": "string", "minLength": 2, "maxLength": 100, "title": "物品名称" },
+      "spec": { "type": "string", "maxLength": 200, "title": "规格型号" },
+      "quantity": { "type": "integer", "minimum": 1, "maximum": 100000, "title": "数量" },
+      "budget_amount": { "type": "number", "minimum": 1, "maximum": 10000000, "title": "预算金额（元）" },
+      "needed_by": { "type": "string", "format": "date", "title": "需求日期" },
+      "recommended_supplier": { "type": "string", "maxLength": 100, "title": "建议供应商" }
+    }
+  }
+}

@@ -553,6 +553,14 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                             task.task_definition_id
                         ))
                     })?;
+                // 表单在落库前校验：单据一旦进终态就成了审计事实，事后无法补救。
+                smw_core::form::validate_submission(
+                    task_definition.form_schema.as_ref(),
+                    &command.form_data,
+                )
+                .map_err(|violations| {
+                    WorkflowError::FormInvalid(smw_core::form::describe(&violations))
+                })?;
                 let mut stored_form = command.form_data.clone();
                 crate::redaction::redact_json(
                     &mut stored_form,

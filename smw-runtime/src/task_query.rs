@@ -520,10 +520,20 @@ pub async fn task_detail<C: ConnectionTrait>(
         .order_by_asc(smw_audit_log::Column::Id)
         .all(db)
         .await?;
-    let sensitive_paths = crate::store::load_version_by_id(db, task.definition_version_id)
+    let version = crate::store::load_version_by_id(db, task.definition_version_id)
         .await
-        .map(|(_model, definition)| definition.variables.sensitive_paths)
+        .ok();
+    let sensitive_paths = version
+        .as_ref()
+        .map(|(_model, definition)| definition.variables.sensitive_paths.clone())
         .unwrap_or_default();
+    // 前端要按 schema 渲染办理表单，schema 必须随详情下发，不能让前端另跑一次定义查询。
+    let form_schema = version
+        .as_ref()
+        .and_then(|(_model, definition)| {
+            smw_core::form::task_form_schema(definition, &task.task_definition_id)
+        })
+        .cloned();
     let redact = |mut value: Value| {
         crate::redaction::redact_json(&mut value, &sensitive_paths);
         value
@@ -562,6 +572,7 @@ pub async fn task_detail<C: ConnectionTrait>(
             "handle_result": task.handle_result,
             "handle_comment": task.handle_comment.as_deref().map(crate::redaction::redact_text),
             "form_data": task.form_data_json.map(&redact),
+            "form_schema": form_schema,
             "due_ms": task.due_ms,
             "revision": task.revision,
         },

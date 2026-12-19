@@ -22,7 +22,9 @@ import { AuditPasswordInput } from '../auth/AuditPasswordInput';
 import { verifyAuditPassword } from '../auth/auditPassword';
 import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
 import { SmwTableTools } from '../components/table/SmwTableTools';
+import expenseRequestExample from '../examples/expense-request.json';
 import leaveRequestExample from '../examples/leave-request.json';
+import purchaseRequestExample from '../examples/purchase-request.json';
 
 const APP_CODE_KEY = 'smw.definitions.appCode';
 
@@ -461,6 +463,8 @@ export default function DefinitionsPage() {
       />
       <Button size="small" icon={<PlusOutlined />} onClick={() => applyDefinition(EXAMPLE)}>新建示例</Button>
       <Button size="small" onClick={() => applyDefinition(leaveRequestExample)}>请假示例</Button>
+      <Button size="small" onClick={() => applyDefinition(expenseRequestExample)}>报销示例</Button>
+      <Button size="small" onClick={() => applyDefinition(purchaseRequestExample)}>采购示例</Button>
       <SmwTableTools
         columns={tablePrefs.toolColumns}
         prefs={tablePrefs.prefs}

@@ -9,6 +9,7 @@ pub const PROCESS_DEFINITION_SCHEMA_VERSION: u32 = 1;
 pub mod compensation;
 pub mod condition;
 pub mod engine;
+pub mod form;
 pub mod input;
 pub mod model;
 pub mod tasks;
