@@ -7,7 +7,6 @@
 use robotech::web::{API_DOC_SLICE, collect_route_specs};
 use utoipa::openapi::path::{HttpMethod, Operation, Paths};
 use utoipa::openapi::{Info, OpenApi};
-use utoipa_swagger_ui::Url;
 
 use utoipa::OpenApi as OpenApiDerive;
 
@@ -179,11 +178,7 @@ fn http_method(method: &str) -> Option<HttpMethod> {
 }
 
 #[linkme::distributed_slice(API_DOC_SLICE)]
-static BUILD_SMW_API_DOC: fn() -> (Url<'static>, OpenApi) = build_api_doc;
-
-fn build_api_doc() -> (Url<'static>, OpenApi) {
-    ("/smw/openapi.json".into(), build_openapi())
-}
+static BUILD_SMW_API_DOC: fn() -> OpenApi = build_openapi;
 
 #[cfg(test)]
 mod tests {
