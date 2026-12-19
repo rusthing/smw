@@ -65,6 +65,9 @@ use utoipa::OpenApi as OpenApiDerive;
         crate::web::ctrl::smw_authz_ctrl::subprocess_grant_page,
         crate::web::ctrl::smw_authz_ctrl::save_subprocess_grant,
         crate::web::ctrl::smw_authz_ctrl::revoke_subprocess_grant,
+        crate::web::ctrl::smw_delegate_ctrl::delegate_page,
+        crate::web::ctrl::smw_delegate_ctrl::save_delegate_rule,
+        crate::web::ctrl::smw_delegate_ctrl::revoke_delegate_rule,
         crate::web::ctrl::smw_definition_admin_query_ctrl::definition_page,
         crate::web::ctrl::smw_definition_admin_query_ctrl::definition_versions,
         crate::web::ctrl::smw_definition_admin_query_ctrl::definition_version_detail,
@@ -253,7 +256,7 @@ mod tests {
     fn openapi_exactly_covers_every_registered_route_and_method() {
         let api = build_openapi();
         let actual = registered_routes();
-        assert_eq!(actual.len(), 59, "当前 SMW 真实路由数量应为 59");
+        assert_eq!(actual.len(), 62, "当前 SMW 真实路由数量应为 62");
         let mut documented = BTreeSet::new();
         for (path, item) in &api.paths.paths {
             for (method, present) in [

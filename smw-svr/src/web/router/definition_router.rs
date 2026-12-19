@@ -6,16 +6,17 @@ use robotech::web::{ROUTE_SPEC_SLICE, ROUTER_SLICE, RouteSpec};
 use crate::web::ctrl::{
     add_sign, admin_reassign, app_grant_page, audit_page, cancel_instance, claim_task,
     complete_task, confirm_compensation, create_compensations, definition_page,
-    definition_version_detail, definition_versions, delegate_task, delete_definition,
-    diff_definition, endpoint_page, get_command, get_instance, history, inbox_page,
-    inspection_page, job_detail, job_page, list_compensations, list_instance_links,
+    definition_version_detail, definition_versions, delegate_page, delegate_task,
+    delete_definition, diff_definition, endpoint_page, get_command, get_instance, history,
+    inbox_page, inspection_page, job_detail, job_page, list_compensations, list_instance_links,
     migrate_instance, migration_dry_run, page_commands, page_instances, pause_compensation,
     publish_definition, remind_task, remove_sign, resume_instance, retention_report, retry_job,
-    retry_link_result, revoke_app_grant, revoke_subprocess_grant, save_app_grant,
-    save_draft_definition, save_endpoint, save_subprocess_grant, send_event,
-    set_definition_enabled, set_endpoint_enabled, skip_compensation, skip_job, start_instance,
-    subprocess_grant_page, suspend_instance, task_detail, terminate_instance, todo_page,
-    transfer_task, trial_definition, unclaim_task, unstick_instance, validate_definition,
+    retry_link_result, revoke_app_grant, revoke_delegate_rule, revoke_subprocess_grant,
+    save_app_grant, save_delegate_rule, save_draft_definition, save_endpoint,
+    save_subprocess_grant, send_event, set_definition_enabled, set_endpoint_enabled,
+    skip_compensation, skip_job, start_instance, subprocess_grant_page, suspend_instance,
+    task_detail, terminate_instance, todo_page, transfer_task, trial_definition, unclaim_task,
+    unstick_instance, validate_definition,
 };
 
 const ROUTE_SPECS: &[RouteSpec] = &[
@@ -245,6 +246,18 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     },
     RouteSpec {
         method: "GET",
+        template: "/smw/delegate/page",
+    },
+    RouteSpec {
+        method: "POST",
+        template: "/smw/delegate/save",
+    },
+    RouteSpec {
+        method: "POST",
+        template: "/smw/delegate/{id}/revoke",
+    },
+    RouteSpec {
+        method: "GET",
         template: "/smw/endpoint/page",
     },
     RouteSpec {
@@ -361,6 +374,9 @@ static SMW_ROUTES: fn() -> Router = || {
         )
         .route("/smw/definition/{id}/enabled", post(set_definition_enabled))
         .route("/smw/definition/{id}/delete", post(delete_definition))
+        .route("/smw/delegate/page", get(delegate_page))
+        .route("/smw/delegate/save", post(save_delegate_rule))
+        .route("/smw/delegate/{id}/revoke", post(revoke_delegate_rule))
         .route("/smw/endpoint/page", get(endpoint_page))
         .route("/smw/endpoint/save", post(save_endpoint))
         .route("/smw/endpoint/{id}/enabled", post(set_endpoint_enabled))

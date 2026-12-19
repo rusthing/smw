@@ -515,7 +515,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
         {
             return Err(WorkflowError::RevisionConflict);
         }
-        let subjects = crate::task_ops::assert_can_operate(db, &task, actor, admin).await?;
+        let subjects = crate::task_ops::assert_can_operate(db, &task, actor, admin, now).await?;
         let (_version, definition) =
             store::load_version_by_id(db, instance.definition_version_id).await?;
         let before = json!({

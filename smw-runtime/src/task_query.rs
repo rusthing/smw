@@ -12,10 +12,14 @@ use serde_json::{Value, json};
 use smw_api::mo::{smw_audit_log, smw_instance, smw_task, smw_task_subject};
 
 use crate::actor::ActorContext;
+use crate::delegation;
 use crate::error::WorkflowError;
 use crate::query::MAX_PAGE_SIZE;
 use crate::task_ops::subject_kind_name;
 use crate::task_runtime::{TASK_CLAIMED, TASK_PENDING};
+
+/// `smw_task_subject.subject_kind` 的用户类取值，与 `subject_kind_name` 对应。
+const SUBJECT_KIND_USER: i16 = 1;
 
 #[derive(Debug, Clone, sea_orm::FromQueryResult)]
 struct TodoKey {
@@ -44,6 +48,7 @@ pub async fn todo_page<C: ConnectionTrait>(
     business_key: Option<&str>,
     limit: u64,
     offset: u64,
+    now_ms: i64,
 ) -> Result<Value, WorkflowError> {
     inbox_page(
         db,
@@ -54,6 +59,7 @@ pub async fn todo_page<C: ConnectionTrait>(
         business_key,
         limit,
         offset,
+        now_ms,
     )
     .await
 }
@@ -71,6 +77,7 @@ pub async fn inbox_page<C: ConnectionTrait>(
     business_key: Option<&str>,
     limit: u64,
     offset: u64,
+    now_ms: i64,
 ) -> Result<Value, WorkflowError> {
     validate_todo_offset(offset)?;
     let limit = limit.clamp(1, MAX_PAGE_SIZE);
@@ -84,7 +91,7 @@ pub async fn inbox_page<C: ConnectionTrait>(
     // 合并去重并分页后才回查当前页任务，避免 OR+EXISTS 大范围扫描和宽行排序。
     if !matches!(filter, TodoFilter::Claimed) && has_trusted_subject(actor) {
         keys.extend(
-            todo_candidate_query(app_code, actor, process_key, business_key)
+            todo_candidate_query(app_code, actor, process_key, business_key, now_ms)
                 .order_by_asc(smw_task::Column::DueMs)
                 .order_by_desc(smw_task::Column::CreateMs)
                 .order_by_asc(smw_task::Column::Id)
@@ -182,7 +189,7 @@ pub async fn inbox_page<C: ConnectionTrait>(
             })
         })
         .collect::<Vec<_>>();
-    let counts = inbox_counts(db, app_code, actor, filter).await?;
+    let counts = inbox_counts(db, app_code, actor, filter, now_ms).await?;
     Ok(json!({
         "items": items,
         "counts": counts,
@@ -252,12 +259,12 @@ fn apply_app_filter(
 }
 
 /// 待办可见性：未签收且本人是当前候选，或已指派给本人。
-fn todo_visible_condition(actor: &ActorContext) -> sea_orm::Condition {
+fn todo_visible_condition(actor: &ActorContext, now_ms: i64) -> sea_orm::Condition {
     sea_orm::Condition::any()
         .add(
             sea_orm::Condition::all()
                 .add(smw_task::Column::TaskStatus.eq(TASK_PENDING))
-                .add(Expr::exists(current_subject_exists(actor))),
+                .add(Expr::exists(current_subject_exists(actor, now_ms))),
         )
         .add(
             sea_orm::Condition::all()
@@ -275,11 +282,12 @@ pub async fn inbox_counts<C: ConnectionTrait>(
     app_code: Option<&str>,
     actor: &ActorContext,
     filter: TodoFilter,
+    now_ms: i64,
 ) -> Result<Value, WorkflowError> {
     let statuses = todo_statuses(filter);
     let rows = apply_app_filter(smw_task::Entity::find(), app_code)
         .filter(smw_task::Column::TaskStatus.is_in(statuses))
-        .filter(todo_visible_condition(actor))
+        .filter(todo_visible_condition(actor, now_ms))
         .select_only()
         .column(smw_task::Column::AppCode)
         .column(smw_task::Column::TaskStatus)
@@ -354,19 +362,20 @@ fn todo_candidate_query(
     actor: &ActorContext,
     process_key: Option<&str>,
     business_key: Option<&str>,
+    now_ms: i64,
 ) -> sea_orm::Select<smw_task::Entity> {
     let query = apply_app_filter(smw_task::Entity::find(), app_code)
         .filter(smw_task::Column::TaskStatus.eq(TASK_PENDING))
         // 先用可信主体命中的少量 task_id 收敛驱动集，避免从全部待办反向做
         // Bitmap 扫描后逐行执行 EXISTS。下面的相关条件继续校验当前轮次。
-        .filter(smw_task::Column::Id.in_subquery(candidate_task_ids(actor)))
+        .filter(smw_task::Column::Id.in_subquery(candidate_task_ids(actor, now_ms)))
         .filter(sea_orm::sea_query::Expr::exists(current_subject_exists(
-            actor,
+            actor, now_ms,
         )));
     apply_todo_optional_filters(query, process_key, business_key)
 }
 
-fn candidate_task_ids(actor: &ActorContext) -> sea_orm::sea_query::SelectStatement {
+fn candidate_task_ids(actor: &ActorContext, now_ms: i64) -> sea_orm::sea_query::SelectStatement {
     let mut query = Query::select();
     query
         .column(smw_task_subject::Column::TaskId)
@@ -390,6 +399,9 @@ fn candidate_task_ids(actor: &ActorContext) -> sea_orm::sea_query::SelectStateme
                     .add(smw_task_subject::Column::SubjectId.eq(id.to_string())),
             );
         }
+    }
+    if let Some(delegated) = delegation_condition(actor.user_id, now_ms) {
+        any = any.add(delegated);
     }
     if any.is_empty() {
         any = any.add(Expr::val(false));
@@ -419,13 +431,14 @@ pub fn todo_select(
     filter: TodoFilter,
     process_key: Option<&str>,
     business_key: Option<&str>,
+    now_ms: i64,
 ) -> sea_orm::Select<smw_task::Entity> {
     let statuses: Vec<i16> = match filter {
         TodoFilter::Candidate => vec![TASK_PENDING],
         TodoFilter::Claimed => vec![TASK_CLAIMED],
         TodoFilter::All => vec![TASK_PENDING, TASK_CLAIMED],
     };
-    let visible = todo_visible_condition(actor);
+    let visible = todo_visible_condition(actor, now_ms);
     let mut query = smw_task::Entity::find()
         .filter(smw_task::Column::AppCode.eq(app_code))
         .filter(smw_task::Column::TaskStatus.is_in(statuses))
@@ -445,6 +458,7 @@ pub async fn task_detail<C: ConnectionTrait>(
     task_id: i64,
     actor: &ActorContext,
     admin: bool,
+    now_ms: i64,
 ) -> Result<Value, WorkflowError> {
     let task = smw_task::Entity::find_by_id(task_id)
         .one(db)
@@ -459,7 +473,7 @@ pub async fn task_detail<C: ConnectionTrait>(
         .order_by_asc(smw_task_subject::Column::Id)
         .all(db)
         .await?;
-    let visible = admin
+    let mut visible = admin
         || task.assignee_id == Some(actor.user_id as i64)
         || task.handled_by == Some(actor.user_id as i64)
         || subjects.iter().any(|subject| {
@@ -470,6 +484,20 @@ pub async fn task_detail<C: ConnectionTrait>(
                     subject.subject_id
                 ))
         });
+    // 收件箱里能看到的委托任务，详情也必须能打开；规则作用域与生效区间在
+    // 同一时刻判定，避免列表能看、点进去 403。
+    if !visible {
+        let delegated = delegation::can_act_for_task(
+            db,
+            actor.user_id as i64,
+            &task.app_code,
+            &task.process_key,
+            &subjects,
+            now_ms,
+        )
+        .await?;
+        visible = delegated.is_some();
+    }
     if !visible {
         return Err(WorkflowError::Forbidden);
     }
@@ -542,7 +570,10 @@ pub async fn task_detail<C: ConnectionTrait>(
     }))
 }
 
-fn current_subject_exists(actor: &ActorContext) -> sea_orm::sea_query::SelectStatement {
+fn current_subject_exists(
+    actor: &ActorContext,
+    now_ms: i64,
+) -> sea_orm::sea_query::SelectStatement {
     let mut query = Query::select();
     query.expr(Expr::val(1)).from(smw_task_subject::Entity);
     query.and_where(
@@ -573,9 +604,28 @@ fn current_subject_exists(actor: &ActorContext) -> sea_orm::sea_query::SelectSta
             );
         }
     }
+    if let Some(delegated) = delegation_condition(actor.user_id, now_ms) {
+        any = any.add(delegated);
+    }
     if any.is_empty() {
         any = any.add(Expr::val(false));
     }
     query.cond_where(any);
     query
+}
+
+/// 长期委托命中的候选主体：只认 `user` 类候选，且被代理人必须在代理人的
+/// 生效规则内；规则的作用域条件与任务行相关，由 `delegation` 模块构造。
+fn delegation_condition(user_id: u64, now_ms: i64) -> Option<sea_orm::Condition> {
+    if user_id == 0 {
+        return None;
+    }
+    Some(
+        sea_orm::Condition::all()
+            .add(smw_task_subject::Column::SubjectKind.eq(SUBJECT_KIND_USER))
+            .add(
+                smw_task_subject::Column::SubjectId
+                    .in_subquery(delegation::delegator_ids_subquery(user_id as i64, now_ms)),
+            ),
+    )
 }

@@ -3,6 +3,7 @@ pub mod smw_audit_log;
 pub mod smw_command;
 pub mod smw_definition;
 pub mod smw_definition_version;
+pub mod smw_delegate_rule;
 pub mod smw_endpoint;
 pub mod smw_instance;
 pub mod smw_instance_link;

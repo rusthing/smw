@@ -112,6 +112,13 @@ mod tests {
                 if method == "GET" { "query" } else { "modify" },
             );
         }
+        if path.starts_with("/smw/delegate/") {
+            // 委托是个人自助面：查询看本人规则，保存/停用只能改本人相关规则。
+            return (
+                "012002004",
+                if method == "GET" { "query" } else { "modify" },
+            );
+        }
         if path.starts_with("/smw/command/") {
             return ("012002001", "query");
         }

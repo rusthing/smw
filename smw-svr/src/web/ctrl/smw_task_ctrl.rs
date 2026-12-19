@@ -9,7 +9,7 @@ use smw_api::dto::{
     AppQuery, InboxQuery, TaskCompleteDto, TaskOperationDto, TaskVoteDto, TodoQuery,
 };
 use smw_runtime::actor::ActorContext;
-use smw_runtime::clock::{IdWorkerGenerator, SystemClock};
+use smw_runtime::clock::{Clock, IdWorkerGenerator, SystemClock};
 use smw_runtime::task_ops::{TaskCommand, TaskOperation};
 use smw_runtime::task_query::{self, TodoFilter};
 
@@ -40,6 +40,7 @@ pub async fn todo_page(
         query.business_key.as_deref(),
         query.limit,
         query.offset,
+        SystemClock.now_ms(),
     )
     .await
     .map_err(http_error)?;
@@ -81,6 +82,7 @@ pub async fn inbox_page(
         query.business_key.as_deref(),
         query.limit,
         query.offset,
+        SystemClock.now_ms(),
     )
     .await
     .map_err(http_error)?;
@@ -115,6 +117,7 @@ pub async fn task_detail(
         task_id.value() as i64,
         &actor,
         false,
+        SystemClock.now_ms(),
     )
     .await
     .map_err(http_error)?;

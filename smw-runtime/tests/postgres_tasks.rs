@@ -18,6 +18,11 @@ fn database_url() -> Option<String> {
         .filter(|url| !url.is_empty())
 }
 
+/// 委托规则按请求时刻判定；这些用例不写规则，固化一个时刻即可。
+fn now_ms() -> i64 {
+    1_767_000_000_000
+}
+
 fn unique(prefix: &str) -> String {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -191,6 +196,7 @@ async fn claim_complete_replay_and_forbidden_user() {
         None,
         20,
         0,
+        now_ms(),
     )
     .await
     .unwrap();
@@ -212,9 +218,15 @@ async fn claim_complete_replay_and_forbidden_user() {
     .unwrap_err();
     assert_eq!(error.code(), "SMW_FORBIDDEN");
 
-    let statement =
-        smw_runtime::task_query::todo_select(&app_code, &owner, TodoFilter::All, None, None)
-            .build(sea_orm::DatabaseBackend::Postgres);
+    let statement = smw_runtime::task_query::todo_select(
+        &app_code,
+        &owner,
+        TodoFilter::All,
+        None,
+        None,
+        now_ms(),
+    )
+    .build(sea_orm::DatabaseBackend::Postgres);
     assert!(
         statement
             .to_string()
@@ -245,7 +257,7 @@ async fn claim_complete_replay_and_forbidden_user() {
         .await
         .unwrap();
     for filter in [TodoFilter::All, TodoFilter::Candidate] {
-        let overlapping = todo_page(&db, &app_code, &owner, filter, None, None, 20, 0)
+        let overlapping = todo_page(&db, &app_code, &owner, filter, None, None, 20, 0, now_ms())
             .await
             .unwrap();
         let items = overlapping["items"].as_array().unwrap();
@@ -361,7 +373,7 @@ async fn claim_complete_replay_and_forbidden_user() {
     assert_eq!(audit.len(), 2);
     assert_eq!(audit[0].audit_action, "CLAIM");
     assert_eq!(audit[1].audit_action, "COMPLETE");
-    let detail = task_detail(&db, &app_code, task_id, &owner, false)
+    let detail = task_detail(&db, &app_code, task_id, &owner, false, now_ms())
         .await
         .unwrap();
     assert_eq!(detail["audits"].as_array().unwrap().len(), 2);
@@ -385,9 +397,16 @@ async fn cross_domain_reads_and_commands_are_rejected() {
     let (db, instance_id, task_id, runtime) =
         setup(definition, &app_code, &process_key, &unique).await;
 
-    let detail = task_detail(&db, &other_app, task_id, &ActorContext::user(1), false)
-        .await
-        .unwrap_err();
+    let detail = task_detail(
+        &db,
+        &other_app,
+        task_id,
+        &ActorContext::user(1),
+        false,
+        now_ms(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(detail.code(), "SMW_APP_DOMAIN_FORBIDDEN");
     let instance = smw_runtime::query::instance_detail(&db, &other_app, instance_id)
         .await
@@ -409,6 +428,7 @@ async fn cross_domain_reads_and_commands_are_rejected() {
         None,
         20,
         0,
+        now_ms(),
     )
     .await
     .unwrap();
@@ -609,6 +629,7 @@ async fn sequential_rounds_advance_and_last_round_finishes() {
                 None,
                 20,
                 0,
+                now_ms(),
             )
             .await
             .unwrap();
@@ -680,6 +701,7 @@ async fn transfer_add_remove_and_admin_reassign_are_audited() {
         None,
         20,
         0,
+        now_ms(),
     )
     .await
     .unwrap();
@@ -715,9 +737,19 @@ async fn transfer_add_remove_and_admin_reassign_are_audited() {
     )
     .await
     .unwrap();
-    let old_todo = todo_page(&db, &app_code, &owner, TodoFilter::All, None, None, 20, 0)
-        .await
-        .unwrap();
+    let old_todo = todo_page(
+        &db,
+        &app_code,
+        &owner,
+        TodoFilter::All,
+        None,
+        None,
+        20,
+        0,
+        now_ms(),
+    )
+    .await
+    .unwrap();
     assert!(old_todo["items"].as_array().unwrap().is_empty());
     let mut reassign = command(&unique, TaskOperation::Reassign, 5);
     reassign.targets = vec!["user:70".into()];

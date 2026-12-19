@@ -133,6 +133,7 @@ pub async fn assert_can_operate<C: ConnectionTrait>(
     task: &smw_task::Model,
     actor: &ActorContext,
     admin: bool,
+    now_ms: i64,
 ) -> Result<Vec<smw_task_subject::Model>, WorkflowError> {
     if !matches!(task.task_status, TASK_PENDING | TASK_CLAIMED) {
         return Err(WorkflowError::TaskNotFound(format!("{} 已结束", task.id)));
@@ -155,6 +156,22 @@ pub async fn assert_can_operate<C: ConnectionTrait>(
             .contains(&format!("{kind}:{}", subject.subject_id))
             || subject.responded_by == Some(actor.user_id as i64)
     });
+    // 长期委托：代理人在生效区间内可代被代理人办理，办理人由 responded_by
+    // 记录，任务主体与候选人快照都不改写。
+    if !allowed
+        && crate::delegation::can_act_for_task(
+            db,
+            actor.user_id as i64,
+            &task.app_code,
+            &task.process_key,
+            &subjects,
+            now_ms,
+        )
+        .await?
+        .is_some()
+    {
+        return Ok(subjects);
+    }
     if allowed {
         Ok(subjects)
     } else {

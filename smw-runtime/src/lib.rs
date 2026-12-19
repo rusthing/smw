@@ -44,6 +44,7 @@ pub mod clock;
 pub mod command;
 pub mod command_query;
 pub mod compensation;
+pub mod delegation;
 pub mod engine_runner;
 pub mod error;
 pub mod failure;

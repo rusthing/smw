@@ -4,6 +4,7 @@ pub mod smw_compensation_ctrl;
 pub mod smw_definition_admin_ctrl;
 pub mod smw_definition_admin_query_ctrl;
 pub mod smw_definition_ctrl;
+pub mod smw_delegate_ctrl;
 pub mod smw_endpoint_ctrl;
 pub mod smw_inspection_ctrl;
 pub mod smw_instance_admin_ctrl;
@@ -33,6 +34,7 @@ pub use smw_definition_admin_query_ctrl::{
     set_definition_enabled,
 };
 pub use smw_definition_ctrl::{diff_definition, trial_definition, validate_definition};
+pub use smw_delegate_ctrl::{delegate_page, revoke_delegate_rule, save_delegate_rule};
 pub use smw_endpoint_ctrl::{endpoint_page, save_endpoint, set_endpoint_enabled};
 pub use smw_inspection_ctrl::inspection_page;
 pub use smw_instance_admin_ctrl::{
