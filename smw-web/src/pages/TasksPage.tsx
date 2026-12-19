@@ -21,6 +21,7 @@ import { useSmwTablePrefs, type SmwColumnMeta } from '../components/table/useSmw
 import { SmwTableTools } from '../components/table/SmwTableTools';
 import { useLiveQuery } from '../components/query/useLiveQuery';
 import SchemaForm from '../components/form/SchemaForm';
+import DelegateRulesPanel from './DelegateRulesPanel';
 import {
   compactForm, initialFormValue, isFormSchema, parseViolations, toErrorMap, validateForm,
 } from '../lib/form-schema';
@@ -161,6 +162,7 @@ export default function TasksPage() {
   const [completeLoading, setCompleteLoading] = useState(false);
   const [operation, setOperation] = useState<'transfer' | 'delegate' | 'add-sign'>('transfer');
   const [operationOpen, setOperationOpen] = useState(false);
+  const [delegateOpen, setDelegateOpen] = useState(false);
   const [busyKey, setBusyKey] = useState<string>();
   const busyRef = useRef(false);
   const commandStore = useTaskCommands();
@@ -599,6 +601,7 @@ export default function TasksPage() {
         title="人工任务"
         extra={<Space wrap>
           <Typography.Text type="secondary">第 {Math.floor(offset / PAGE_SIZE) + 1} 页，每页 {PAGE_SIZE} 条</Typography.Text>
+          <PermButton perm={PERM.delegatePage} onClick={() => setDelegateOpen(true)}>我的委托</PermButton>
           <SmwTableTools
             columns={tablePrefs.toolColumns}
             prefs={tablePrefs.prefs}
@@ -805,6 +808,8 @@ export default function TasksPage() {
           </Form.Item>
         </Form>
       </Modal>
+
+      <DelegateRulesPanel open={delegateOpen} onClose={() => setDelegateOpen(false)} appCode={appCode} />
     </Space>
   );
 }
