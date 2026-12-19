@@ -876,7 +876,7 @@ export default function TasksPage() {
         <Alert
           type="warning" showIcon
           message="退回会把当前任务记为已驳回，并把流程打回到选定环节"
-          description="只能退回到本实例已经办理过的人工环节；退回原因必填，会写入流转历史与审批记录。"
+          description="可以退回发起人重填，或退回到本实例已经办理过的人工环节；退回原因必填，会写入流转历史与审批记录。"
           style={{ marginBottom: 16 }}
         />
         {returnLoading && <Alert type="info" showIcon message="正在读取可退回环节…" style={{ marginBottom: 12 }} />}
@@ -891,7 +891,9 @@ export default function TasksPage() {
               notFoundContent="没有可退回的环节"
               options={returnTargets.map((target) => ({
                 value: target.state_id,
-                label: `${target.task_name}（${target.state_name}）· 上次办理 ${formatMs(target.handled_ms)}`,
+                label: target.kind === 'initiator'
+                  ? `退回发起人：${target.task_name}（${target.state_name}）· 由发起人重填后重新提交`
+                  : `${target.task_name}（${target.state_name}）· 上次办理 ${formatMs(target.handled_ms)}`,
               }))}
             />
           </Form.Item>

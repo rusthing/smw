@@ -57,19 +57,44 @@ fn start_local(days: f64) -> engine::Execution {
 
 #[test]
 fn leave_definition_is_valid_and_routes_by_days() {
+    // 定义带申请人环节：start 先停在 applicant，申请人提交后才按天数分流。
     for (days, expected) in [
         (0.5, "manager_approval"),
         (3.0, "manager_approval"),
         (3.5, "general_manager_approval"),
         (10.0, "general_manager_approval"),
     ] {
-        let execution = start_local(days);
+        let started = start_local(days);
         assert!(
-            execution.snapshot.is_active(expected),
-            "days={days} 应进入 {expected}，实际 {:?}",
-            execution.snapshot.active
+            started.snapshot.is_active("applicant"),
+            "days={days} 起单后应先停在申请人环节，实际 {:?}",
+            started.snapshot.active
         );
-        assert!(!execution.finished);
+        assert!(!started.finished);
+
+        // 申请人提交：办理口径与真实运行时一致，表单挂在 event.form_data 下。
+        let form = input(days);
+        let payload = json!({ "form_data": form });
+        let submitted = engine::send_event(
+            &definition(),
+            &started.snapshot,
+            engine::EventCommand {
+                event: "submitted",
+                event_payload: Some(&payload),
+                command_payload: None,
+                variables: Some(&started.variables),
+                task: None,
+                actor_subjects: &[],
+                now_ms: NOW,
+            },
+        )
+        .unwrap();
+        assert!(
+            submitted.snapshot.is_active(expected),
+            "days={days} 提交后应进入 {expected}，实际 {:?}",
+            submitted.snapshot.active
+        );
+        assert!(!submitted.finished);
     }
 
     for invalid in [
@@ -122,6 +147,7 @@ fn runtime_ids() -> i64 {
 }
 
 struct Fixture {
+    start_result: Value,
     db: sea_orm::DatabaseConnection,
     runtime: WorkflowRuntime<FixedClock, SequentialIdGenerator>,
     app: String,
@@ -188,6 +214,7 @@ async fn start_postgres(scenario: &str, days: f64) -> Option<Fixture> {
         .unwrap();
     tx.commit().await.unwrap();
     Some(Fixture {
+        start_result: started.result,
         db,
         runtime,
         app,
@@ -491,8 +518,18 @@ async fn postgres_manager_returns_to_general_manager() {
             .iter()
             .map(|target| target.state_id.as_str())
             .collect::<Vec<_>>(),
-        vec!["general_manager_approval"],
-        "只允许退回已流转过的总经理环节"
+        vec!["applicant", "general_manager_approval"],
+        "可退回申请人环节与已流转过的总经理环节",
+    );
+    assert_eq!(
+        targets[0].kind,
+        smw_runtime::return_flow::ReturnTargetKind::Initiator,
+        "申请人环节排在第一位，并标记为 initiator"
+    );
+    assert_eq!(
+        targets[1].kind,
+        smw_runtime::return_flow::ReturnTargetKind::Handled,
+        "审批环节标记为已办"
     );
 
     // 未流转过的开始环节、结束环节都不能退。
@@ -693,4 +730,121 @@ async fn postgres_remind_records_notice_for_message_center() {
         .expect_err("60s 内重复催办必须拒绝");
     tx.rollback().await.unwrap();
     assert_eq!(again.code(), "SMW_TASK_OPERATION_INVALID");
+}
+
+/// 定义声明了申请人环节时：起单即提交、退回发起人后能重填再走。
+#[tokio::test]
+async fn postgres_initiator_task_submits_on_start_and_accepts_return() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, TransactionTrait};
+    use smw_runtime::task_ops::{TaskCommand, TaskOperation};
+
+    let Some(fixture) = start_postgres("initiator_flow", 2.0).await else {
+        eprintln!("SMW_TEST_DATABASE_URL 未设置：跳过 PostgreSQL 申请人环节闭环");
+        return;
+    };
+    let applicant = ActorContext::user(900);
+    let manager = ActorContext::user(MANAGER);
+
+    // 1) 起单当场把申请人那一步办掉：实例已推进到主管审批，任务留痕为已办理。
+    assert_eq!(fixture.start_result["auto_submitted"], json!(true));
+    assert_eq!(
+        fixture.start_result["active_states"],
+        json!(["manager_approval"])
+    );
+    let initiator = &fixture.start_result["initiator"];
+    assert_eq!(initiator["task_definition_id"], json!("applicant_task"));
+    let initiator_task_id: i64 = initiator["task_id"].as_str().unwrap().parse().unwrap();
+    let initiator_task = smw_api::mo::smw_task::Entity::find_by_id(initiator_task_id)
+        .one(&fixture.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(initiator_task.task_status, 3, "申请人任务应已办结");
+    let initiator_subjects = smw_runtime::task_ops::current_subjects(&fixture.db, &initiator_task)
+        .await
+        .unwrap();
+    assert_eq!(
+        initiator_subjects
+            .iter()
+            .map(|subject| subject.subject_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["900"],
+        "申请人任务的主体绑定为发起人本人"
+    );
+
+    // 2) 主管退回申请人：目标清单里申请人排第一，退回到它。
+    let manager_task = active_task(&fixture, "manager_approval_task").await;
+    let tx = fixture.db.begin().await.unwrap();
+    let returned = fixture
+        .runtime
+        .execute_task(
+            &tx,
+            &fixture.app,
+            fixture.instance_id,
+            manager_task.id,
+            TaskCommand {
+                command_id: format!("{}-return-applicant", fixture.unique),
+                operation: TaskOperation::Return,
+                targets: vec![],
+                reason: Some("金额填写有误，请重填".into()),
+                vote: None,
+                comment: None,
+                form_data: json!({}),
+                expected_revision: None,
+                return_to: Some("applicant".into()),
+            },
+            &manager,
+            false,
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(returned.result["flow"]["returned"], json!(true));
+
+    // 3) 申请人重新办理：新的待办落在发起人头上，提交后回到主管审批。
+    let resubmit_task = active_task(&fixture, "applicant_task").await;
+    let resubmit_task = {
+        let subjects = smw_runtime::task_ops::current_subjects(&fixture.db, &resubmit_task)
+            .await
+            .unwrap();
+        assert!(
+            subjects
+                .iter()
+                .any(|subject| subject.subject_id == "900"),
+            "重填待办应派给发起人：{:?}",
+            subjects
+        );
+        resubmit_task
+    };
+    let tx = fixture.db.begin().await.unwrap();
+    fixture
+        .runtime
+        .execute_task(
+            &tx,
+            &fixture.app,
+            fixture.instance_id,
+            resubmit_task.id,
+            TaskCommand {
+                command_id: format!("{}-resubmit", fixture.unique),
+                operation: TaskOperation::Complete,
+                targets: vec![],
+                reason: None,
+                vote: Some(smw_core::tasks::Vote::Approve),
+                comment: Some("已按意见修改".into()),
+                form_data: input(2.0),
+                expected_revision: None,
+                return_to: None,
+            },
+            &applicant,
+            false,
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let manager_again = active_task(&fixture, "manager_approval_task").await;
+    assert_eq!(
+        manager_again.task_status, 1,
+        "重填提交后应重新开出主管审批待办"
+    );
 }

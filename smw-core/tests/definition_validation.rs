@@ -156,3 +156,98 @@ fn subprocess_self_reference_is_rejected() {
             .any(|e| e.code == "SELF_SUBPROCESS")
     );
 }
+
+fn initiator_definition() -> ProcessDefinition {
+    serde_json::from_value(json!({
+        "schema_version": 1,
+        "app_code": "demo",
+        "process_key": "oa",
+        "name": "办公单",
+        "initiator_task": "applicant_task",
+        "states": [
+            {"id": "__start", "name": "开始", "kind": "initial"},
+            {"id": "applicant", "name": "申请人填单", "kind": "simple"},
+            {"id": "approval", "name": "审批", "kind": "simple"},
+            {"id": "done", "name": "完成", "kind": "final"}
+        ],
+        "transitions": [
+            {"id": "start", "source": "__start", "target": "applicant", "trigger": {"kind": "automatic"}},
+            {"id": "submit", "source": "applicant", "target": "approval", "trigger": {"kind": "event", "event": "submitted"}},
+            {"id": "approve", "source": "approval", "target": "done", "trigger": {"kind": "event", "event": "approved"}}
+        ],
+        "tasks": [
+            {
+                "id": "applicant_task", "state_id": "applicant", "name": "申请人填单",
+                "mode": "single", "subjects": [], "complete_event": "submitted"
+            },
+            {
+                "id": "approval_task", "state_id": "approval", "name": "审批",
+                "mode": "single", "subjects": [{"kind": "user", "value": "101"}],
+                "complete_event": "approved"
+            }
+        ]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn initiator_task_is_optional_and_valid_when_declared() {
+    let mut definition = simple_definition();
+    assert!(definition.initiator_task.is_none());
+    assert!(validate(&definition).valid);
+
+    // 申请人任务不写主体：发起人由运行时按实例发起人绑定，校验不能因此报错。
+    let definition = initiator_definition();
+    let report = validate(&definition);
+    assert!(report.valid, "{:?}", report.errors);
+}
+
+#[test]
+fn initiator_task_must_be_the_entry_state_and_single_without_claim() {
+    let mut definition = initiator_definition();
+    definition.initiator_task = Some("missing_task".into());
+    assert!(
+        validate(&definition)
+            .errors
+            .iter()
+            .any(|issue| issue.code == "UNKNOWN_INITIATOR_TASK")
+    );
+
+    let mut definition = initiator_definition();
+    let applicant = definition
+        .tasks
+        .iter_mut()
+        .find(|task| task.id == "applicant_task")
+        .unwrap();
+    applicant.claim_required = true;
+    assert!(
+        validate(&definition)
+            .errors
+            .iter()
+            .any(|issue| issue.code == "INITIATOR_TASK_CLAIM")
+    );
+
+    let mut definition = initiator_definition();
+    let applicant = definition
+        .tasks
+        .iter_mut()
+        .find(|task| task.id == "applicant_task")
+        .unwrap();
+    applicant.complete_event = None;
+    assert!(
+        validate(&definition)
+            .errors
+            .iter()
+            .any(|issue| issue.code == "INITIATOR_TASK_WITHOUT_EVENT")
+    );
+
+    // 不是 initial 出边目标的环节不能当申请人环节：start 走不到它。
+    let mut definition = initiator_definition();
+    definition.initiator_task = Some("approval_task".into());
+    assert!(
+        validate(&definition)
+            .errors
+            .iter()
+            .any(|issue| issue.code == "INITIATOR_TASK_NOT_ENTRY")
+    );
+}

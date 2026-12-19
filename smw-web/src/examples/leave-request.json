@@ -5,64 +5,210 @@
   "name": "请假审批（3 天以内主管审批，超过 3 天总经理复核）",
   "category": "office",
   "description": "可导入 SMW 流程设计器的请假案例。示例审批人 user:101（主管）和 user:201（总经理）仅用于本地测试，部署前请替换为真实用户、角色或组织。",
+  "initiator_task": "applicant_task",
   "states": [
-    { "id": "__start", "name": "开始", "kind": "initial", "x": 80, "y": 200 },
-    { "id": "manager_approval", "name": "主管审批", "kind": "simple", "x": 330, "y": 200 },
-    { "id": "general_manager_approval", "name": "总经理审批", "kind": "simple", "x": 330, "y": 60 },
-    { "id": "approved", "name": "已批准", "kind": "final", "x": 650, "y": 130 },
-    { "id": "rejected", "name": "已驳回", "kind": "final", "x": 650, "y": 300 }
+    {
+      "id": "__start",
+      "name": "开始",
+      "kind": "initial",
+      "x": 80,
+      "y": 200
+    },
+    {
+      "id": "applicant",
+      "name": "申请人填单",
+      "kind": "simple",
+      "x": 300,
+      "y": 200
+    },
+    {
+      "id": "routing",
+      "name": "按单据内容分流",
+      "kind": "choice",
+      "x": 480,
+      "y": 200
+    },
+    {
+      "id": "manager_approval",
+      "name": "主管审批",
+      "kind": "simple",
+      "x": 510,
+      "y": 200
+    },
+    {
+      "id": "general_manager_approval",
+      "name": "总经理审批",
+      "kind": "simple",
+      "x": 510,
+      "y": 60
+    },
+    {
+      "id": "approved",
+      "name": "已批准",
+      "kind": "final",
+      "x": 830,
+      "y": 130
+    },
+    {
+      "id": "rejected",
+      "name": "已驳回",
+      "kind": "final",
+      "x": 830,
+      "y": 300
+    }
   ],
   "transitions": [
     {
+      "id": "submit_application",
+      "name": "发起申请",
+      "source": "__start",
+      "target": "applicant",
+      "trigger": {
+        "kind": "automatic"
+      },
+      "priority": 100
+    },
+    {
+      "id": "application_submitted",
+      "name": "提交",
+      "source": "applicant",
+      "target": "routing",
+      "trigger": {
+        "kind": "event",
+        "event": "submitted"
+      }
+    },
+    {
       "id": "submit_short",
       "name": "3 天以内",
-      "source": "__start",
+      "source": "routing",
       "target": "manager_approval",
-      "trigger": { "kind": "automatic" },
-      "guard": { "op": "lte", "path": "days", "value": 3 },
+      "trigger": {
+        "kind": "automatic"
+      },
+      "guard": {
+        "op": "lte",
+        "path": "event.form_data.days",
+        "value": 3
+      },
       "priority": 20
     },
     {
       "id": "submit_long",
       "name": "超过 3 天",
-      "source": "__start",
+      "source": "routing",
       "target": "general_manager_approval",
-      "trigger": { "kind": "automatic" },
-      "guard": { "op": "gt", "path": "days", "value": 3 },
+      "trigger": {
+        "kind": "automatic"
+      },
+      "guard": {
+        "op": "gt",
+        "path": "event.form_data.days",
+        "value": 3
+      },
       "priority": 10
     },
     {
       "id": "general_manager_approve",
       "source": "general_manager_approval",
       "target": "manager_approval",
-      "trigger": { "kind": "event", "event": "gm_approved" }
+      "trigger": {
+        "kind": "event",
+        "event": "gm_approved"
+      }
     },
     {
       "id": "general_manager_reject",
       "source": "general_manager_approval",
       "target": "rejected",
-      "trigger": { "kind": "event", "event": "gm_rejected" }
+      "trigger": {
+        "kind": "event",
+        "event": "gm_rejected"
+      }
     },
     {
       "id": "manager_approve",
       "source": "manager_approval",
       "target": "approved",
-      "trigger": { "kind": "event", "event": "manager_approved" }
+      "trigger": {
+        "kind": "event",
+        "event": "manager_approved"
+      }
     },
     {
       "id": "manager_reject",
       "source": "manager_approval",
       "target": "rejected",
-      "trigger": { "kind": "event", "event": "manager_rejected" }
+      "trigger": {
+        "kind": "event",
+        "event": "manager_rejected"
+      }
     }
   ],
   "tasks": [
+    {
+      "id": "applicant_task",
+      "state_id": "applicant",
+      "name": "申请人填单",
+      "mode": "single",
+      "subjects": [],
+      "complete_event": "submitted",
+      "claim_required": false,
+      "allow_reassign": false,
+      "allow_delegate": false,
+      "allow_add_sign": false,
+      "form_schema": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "start_date",
+          "end_date",
+          "days",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "start_date": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 10,
+            "title": "YYYY-MM-DD"
+          },
+          "end_date": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 10,
+            "title": "YYYY-MM-DD"
+          },
+          "days": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 365
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500
+          }
+        }
+      }
+    },
     {
       "id": "manager_approval_task",
       "state_id": "manager_approval",
       "name": "主管审批",
       "mode": "single",
-      "subjects": [{ "kind": "user", "value": "101" }],
+      "subjects": [
+        {
+          "kind": "user",
+          "value": "101"
+        }
+      ],
       "complete_event": "manager_approved",
       "reject_event": "manager_rejected",
       "claim_required": false,
@@ -72,15 +218,47 @@
       "due_ms": 86400000,
       "form_schema": {
         "type": "object",
-        "required": ["decision", "opinion"],
+        "required": [
+          "decision",
+          "opinion"
+        ],
         "additionalProperties": false,
-        "x-ui": { "layout": "one-column", "submit_label": "提交审批" },
+        "x-ui": {
+          "layout": "one-column",
+          "submit_label": "提交审批"
+        },
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "审批结论",
-            "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
-          "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "审批意见" },
-          "approved_days": { "type": "number", "minimum": 0.5, "maximum": 365, "title": "核定天数" },
-          "handover_done": { "type": "boolean", "title": "工作已交接", "x-widget": "switch" }
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支",
+            "title": "审批结论",
+            "x-widget": "radio",
+            "x-labels": {
+              "approve": "同意",
+              "reject": "驳回"
+            }
+          },
+          "opinion": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500,
+            "title": "审批意见"
+          },
+          "approved_days": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 365,
+            "title": "核定天数"
+          },
+          "handover_done": {
+            "type": "boolean",
+            "title": "工作已交接",
+            "x-widget": "switch"
+          }
         }
       }
     },
@@ -89,7 +267,12 @@
       "state_id": "general_manager_approval",
       "name": "总经理审批",
       "mode": "single",
-      "subjects": [{ "kind": "user", "value": "201" }],
+      "subjects": [
+        {
+          "kind": "user",
+          "value": "201"
+        }
+      ],
       "complete_event": "gm_approved",
       "reject_event": "gm_rejected",
       "claim_required": false,
@@ -99,12 +282,32 @@
       "due_ms": 172800000,
       "form_schema": {
         "type": "object",
-        "required": ["decision", "opinion"],
+        "required": [
+          "decision",
+          "opinion"
+        ],
         "additionalProperties": false,
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "复核结论",
-            "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
-          "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "复核意见" }
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支",
+            "title": "复核结论",
+            "x-widget": "radio",
+            "x-labels": {
+              "approve": "同意",
+              "reject": "驳回"
+            }
+          },
+          "opinion": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500,
+            "title": "复核意见"
+          }
         }
       }
     }
@@ -114,19 +317,52 @@
     "allow_multiple_active": false
   },
   "variables": {
-    "writable_top_level": ["leave"],
-    "sensitive_paths": ["employee_id", "reason"]
+    "writable_top_level": [
+      "leave"
+    ],
+    "sensitive_paths": [
+      "employee_id",
+      "reason"
+    ]
   },
   "input_schema": {
     "type": "object",
-    "required": ["employee_id", "start_date", "end_date", "days", "reason"],
+    "required": [
+      "employee_id",
+      "start_date",
+      "end_date",
+      "days",
+      "reason"
+    ],
     "additionalProperties": false,
     "properties": {
-      "employee_id": { "type": "string", "minLength": 1, "maxLength": 64 },
-      "start_date": { "type": "string", "minLength": 10, "maxLength": 10, "title": "YYYY-MM-DD" },
-      "end_date": { "type": "string", "minLength": 10, "maxLength": 10, "title": "YYYY-MM-DD" },
-      "days": { "type": "number", "minimum": 0.5, "maximum": 365 },
-      "reason": { "type": "string", "minLength": 2, "maxLength": 500 }
+      "employee_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "start_date": {
+        "type": "string",
+        "minLength": 10,
+        "maxLength": 10,
+        "title": "YYYY-MM-DD"
+      },
+      "end_date": {
+        "type": "string",
+        "minLength": 10,
+        "maxLength": 10,
+        "title": "YYYY-MM-DD"
+      },
+      "days": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 365
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 500
+      }
     }
   }
 }

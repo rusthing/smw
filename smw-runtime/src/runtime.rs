@@ -6,15 +6,15 @@
 use std::collections::{BTreeSet, HashMap};
 
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, TransactionSession,
-    TransactionTrait,
+    ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    TransactionSession, TransactionTrait,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use smw_api::mo::{smw_command, smw_instance};
 use smw_core::engine::{Execution, MachineSnapshot};
 use smw_core::input::validate_input;
-use smw_core::model::ProcessDefinition;
+use smw_core::model::{ProcessDefinition, StateKind};
 use smw_core::model::{SubjectRef, TimerKind};
 use smw_core::variables::apply_changes;
 
@@ -147,6 +147,29 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
             .1
             .variables
             .sensitive_paths;
+
+        // 声明了申请人任务时，start 这一步本身就是申请人的「提交」：
+        // 当场按普通办理链路办掉那一步（记投票、表单一并落库、发 complete_event），
+        // 单据轨迹里留一条已办理的申请人任务，退回到发起人才有落点。
+        let auto_submitted = self
+            .submit_initiator_task(db, &request, &instance, actor, now)
+            .await?;
+        if let Some(outcome) = auto_submitted {
+            // 申请人那一步的结果只描述该任务；起单接口的契约仍是实例视角，
+            // 所以按提交后的实例重新组装，再把任务信息挂到 initiator 下。
+            let mut result = outcome.result;
+            if let Some(object) = result.as_object_mut() {
+                object.insert("command_id".into(), json!(request.command_id));
+                object.insert("auto_submitted".into(), json!(true));
+            }
+            crate::redaction::redact_json(&mut result, &sensitive_paths);
+            store::finish_command(db, &command_record, instance.id, result.clone(), now).await?;
+            return Ok(CommandOutcome {
+                result,
+                replayed: false,
+            });
+        }
+
         let mut result = command_result(
             &request.command_id,
             &instance,
@@ -161,6 +184,104 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
             result,
             replayed: false,
         })
+    }
+
+    /// 把 start 当作申请人的一次「提交」，办掉流程入口的申请人任务。
+    ///
+    /// 只在定义声明了 `initiator_task` 且该环节确实刚开出待办时动作；没有声明
+    /// 的流程保持原样（start 之外不产生任何任务命令）。走的是与人工办理完全
+    /// 相同的 [`Self::execute_task`] 链路，所以投票、表单校验、complete_event
+    /// 与普通提交没有区别，只是办理人固定为发起人本人。
+    async fn submit_initiator_task<DB: ConnectionTrait>(
+        &self,
+        db: &DB,
+        request: &StartCommand,
+        instance: &smw_instance::Model,
+        actor: &ActorContext,
+        now: i64,
+    ) -> Result<Option<CommandOutcome>, WorkflowError> {
+        let (_version, definition) =
+            store::load_version_by_id(db, instance.definition_version_id).await?;
+        let Some(task_definition_id) = definition.initiator_task.clone() else {
+            return Ok(None);
+        };
+        let Some(task) = smw_api::mo::smw_task::Entity::find()
+            .filter(smw_api::mo::smw_task::Column::InstanceId.eq(instance.id))
+            .filter(smw_api::mo::smw_task::Column::TaskDefinitionId.eq(&task_definition_id))
+            .filter(smw_api::mo::smw_task::Column::TaskStatus.is_in([1, 2]))
+            .order_by_desc(smw_api::mo::smw_task::Column::Id)
+            .one(db)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let outcome = self
+            .execute_task(
+                db,
+                &request.app_code,
+                instance.id,
+                task.id,
+                crate::task_ops::TaskCommand {
+                    command_id: format!("{}:submit", request.command_id),
+                    operation: crate::task_ops::TaskOperation::Complete,
+                    targets: vec![],
+                    reason: None,
+                    vote: Some(smw_core::tasks::Vote::Approve),
+                    comment: None,
+                    form_data: request.input.clone(),
+                    expected_revision: None,
+                    return_to: None,
+                },
+                actor,
+                false,
+            )
+            .await?;
+        let _ = now;
+        // 任务命令的结果不含实例快照，起单响应需要 instance_id / revision / 活动状态，
+        // 这些以提交后重新读出的实例为准，任务结果整体收进 initiator 字段。
+        let current = smw_api::mo::smw_instance::Entity::find_by_id(instance.id)
+            .one(db)
+            .await?
+            .ok_or_else(|| WorkflowError::InstanceNotFound(instance.id.to_string()))?;
+        let snapshot: MachineSnapshot = serde_json::from_value(current.current_state_json.clone())?;
+        let finished = snapshot.active.iter().any(|state_id| {
+            definition
+                .state(state_id)
+                .is_some_and(|state| state.parent_id.is_none() && state.kind == StateKind::Final)
+        });
+        let execution = Execution {
+            snapshot,
+            variables: current.variables_json.clone(),
+            steps: vec![],
+            effects: vec![],
+            internal_events: vec![],
+            finished,
+            paused: false,
+            ignored: false,
+        };
+        let mut result = command_result(
+            &request.command_id,
+            &current,
+            current.revision,
+            &execution,
+            vec![],
+            false,
+        );
+        if let Some(object) = result.as_object_mut() {
+            object.insert(
+                "initiator".into(),
+                json!({
+                    "task_id": task.id.to_string(),
+                    "task_definition_id": task_definition_id,
+                    "task_name": task.task_name,
+                    "task_command_id": outcome.result.get("command_id"),
+                }),
+            );
+        }
+        Ok(Some(CommandOutcome {
+            result,
+            replayed: false,
+        }))
     }
 
     async fn start_new<DB: ConnectionTrait>(
@@ -1385,7 +1506,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                                 created.id,
                                 kind,
                                 &subject_id,
-                                1,
+                                round_no,
                                 1,
                                 2,
                                 now,
@@ -1401,7 +1522,21 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     created.id,
                     kind,
                     &subject_id,
+                    round_no,
+                    now,
+                )
+                .await?;
+            }
+            if definition.initiator_task.as_deref() == Some(task.id.as_str()) {
+                // 申请人任务的候选主体就是发起人本人：定义里不写死用户，
+                // 由运行时按实例的发起人绑定，退回后重新开出的也是发起人的待办。
+                crate::task_runtime::add_subject(
+                    db,
+                    self.next_id()?,
+                    created.id,
                     1,
+                    &instance.creater_id.to_string(),
+                    round_no,
                     now,
                 )
                 .await?;

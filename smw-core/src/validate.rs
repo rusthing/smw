@@ -492,6 +492,7 @@ fn validate_basic(
 
     validate_actions(definition, errors);
     validate_tasks(definition, &states, errors);
+    validate_initiator_task(definition, &states, errors);
     validate_timers(definition, &states, errors);
     validate_subprocesses(definition, &states, errors);
     validate_reachability(definition, &states, errors, warnings);
@@ -716,7 +717,9 @@ fn validate_tasks(
                 .with_node(&task.id),
             );
         }
-        if task.subjects.is_empty() {
+        // 申请人任务由运行时绑到发起人本人，定义里不必写候选主体。
+        if task.subjects.is_empty() && definition.initiator_task.as_deref() != Some(task.id.as_str())
+        {
             push(
                 errors,
                 ValidationIssue::error(
@@ -843,12 +846,110 @@ fn validate_tasks(
     }
 }
 
-fn validate_timers(
+/// 「申请人」任务的校验。
+///
+/// 申请人任务是**流程入口唯一的人环节**：start 一进来就会把它办掉，
+/// 所以它的状态必须就是 initial 的出边目标，且必须声明 `complete_event`
+/// （start 内部按该事件继续流转）。它不是并行/会签环节，也不该要求签收。
+fn validate_initiator_task(
     definition: &ProcessDefinition,
     states: &HashMap<&str, &StateNode>,
     errors: &mut Vec<ValidationIssue>,
 ) {
-    let task_ids: HashSet<_> = definition
+    let Some(task_id) = definition.initiator_task.as_deref() else {
+        return;
+    };
+    let Some(task) = definition.tasks.iter().find(|task| task.id == task_id) else {
+        push(
+            errors,
+            ValidationIssue::error(
+                "UNKNOWN_INITIATOR_TASK",
+                "$.initiator_task",
+                format!("申请人任务 {task_id} 不存在"),
+            ),
+        );
+        return;
+    };
+    if !matches!(task.mode, TaskMode::Single) {
+        push(
+            errors,
+            ValidationIssue::error(
+                "INITIATOR_TASK_MODE",
+                "$.initiator_task",
+                "申请人任务必须是单人办理（mode=single）",
+            )
+            .with_node(&task.id),
+        );
+    }
+    if task.complete_event.is_none() {
+        push(
+            errors,
+            ValidationIssue::error(
+                "INITIATOR_TASK_WITHOUT_EVENT",
+                "$.initiator_task",
+                "申请人任务必须声明 complete_event：提交后按该事件进入下一环节",
+            )
+            .with_node(&task.id),
+        );
+    }
+    if task.claim_required {
+        push(
+            errors,
+            ValidationIssue::error(
+                "INITIATOR_TASK_CLAIM",
+                "$.initiator_task",
+                "申请人任务由发起人当场提交，不能要求先签收",
+            )
+            .with_node(&task.id),
+        );
+    }
+    // 必须是 initial 的出边目标：start 只走到这一步，再往里就不在入口了。
+    let Some(initial) = definition
+        .states
+        .iter()
+        .find(|state| state.parent_id.is_none() && state.kind == StateKind::Initial)
+    else {
+        return;
+    };
+    let entry_state = definition
+        .transitions
+        .iter()
+        .find(|transition| transition.source == initial.id)
+        .map(|transition| transition.target.clone());
+    match entry_state {
+        Some(entry) if entry == task.state_id => {}
+        Some(entry) => push(
+            errors,
+            ValidationIssue::error(
+                "INITIATOR_TASK_NOT_ENTRY",
+                "$.initiator_task",
+                format!(
+                    "申请人任务必须位于流程入口状态（initial 的下一步是 {entry}，任务在 {}）",
+                    task.state_id
+                ),
+            )
+            .with_node(&task.id),
+        ),
+        None => push(
+            errors,
+            ValidationIssue::error(
+                "INITIATOR_TASK_NOT_ENTRY",
+                "$.initiator_task",
+                "initial 没有出边，无法确定流程入口状态",
+            )
+            .with_node(&task.id),
+        ),
+    }
+    if !states.contains_key(task.state_id.as_str()) {
+        return;
+    }
+}
+
+fn validate_timers(
+    definition: &ProcessDefinition,
+    states: &HashMap<&str, &StateNode>,
+    errors: &mut Vec<ValidationIssue>,
+) {    let task_ids: HashSet<_> = definition
         .tasks
         .iter()
         .map(|task| task.id.as_str())

@@ -494,6 +494,14 @@ function StateResources({ definition, state, onChange, onStateChange }: {
       {task && <TaskFields task={task} onChange={(patch) => {
         onChange(updateDefinitionResource(definition, 'tasks', task.id, patch));
       }} />}
+      {task && <label className="smw-switch-row">
+        <span>申请人环节</span>
+        <Switch size="small" checked={definition.initiator_task === task.id}
+          onChange={(checked) => onChange({
+            ...definition,
+            initiator_task: checked ? task.id : undefined,
+          })} />
+      </label>}
     </>}
     {timers.length > 0 && <>
       <Typography.Text strong>计时器</Typography.Text>

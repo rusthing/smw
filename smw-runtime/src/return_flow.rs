@@ -8,12 +8,25 @@
 use std::collections::HashSet;
 
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use smw_api::mo::smw_task;
 use smw_core::model::ProcessDefinition;
 
 use crate::error::WorkflowError;
 use crate::task_runtime::{TASK_COMPLETED, TASK_REJECTED};
+
+/// 可退回目标的类别。
+///
+/// OA 里的退回通常分三类，前两类靠类别就能让界面把「退回发起人」
+/// 单独摆出来，不必让前端自己猜哪个环节是申请环节。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReturnTargetKind {
+    /// 流程入口的申请人环节（定义里的 `initiator_task`）：退回后由发起人重填。
+    Initiator,
+    /// 本实例已经办理过的人工环节。
+    Handled,
+}
 
 /// 一个可退回的目标环节。
 #[derive(Debug, Clone, Serialize)]
@@ -26,6 +39,8 @@ pub struct ReturnTarget {
     pub task_name: String,
     /// 该环节最近一次办理结束的时间，用于把最近退过的环节排在前面。
     pub handled_ms: i64,
+    /// 目标类别：发起人环节 / 其他已办环节。
+    pub kind: ReturnTargetKind,
 }
 
 /// 本实例流转过的人工环节（状态 ID）。
@@ -117,18 +132,30 @@ pub async fn targets<C: ConnectionTrait>(
         else {
             continue;
         };
+        let kind = if definition.initiator_task.as_deref() == Some(task.id.as_str()) {
+            ReturnTargetKind::Initiator
+        } else {
+            ReturnTargetKind::Handled
+        };
         targets.push(ReturnTarget {
             state_id: state_id.clone(),
             state_name: state.name.clone(),
             task_definition_id: task.id.clone(),
             task_name: task.name.clone(),
             handled_ms: handled.get(state_id).copied().unwrap_or(0),
+            kind,
         });
     }
+    // 发起人环节固定排第一：它是「退回修改」这个最常用动作的落点，
+    // 其余环节按最近办理时间倒序，最近退过的先出现。
     targets.sort_by(|left, right| {
-        right
-            .handled_ms
-            .cmp(&left.handled_ms)
+        let rank = |kind: ReturnTargetKind| match kind {
+            ReturnTargetKind::Initiator => 0,
+            ReturnTargetKind::Handled => 1,
+        };
+        rank(left.kind)
+            .cmp(&rank(right.kind))
+            .then_with(|| right.handled_ms.cmp(&left.handled_ms))
             .then_with(|| left.state_id.cmp(&right.state_id))
     });
     Ok(targets)
@@ -151,7 +178,7 @@ pub async fn assert_can_return<C: ConnectionTrait>(
     {
         Some(target) => Ok(target.state_name.clone()),
         None => Err(WorkflowError::TaskOperationInvalid(format!(
-            "环节 {target_state} 不能退回：只允许退回本实例流转过的人工环节"
+            "环节 {target_state} 不能退回：只允许退回本实例流转过的申请人环节与已办人工环节"
         ))),
     }
 }

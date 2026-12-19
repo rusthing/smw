@@ -71,6 +71,14 @@ pub struct ProcessDefinition {
     /// 没有任何可接受转移的事件是拒绝还是忽略。
     #[serde(default)]
     pub unhandled_event: UnhandledEventPolicy,
+    /// 「申请人」任务 ID：由发起人在提交那一刻直接完成的那一步。
+    ///
+    /// 声明后，该任务所在状态就是流程入口的人环节：start 会当场把它办掉，
+    /// 并留下一条已办理的任务记录，单据轨迹里因此有「申请人提交」这一笔。
+    /// 后续审批人退回时，才有「退回发起人」这个落点；不声明则流程没有
+    /// 发起环节，退回只能落在审批环节。
+    #[serde(default)]
+    pub initiator_task: Option<String>,
     #[serde(flatten, default)]
     pub extensions: Extensions,
 }

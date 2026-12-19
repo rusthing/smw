@@ -39,6 +39,9 @@ export interface TaskCompleteInput {
   expected_revision?: number;
 }
 
+/** 可退回的环节类别：发起人环节（退回修改）与其他已办环节。 */
+export type TaskReturnTargetKind = 'initiator' | 'handled';
+
 /** 可退回的人工环节；state_id 即退回命令的 return_to 取值。 */
 export interface TaskReturnTarget {
   state_id: string;
@@ -46,6 +49,7 @@ export interface TaskReturnTarget {
   task_definition_id: string;
   task_name: string;
   handled_ms: number;
+  kind: TaskReturnTargetKind;
 }
 
 export interface TaskReturnTargets {

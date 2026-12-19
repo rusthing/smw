@@ -5,77 +5,295 @@
   "name": "费用报销（超过 2 万先总监审批，财务复核后付款）",
   "category": "office",
   "description": "可导入 SMW 流程设计器的报销单据示例。发起人填费用明细，审批人填核定金额与发票张数。示例审批人 user:101（部门主管）、user:501（财务总监）、user:301（财务复核）仅用于本地测试，部署前请替换为真实用户、角色或组织。",
+  "initiator_task": "applicant_task",
   "states": [
-    { "id": "__start", "name": "开始", "kind": "initial", "x": 80, "y": 200 },
-    { "id": "cfo_approval", "name": "总监审批", "kind": "simple", "x": 330, "y": 60 },
-    { "id": "manager_approval", "name": "主管审批", "kind": "simple", "x": 330, "y": 200 },
-    { "id": "finance_review", "name": "财务复核", "kind": "simple", "x": 580, "y": 200 },
-    { "id": "paid", "name": "已付款", "kind": "final", "x": 830, "y": 130 },
-    { "id": "rejected", "name": "已驳回", "kind": "final", "x": 830, "y": 300 }
+    {
+      "id": "__start",
+      "name": "开始",
+      "kind": "initial",
+      "x": 80,
+      "y": 200
+    },
+    {
+      "id": "applicant",
+      "name": "申请人填单",
+      "kind": "simple",
+      "x": 300,
+      "y": 200
+    },
+    {
+      "id": "routing",
+      "name": "按单据内容分流",
+      "kind": "choice",
+      "x": 480,
+      "y": 200
+    },
+    {
+      "id": "cfo_approval",
+      "name": "总监审批",
+      "kind": "simple",
+      "x": 510,
+      "y": 60
+    },
+    {
+      "id": "manager_approval",
+      "name": "主管审批",
+      "kind": "simple",
+      "x": 510,
+      "y": 200
+    },
+    {
+      "id": "finance_review",
+      "name": "财务复核",
+      "kind": "simple",
+      "x": 760,
+      "y": 200
+    },
+    {
+      "id": "paid",
+      "name": "已付款",
+      "kind": "final",
+      "x": 1010,
+      "y": 130
+    },
+    {
+      "id": "rejected",
+      "name": "已驳回",
+      "kind": "final",
+      "x": 1010,
+      "y": 300
+    }
   ],
   "transitions": [
     {
+      "id": "submit_application",
+      "name": "发起申请",
+      "source": "__start",
+      "target": "applicant",
+      "trigger": {
+        "kind": "automatic"
+      },
+      "priority": 100
+    },
+    {
+      "id": "application_submitted",
+      "name": "提交",
+      "source": "applicant",
+      "target": "routing",
+      "trigger": {
+        "kind": "event",
+        "event": "submitted"
+      }
+    },
+    {
       "id": "submit_large",
       "name": "超过 2 万",
-      "source": "__start",
+      "source": "routing",
       "target": "cfo_approval",
-      "trigger": { "kind": "automatic" },
-      "guard": { "op": "gt", "path": "total_amount", "value": 20000 },
+      "trigger": {
+        "kind": "automatic"
+      },
+      "guard": {
+        "op": "gt",
+        "path": "event.form_data.total_amount",
+        "value": 20000
+      },
       "priority": 10
     },
     {
       "id": "submit_small",
       "name": "2 万以内",
-      "source": "__start",
+      "source": "routing",
       "target": "manager_approval",
-      "trigger": { "kind": "automatic" },
-      "guard": { "op": "lte", "path": "total_amount", "value": 20000 },
+      "trigger": {
+        "kind": "automatic"
+      },
+      "guard": {
+        "op": "lte",
+        "path": "event.form_data.total_amount",
+        "value": 20000
+      },
       "priority": 20
     },
     {
       "id": "cfo_approve",
       "source": "cfo_approval",
       "target": "manager_approval",
-      "trigger": { "kind": "event", "event": "cfo_approved" }
+      "trigger": {
+        "kind": "event",
+        "event": "cfo_approved"
+      }
     },
     {
       "id": "cfo_reject",
       "source": "cfo_approval",
       "target": "rejected",
-      "trigger": { "kind": "event", "event": "cfo_rejected" }
+      "trigger": {
+        "kind": "event",
+        "event": "cfo_rejected"
+      }
     },
     {
       "id": "manager_approve",
       "source": "manager_approval",
       "target": "finance_review",
-      "trigger": { "kind": "event", "event": "expense_manager_approved" }
+      "trigger": {
+        "kind": "event",
+        "event": "expense_manager_approved"
+      }
     },
     {
       "id": "manager_reject",
       "source": "manager_approval",
       "target": "rejected",
-      "trigger": { "kind": "event", "event": "expense_manager_rejected" }
+      "trigger": {
+        "kind": "event",
+        "event": "expense_manager_rejected"
+      }
     },
     {
       "id": "finance_approve",
       "source": "finance_review",
       "target": "paid",
-      "trigger": { "kind": "event", "event": "finance_approved" }
+      "trigger": {
+        "kind": "event",
+        "event": "finance_approved"
+      }
     },
     {
       "id": "finance_reject",
       "source": "finance_review",
       "target": "rejected",
-      "trigger": { "kind": "event", "event": "finance_rejected" }
+      "trigger": {
+        "kind": "event",
+        "event": "finance_rejected"
+      }
     }
   ],
   "tasks": [
+    {
+      "id": "applicant_task",
+      "state_id": "applicant",
+      "name": "申请人填单",
+      "mode": "single",
+      "subjects": [],
+      "complete_event": "submitted",
+      "claim_required": false,
+      "allow_reassign": false,
+      "allow_delegate": false,
+      "allow_add_sign": false,
+      "form_schema": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "expense_type",
+          "total_amount",
+          "invoice_date",
+          "lines"
+        ],
+        "additionalProperties": false,
+        "x-ui": {
+          "layout": "two-column",
+          "sections": [
+            {
+              "title": "报销信息",
+              "fields": [
+                "employee_id",
+                "expense_type",
+                "total_amount",
+                "invoice_date"
+              ]
+            }
+          ]
+        },
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "title": "报销人"
+          },
+          "expense_type": {
+            "type": "string",
+            "title": "费用类型",
+            "x-widget": "select",
+            "enum": [
+              "travel",
+              "meal",
+              "office",
+              "other"
+            ],
+            "x-labels": {
+              "travel": "差旅费",
+              "meal": "招待费",
+              "office": "办公费",
+              "other": "其他"
+            }
+          },
+          "total_amount": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1000000,
+            "title": "报销金额（元）"
+          },
+          "invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "最早发票日期"
+          },
+          "remark": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "说明"
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "title": "费用明细",
+            "x-widget": "table",
+            "items": {
+              "type": "object",
+              "required": [
+                "item",
+                "amount"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 100,
+                  "title": "费用项目"
+                },
+                "amount": {
+                  "type": "number",
+                  "minimum": 0.01,
+                  "maximum": 1000000,
+                  "title": "金额（元）"
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "title": "备注"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     {
       "id": "cfo_approval_task",
       "state_id": "cfo_approval",
       "name": "总监审批",
       "mode": "single",
-      "subjects": [{ "kind": "user", "value": "501" }],
+      "subjects": [
+        {
+          "kind": "user",
+          "value": "501"
+        }
+      ],
       "complete_event": "cfo_approved",
       "reject_event": "cfo_rejected",
       "claim_required": false,
@@ -85,13 +303,35 @@
       "due_ms": 172800000,
       "form_schema": {
         "type": "object",
-        "required": ["decision", "opinion"],
+        "required": [
+          "decision",
+          "opinion"
+        ],
         "additionalProperties": false,
-        "x-ui": { "layout": "one-column" },
+        "x-ui": {
+          "layout": "one-column"
+        },
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "审批结论",
-            "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
-          "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "审批意见" }
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支",
+            "title": "审批结论",
+            "x-widget": "radio",
+            "x-labels": {
+              "approve": "同意",
+              "reject": "驳回"
+            }
+          },
+          "opinion": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500,
+            "title": "审批意见"
+          }
         }
       }
     },
@@ -100,7 +340,12 @@
       "state_id": "manager_approval",
       "name": "主管审批",
       "mode": "single",
-      "subjects": [{ "kind": "user", "value": "101" }],
+      "subjects": [
+        {
+          "kind": "user",
+          "value": "101"
+        }
+      ],
       "complete_event": "expense_manager_approved",
       "reject_event": "expense_manager_rejected",
       "claim_required": false,
@@ -110,13 +355,37 @@
       "due_ms": 86400000,
       "form_schema": {
         "type": "object",
-        "required": ["decision", "opinion"],
+        "required": [
+          "decision",
+          "opinion"
+        ],
         "additionalProperties": false,
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "审批结论",
-            "x-widget": "radio", "x-labels": { "approve": "同意", "reject": "驳回" } },
-          "opinion": { "type": "string", "minLength": 2, "maxLength": 500, "title": "审批意见" },
-          "budget_confirmed": { "type": "boolean", "title": "已确认预算科目", "x-widget": "switch" }
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支",
+            "title": "审批结论",
+            "x-widget": "radio",
+            "x-labels": {
+              "approve": "同意",
+              "reject": "驳回"
+            }
+          },
+          "opinion": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500,
+            "title": "审批意见"
+          },
+          "budget_confirmed": {
+            "type": "boolean",
+            "title": "已确认预算科目",
+            "x-widget": "switch"
+          }
         }
       }
     },
@@ -125,7 +394,12 @@
       "state_id": "finance_review",
       "name": "财务复核",
       "mode": "single",
-      "subjects": [{ "kind": "user", "value": "301" }],
+      "subjects": [
+        {
+          "kind": "user",
+          "value": "301"
+        }
+      ],
       "complete_event": "finance_approved",
       "reject_event": "finance_rejected",
       "claim_required": true,
@@ -135,16 +409,52 @@
       "due_ms": 172800000,
       "form_schema": {
         "type": "object",
-        "required": ["decision", "approved_amount", "invoice_count"],
+        "required": [
+          "decision",
+          "approved_amount",
+          "invoice_count"
+        ],
         "additionalProperties": false,
-        "x-ui": { "layout": "two-column" },
+        "x-ui": {
+          "layout": "two-column"
+        },
         "properties": {
-          "decision": { "type": "string", "enum": ["approve", "reject"], "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支", "title": "复核结论",
-            "x-widget": "radio", "x-labels": { "approve": "通过", "reject": "退回" } },
-          "approved_amount": { "type": "number", "minimum": 0, "maximum": 1000000, "title": "核定金额（元）" },
-          "invoice_count": { "type": "integer", "minimum": 0, "maximum": 500, "title": "发票张数" },
-          "opinion": { "type": "string", "maxLength": 500, "title": "复核意见" },
-          "voucher_no": { "type": "string", "maxLength": 64, "title": "付款凭证号" }
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "description": "该字段即流程结论：approve 走通过分支，reject 走驳回分支",
+            "title": "复核结论",
+            "x-widget": "radio",
+            "x-labels": {
+              "approve": "通过",
+              "reject": "退回"
+            }
+          },
+          "approved_amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000,
+            "title": "核定金额（元）"
+          },
+          "invoice_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 500,
+            "title": "发票张数"
+          },
+          "opinion": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "复核意见"
+          },
+          "voucher_no": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "付款凭证号"
+          }
         }
       }
     }
@@ -154,22 +464,78 @@
     "allow_multiple_active": false
   },
   "variables": {
-    "writable_top_level": ["expense"],
-    "sensitive_paths": ["employee_id", "lines"]
+    "writable_top_level": [
+      "expense"
+    ],
+    "sensitive_paths": [
+      "employee_id",
+      "lines"
+    ]
   },
   "input_schema": {
     "type": "object",
-    "required": ["employee_id", "expense_type", "total_amount", "invoice_date", "lines"],
+    "required": [
+      "employee_id",
+      "expense_type",
+      "total_amount",
+      "invoice_date",
+      "lines"
+    ],
     "additionalProperties": false,
-    "x-ui": { "layout": "two-column", "sections": [{ "title": "报销信息", "fields": ["employee_id", "expense_type", "total_amount", "invoice_date"] }] },
+    "x-ui": {
+      "layout": "two-column",
+      "sections": [
+        {
+          "title": "报销信息",
+          "fields": [
+            "employee_id",
+            "expense_type",
+            "total_amount",
+            "invoice_date"
+          ]
+        }
+      ]
+    },
     "properties": {
-      "employee_id": { "type": "string", "minLength": 1, "maxLength": 64, "title": "报销人" },
-      "expense_type": { "type": "string", "title": "费用类型", "x-widget": "select",
-        "enum": ["travel", "meal", "office", "other"],
-        "x-labels": { "travel": "差旅费", "meal": "招待费", "office": "办公费", "other": "其他" } },
-      "total_amount": { "type": "number", "minimum": 0.01, "maximum": 1000000, "title": "报销金额（元）" },
-      "invoice_date": { "type": "string", "format": "date", "title": "最早发票日期" },
-      "remark": { "type": "string", "maxLength": 500, "title": "说明" },
+      "employee_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "title": "报销人"
+      },
+      "expense_type": {
+        "type": "string",
+        "title": "费用类型",
+        "x-widget": "select",
+        "enum": [
+          "travel",
+          "meal",
+          "office",
+          "other"
+        ],
+        "x-labels": {
+          "travel": "差旅费",
+          "meal": "招待费",
+          "office": "办公费",
+          "other": "其他"
+        }
+      },
+      "total_amount": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 1000000,
+        "title": "报销金额（元）"
+      },
+      "invoice_date": {
+        "type": "string",
+        "format": "date",
+        "title": "最早发票日期"
+      },
+      "remark": {
+        "type": "string",
+        "maxLength": 500,
+        "title": "说明"
+      },
       "lines": {
         "type": "array",
         "minItems": 1,
@@ -178,12 +544,29 @@
         "x-widget": "table",
         "items": {
           "type": "object",
-          "required": ["item", "amount"],
+          "required": [
+            "item",
+            "amount"
+          ],
           "additionalProperties": false,
           "properties": {
-            "item": { "type": "string", "minLength": 2, "maxLength": 100, "title": "费用项目" },
-            "amount": { "type": "number", "minimum": 0.01, "maximum": 1000000, "title": "金额（元）" },
-            "note": { "type": "string", "maxLength": 200, "title": "备注" }
+            "item": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100,
+              "title": "费用项目"
+            },
+            "amount": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1000000,
+              "title": "金额（元）"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 200,
+              "title": "备注"
+            }
           }
         }
       }
