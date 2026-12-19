@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import TasksPage from './TasksPage';
 import { PermissionProvider } from '../auth/PermissionContext';
@@ -68,7 +69,9 @@ function renderPage() {
     <ConfigProvider theme={{ token: { motion: false } }}>
       <AntdApp>
         <PermissionProvider initialPermUrns={Object.values(PERM)}>
-          <TasksPage />
+          <MemoryRouter>
+            <TasksPage />
+          </MemoryRouter>
         </PermissionProvider>
       </AntdApp>
     </ConfigProvider>,
@@ -147,5 +150,25 @@ describe('任务办理表单', () => {
     await waitFor(() => expect(mocks.api.complete).toHaveBeenCalled());
     const field = dialog.querySelector('[data-field="opinion"]');
     await waitFor(() => expect(field?.textContent).toContain('至少 2 个字符'));
+  });
+
+  it('从桌面待办深链进来时直接打开该任务的详情，不用等列表命中', async () => {
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntdApp>
+          <PermissionProvider initialPermUrns={Object.values(PERM)}>
+            <MemoryRouter initialEntries={[`/tasks?app=${APP_CODE}&task=${TASK_ID}`]}>
+              <TasksPage />
+            </MemoryRouter>
+          </PermissionProvider>
+        </AntdApp>
+      </ConfigProvider>,
+    );
+    await waitFor(() => expect(mocks.api.detail).toHaveBeenCalledWith(APP_CODE, TASK_ID));
+    // 列表也切到了深链指定的应用域，不需要用户再手输一次
+    await waitFor(() => expect(mocks.api.page).toHaveBeenCalledWith(
+      expect.objectContaining({ app_code: APP_CODE, status: 'all' }),
+    ));
+    expect(await screen.findByText(`任务 · 主管审批`)).toBeTruthy();
   });
 });

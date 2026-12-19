@@ -8,6 +8,7 @@ import {
   SendOutlined, SwapOutlined, UserAddOutlined, UserDeleteOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
+import { useSearchParams } from 'react-router-dom';
 import { SmwApiError } from '../api/client';
 import { createCommandId, taskApi } from '../api/tasks';
 import type { TaskOperation, TaskStatusFilter } from '../api/tasks';
@@ -205,6 +206,42 @@ export default function TasksPage() {
   }, [appCode, businessKey, message, processKey, queryForm, status]);
 
   useEffect(() => { void load(0); }, []); // 首次加载；后续由查询和分页触发。
+
+  /**
+   * 从桌面待办点进来的深链：`?app=<应用域>&task=<任务 ID>`。
+   *
+   * 只认第一次：用户进来之后在页内切应用 / 翻页，不该被地址栏的旧参数拽回去。
+   * 指定了任务就直接开详情抽屉，不用等列表命中——列表还按待签收过滤，已签收的
+   * 任务本来就不会出现在里面。
+   */
+  const deepLinkDone = useRef(false);
+  const [searchParams] = useSearchParams();
+  useEffect(() => {
+    if (deepLinkDone.current) return;
+    deepLinkDone.current = true;
+    const targetApp = searchParams.get('app')?.trim();
+    const taskId = searchParams.get('task')?.trim();
+    if (!targetApp) return;
+    queryForm.setFieldsValue({ app_code: targetApp });
+    rememberAppCode(APP_CODE_KEY, targetApp);
+    void load(0, { status: 'all' });
+    if (!taskId) return;
+    const requestId = ++detailRequest.current;
+    setDetail(undefined);
+    setDetailLoading(true);
+    void taskApi.detail(targetApp, taskId)
+      .then((next) => {
+        if (requestId !== detailRequest.current) return;
+        setDrawerTask(next.task);
+        setDetail(next);
+      })
+      .catch((cause) => {
+        if (requestId === detailRequest.current) message.error(errorText(cause));
+      })
+      .finally(() => {
+        if (requestId === detailRequest.current) setDetailLoading(false);
+      });
+  }, []); // 深链只在挂载时消费一次
 
   const refreshAfterCommand = useCallback(async (taskId: string) => {
     if (detail?.task.id === taskId) {
