@@ -1,0 +1,1289 @@
+@import "tailwindcss";
+
+/* 窄容器无法同时容纳左右固定组时，固定列退回普通横向滚动；
+   表头保留 top 吸附，只取消 left/right 偏移，避免宽操作列遮住整张表。 */
+.crud-table-scroll[data-compact-pins] thead th.crud-pin-left,
+.crud-table-scroll[data-compact-pins] thead th.crud-pin-right {
+  left: auto !important;
+  right: auto !important;
+  box-shadow: none;
+}
+.crud-table-scroll[data-compact-pins] tbody td.crud-pin-left,
+.crud-table-scroll[data-compact-pins] tbody td.crud-pin-right {
+  position: static;
+  left: auto !important;
+  right: auto !important;
+  box-shadow: none;
+}
+
+
+/* ==========================================================================
+   smw 状态机工作流 · 设计令牌
+   一张「仪表盘纸面」：暖灰底 + 纯白面板 + 墨色文字，唯一强调色是深青。
+   数据（ID / cron / 时间戳）一律等宽，让眼睛能纵向对齐。
+   语义文字色都按「在自身 soft 底色上 ≥ 4.5:1」校准过，改色前先算对比度：
+   muted 5.03:1（白）/ 4.59:1（暖灰底），warn 5.41:1（warn-soft），stage 4.89:1（stage-soft）。
+   ========================================================================== */
+@theme {
+  --font-sans:
+    ui-sans-serif, -apple-system, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+
+  --color-canvas: #f4f5f1;
+  --color-surface: #ffffff;
+  --color-sunken: #fafaf7;
+  --color-line: #e4e6df;
+  --color-line-strong: #cdd2c6;
+  /* 表格行/侧栏项的悬停底色：缺这个令牌时 hover:bg-row-hover 生成不出任何 CSS，
+     列表行在手感上完全没有反馈。暗色值见 federation.css。 */
+  --color-row-hover: #eef0e8;
+
+  --color-ink: #191b16;
+  --color-ink-soft: #4a4f45;
+  /* 原来是 #7b8175（白底 4.01:1、暖灰底 3.66:1），小字读不清 */
+  --color-muted: #6b7165;
+
+  --color-accent: #146b57;
+  --color-accent-strong: #0c4a3c;
+  --color-accent-soft: #e6f2ed;
+  /* 实心强调按钮上的字色：暗色下强调色是浅色，白色文字读不出来 */
+  --color-on-accent: #ffffff;
+
+  --color-success: #17794a;
+  --color-success-soft: #e7f4ec;
+
+  --color-danger: #b3392e;
+  --color-danger-soft: #fbebe9;
+  --color-on-danger: #ffffff;
+
+  --color-warn: #8b5708;
+  --color-warn-soft: #fbf1e0;
+
+  /* 六段轨道的选中色：统一琥珀。淡彩底铺满整行，圈号/段名/概要/图标同色 */
+  --color-stage: #7a480a;
+  --color-stage-soft: #fac775;
+
+  --color-info: #2a5bd7;
+  --color-info-soft: #eaeffd;
+
+  --color-violet: #6344c6;
+  --color-violet-soft: #efeafc;
+  --color-scrim: rgb(25 28 33 / 38%);
+
+  --radius-panel: 14px;
+
+  --shadow-panel: 0 1px 2px rgb(25 27 22 / 4%), 0 8px 24px -16px rgb(25 27 22 / 18%);
+  --shadow-float: 0 2px 6px rgb(25 27 22 / 6%), 0 24px 48px -24px rgb(25 27 22 / 28%);
+}
+
+/* 亮色令牌在应用根节点上再挂一份。
+   同处一个文档的七个 Tailwind 应用，各自 @theme 都往 :root 写一份同名 `--color-*`，
+   级联后生效的永远是最后注入的那份——窗口里的 accent / canvas 会串成别人的配色。
+   挂在根节点上，窗口内才只有本应用自己的一套值；暗色覆盖在 federation.css，
+   选择器更具体，优先级更高。 */
+.smw-federated {
+  --color-canvas: #f4f5f1;
+  --color-surface: #ffffff;
+  --color-sunken: #fafaf7;
+  --color-line: #e4e6df;
+  --color-line-strong: #cdd2c6;
+  --color-row-hover: #eef0e8;
+  --color-ink: #191b16;
+  --color-ink-soft: #4a4f45;
+  --color-muted: #6b7165;
+  --color-accent: #146b57;
+  --color-accent-strong: #0c4a3c;
+  --color-accent-soft: #e6f2ed;
+  --color-on-accent: #ffffff;
+  --color-success: #17794a;
+  --color-success-soft: #e7f4ec;
+  --color-danger: #b3392e;
+  --color-danger-soft: #fbebe9;
+  --color-on-danger: #ffffff;
+  --color-warn: #8b5708;
+  --color-warn-soft: #fbf1e0;
+  --color-stage: #7a480a;
+  --color-stage-soft: #fac775;
+  --color-info: #2a5bd7;
+  --color-info-soft: #eaeffd;
+  --color-violet: #6344c6;
+  --color-violet-soft: #efeafc;
+  --color-scrim: rgb(25 28 33 / 38%);
+  --color-switch-knob: #ffffff;
+  --radius-panel: 14px;
+  --shadow-panel: 0 1px 2px rgb(25 27 22 / 4%), 0 8px 24px -16px rgb(25 27 22 / 18%);
+  --shadow-float: 0 2px 6px rgb(25 27 22 / 6%), 0 24px 48px -24px rgb(25 27 22 / 28%);
+}
+
+@layer base {
+  html:has(#root.smw-federated) {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    /* 弹层锁滚动时滚动条会消失，预留槽位避免整页横向抖动（Windows/Linux 生效） */
+    scrollbar-gutter: stable;
+  }
+
+  /* 外壳按容器高度铺满，滚动交给内容区：侧栏固定满高，不随右侧内容滚走。
+     联邦窗口的容器是宿主给的 .smw-federated（height:100%），独立站则是 #root。 */
+  html:has(#root.smw-federated),
+  body:has(#root.smw-federated),
+  #root.smw-federated {
+    height: 100%;
+  }
+
+  .smw-federated {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 弹层 Portal 容器：需要 .smw-federated 命中工具类作用域，自身不生成盒子。 */
+  .smw-overlay-portal {
+    display: contents;
+  }
+
+  .smw-federated ::selection {
+    /* 用强调色的透明混色：亮色是淡底深字，暗色自动变成深底浅字 */
+    background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+    color: var(--color-ink);
+  }
+
+  /* 画布卡片缩到 0.9 倍后焦点圈还会再小一档，用实色描边保证 3:1 状态对比 */
+  .smw-federated :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  /* 数字列对齐 */
+  .smw-federated .tnum {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  /* 可点击元素统一手型；禁用态统一禁用光标（详见 dtw-web/docs/ui-spec.md）。 */
+  a[href],
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label:has(> input[type="checkbox"]:not(:disabled)),
+  label:has(> input[type="radio"]:not(:disabled)),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="color"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  html:has(#root.smw-federated) ::-webkit-scrollbar,
+  .smw-federated ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  html:has(#root.smw-federated) ::-webkit-scrollbar-track,
+  .smw-federated ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  html:has(#root.smw-federated) ::-webkit-scrollbar-thumb,
+  .smw-federated ::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+  }
+  html:has(#root.smw-federated) ::-webkit-scrollbar-thumb:hover,
+  .smw-federated ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-muted);
+    background-clip: content-box;
+  }
+}
+
+@layer utilities {
+  /* 面板顶部的一道极细高光，避免纯白色块显得扁平 */
+  .panel-sheen {
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0%) 0%, rgb(250 250 247 / 0%) 100%);
+  }
+
+  .hairline {
+    box-shadow: inset 0 -1px 0 var(--color-line);
+  }
+
+  .grid-paper {
+    background-image:
+      radial-gradient(circle at 1px 1px, rgb(25 27 22 / 6%) 1px, transparent 0);
+    background-size: 16px 16px;
+  }
+
+  .animate-rise {
+    animation: rise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-slide-left {
+    animation: slide-left 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-fade {
+    animation: fade 0.2s ease-out both;
+  }
+
+  /*
+   * 表格首列固定：横向滚动时「计划/状态」始终可见。
+   * 背景必须是不透明的，否则滚动内容会透出来；hover 时同步换成 hover 色。
+   */
+  .col-sticky {
+    position: sticky;
+    /* 序号列占住 left:0，业务首列顺次右移；无序号列时回退 0 */
+    left: var(--table-seq-w, 0px);
+    z-index: 1;
+    background: var(--color-surface);
+    box-shadow: 1px 0 0 var(--color-line);
+  }
+
+  thead .col-sticky {
+    z-index: 2;
+    background: color-mix(in srgb, var(--color-sunken) 60%, var(--color-surface));
+  }
+
+  tr:hover > .col-sticky {
+    background: color-mix(in srgb, var(--color-sunken) 50%, var(--color-surface));
+  }
+
+  /* 右侧固定列：操作列贴右边，开关列靠内联 right 偏移到操作列左侧。 */
+  .col-sticky-right {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: var(--color-surface);
+    box-shadow: -1px 0 0 var(--color-line);
+  }
+
+  .col-sticky-right-offset {
+    position: sticky;
+    z-index: 1;
+    background: var(--color-surface);
+    box-shadow: -1px 0 0 var(--color-line);
+  }
+
+  thead .col-sticky-right,
+  thead .col-sticky-right-offset {
+    z-index: 2;
+    background: color-mix(in srgb, var(--color-sunken) 60%, var(--color-surface));
+  }
+
+  tr:hover > .col-sticky-right,
+  tr:hover > .col-sticky-right-offset {
+    background: color-mix(in srgb, var(--color-sunken) 50%, var(--color-surface));
+  }
+
+  /* ---------------------------------------------------------------- 表格规范
+     序号列、表头吸顶、列宽拖拽、密度：与 `adm-rs/doc/前端表格统一规范.md` 对齐。
+     吸顶靠 sticky，所以表格必须 border-separate —— collapse 下 sticky 的边框会跟着滚。 */
+  .spec-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+  }
+
+  .spec-table .col-seq {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--color-surface);
+    box-shadow: 1px 0 0 var(--color-line);
+  }
+
+  .spec-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    background: var(--color-sunken);
+  }
+
+  .spec-table thead th.col-seq {
+    z-index: 8;
+    background: var(--color-sunken);
+  }
+
+  .spec-table thead th.col-sticky {
+    z-index: 7;
+  }
+
+  /* 窄容器无法同时容纳左右固定组时，左固定列退回普通横向滚动，避免遮住业务列。 */
+  .spec-scroll[data-compact-pins] .spec-table .col-seq,
+  .spec-scroll[data-compact-pins] .spec-table .col-sticky:not(.col-sticky-right):not(.col-sticky-right-offset) {
+    position: static;
+    box-shadow: none;
+  }
+
+  .spec-scroll[data-compact-pins] .spec-table thead .col-seq,
+  .spec-scroll[data-compact-pins] .spec-table thead .col-sticky:not(.col-sticky-right):not(.col-sticky-right-offset) {
+    position: sticky;
+    top: 0;
+    left: auto;
+  }
+
+  .spec-table tbody tr:hover > .col-seq {
+    background: color-mix(in srgb, var(--color-sunken) 50%, var(--color-surface));
+  }
+
+  /* 列宽手柄：完整放在当前表头内，避免探出部分被相邻 sticky 表头覆盖 */
+  .spec-table thead th .col-resizer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 9;
+    height: 100%;
+    width: 7px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .spec-table thead th .col-resizer:hover {
+    background: color-mix(in srgb, var(--color-accent, #2563eb) 25%, transparent);
+  }
+
+  /* 密度：只改上下内边距，不动字号与列宽 */
+  .spec-table[data-density="middle"] > thead > tr > th,
+  .spec-table[data-density="middle"] > tbody > tr > td,
+  .spec-table[data-density="middle"] > tfoot > tr > td {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .spec-table[data-density="compact"] > thead > tr > th,
+  .spec-table[data-density="compact"] > tbody > tr > td,
+  .spec-table[data-density="compact"] > tfoot > tr > td {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+
+  .live-dot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: currentColor;
+    animation: live 2.4s ease-out infinite;
+  }
+}
+
+/* ==========================================================================
+   控制面板 · 泳道图（学习 uiam 网关配置图）
+   列 = 数据流阶段，行 = 引用关系；节点按文档流排，连线从 DOM 量出来画贝塞尔。
+   光标语义：卡片/按钮 pointer，任务把手 grab/grabbing，画布空白 default。
+   全部沿用上面的设计令牌，不新增主色。
+   ========================================================================== */
+@layer components {
+  /* 唯一滚动容器：横竖都它滚，题头 sticky 有一个真的会滚的参照物 */
+  .tl-scroll {
+    position: relative;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background-color: var(--color-surface);
+  }
+
+  /* 缩放载体：宽度取容器宽度，zoom 作用在整块内容上（含滚动范围与 sticky） */
+  .tl-stage {
+    min-width: min-content;
+  }
+
+  /* 列宽由拖拽决定（内联 gridTemplateColumns，见 layout-prefs.ts），这里只管间距：
+     题头与网格是两个独立 grid，靠同一个内联模板对齐 */
+  .tl-head,
+  .tl-grid {
+    display: grid;
+    column-gap: 40px;
+  }
+
+  .tl-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: 8px 16px 8px;
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  /* overflow 必须给 visible：把手探在列间距里，藏在 overflow 里就拖不到 */
+  .tl-h {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--color-muted);
+  }
+
+  .tl-h-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* 列宽把手：落在列间距正中的一条细线，hover / 拖动时才染成主色 */
+  .tl-colgrip {
+    position: absolute;
+    top: -8px;
+    bottom: -8px;
+    right: -25px;
+    z-index: 4;
+    width: 11px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .tl-colgrip::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: transparent;
+    transition: background 0.12s ease;
+  }
+  .tl-colgrip:hover::after,
+  .tl-colgrip.on::after,
+  .tl-colgrip:focus-visible::after {
+    background: var(--color-accent);
+  }
+
+  .tl-h-add {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 0.5px solid var(--color-line-strong);
+    background: none;
+    color: var(--color-muted);
+    cursor: pointer;
+    transition: color 0.12s ease, border-color 0.12s ease;
+  }
+  .tl-h-add:hover {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+
+  /* 上留白给悬浮把手探出卡片顶边；连线 SVG 与卡片共用这一套布局坐标 */
+  .tl-wrap {
+    position: relative;
+    padding: 18px 16px 16px;
+    min-width: min-content;
+  }
+  .tl-wrap.dragging {
+    user-select: none;
+    cursor: grabbing;
+  }
+
+  .tl-edges {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .tl-arrow {
+    fill: #a9b0a2;
+  }
+  .tl-arrow.bad {
+    fill: #cdd2c6;
+  }
+  .tl-edge {
+    fill: none;
+    stroke: #a9b0a2;
+    stroke-width: 1.2;
+  }
+  .tl-edge.muted {
+    stroke: #cdd2c6;
+    stroke-dasharray: 4 4;
+  }
+  /* 跑动的光点：方向感靠它，箭头只负责「到哪」 */
+  .tl-flow {
+    fill: none;
+    stroke: var(--color-accent);
+    stroke-width: 1.6;
+    stroke-dasharray: 3 200;
+    stroke-linecap: round;
+    opacity: 0.55;
+    animation: tl-dash 2.6s linear infinite;
+  }
+
+  .tl-grid {
+    position: relative;
+    z-index: 1;
+    align-items: center;
+    row-gap: 8px;
+  }
+  .tl-cell {
+    display: grid;
+    align-items: center;
+    min-width: 0;
+    cursor: pointer;
+  }
+  /* 卡片高度交给内容，但给每种一个下限，行与行之间才对得齐 */
+  .tl-cell-datasource,
+  .tl-cell-source {
+    min-height: 140px;
+  }
+  .tl-cell-task {
+    min-height: 178px;
+  }
+  .tl-cell-topic-span {
+    align-self: center;
+    min-height: 56px;
+  }
+  .tl-cell.dragging {
+    opacity: 0.5;
+  }
+  .tl-cell.dragging > * {
+    border-style: dashed;
+  }
+  .tl-spacer {
+    height: 14px;
+  }
+
+  /* 属性栏左缘的拖拽条：坐在 10px 的列间距里，往左拖变宽、往右拖变窄 */
+  .tl-panel-grip {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -10px;
+    z-index: 4;
+    width: 14px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .tl-panel-grip::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: transparent;
+    transition: background 0.12s ease;
+  }
+  .tl-panel-grip:hover::after,
+  .tl-panel-grip.on::after,
+  .tl-panel-grip:focus-visible::after {
+    background: var(--color-accent);
+  }
+
+  /* 插入线：拖到哪一格就画在目标卡上方，松手才落库 */
+  .tl-dropline {
+    position: absolute;
+    z-index: 5;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--color-accent);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 22%, transparent);
+    pointer-events: none;
+  }
+  .tl-dropline::before,
+  .tl-dropline::after {
+    content: "";
+    position: absolute;
+    top: -2.5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-accent);
+  }
+  .tl-dropline::before {
+    left: -3px;
+  }
+  .tl-dropline::after {
+    right: -3px;
+  }
+
+  /* 悬停说明：挂 body 不被 overflow 裁、不随 zoom 缩；完整详情逐行呈现 */
+  .tl-hint {
+    position: fixed;
+    z-index: 90;
+    max-width: min(420px, calc(100vw - 24px));
+    padding: 6px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 11.5px;
+    line-height: 1.55;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    box-shadow: var(--shadow-float);
+    pointer-events: none;
+    animation: tl-hint-in 0.12s ease-out both;
+  }
+  @keyframes tl-hint-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  /* 右下角工具条 */
+  .tl-dock {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 6;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .tl-zoomctl {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--color-line);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--color-surface) 95%, transparent);
+    box-shadow: var(--shadow-panel);
+  }
+  .tl-zoomctl button {
+    display: grid;
+    place-items: center;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--color-muted);
+    cursor: pointer;
+    font-size: 11.5px;
+  }
+  .tl-zoomctl button:hover {
+    background: var(--color-sunken);
+    color: var(--color-ink);
+  }
+  .tl-zoomctl button.pct {
+    min-width: 44px;
+    font-family: var(--font-mono);
+  }
+  .tl-zoomctl button.on,
+  .tl-zoomctl button.accent {
+    color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+  .tl-zoomctl .sep {
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background: var(--color-line);
+  }
+  .tl-map-ico {
+    display: block;
+    width: 11px;
+    height: 11px;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+    background: linear-gradient(90deg, currentColor 1px, transparent 1px) 0 0 / 4px 100%;
+    opacity: 0.85;
+  }
+
+  /* 预览图：整张图缩成小地图，蓝框 = 当前可见范围 */
+  .tl-map {
+    position: relative;
+    padding: 6px;
+    border: 1px solid var(--color-line);
+    border-radius: 9px;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-panel);
+  }
+  .tl-map svg {
+    display: block;
+    cursor: crosshair;
+  }
+  .tl-map-x {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    border: 0;
+    background: none;
+    color: var(--color-muted);
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+  }
+  .tl-map-n {
+    fill: #cdd2c6;
+  }
+  .tl-map-n.ds {
+    fill: #9bb7cf;
+  }
+  .tl-map-n.src {
+    fill: var(--color-violet);
+    opacity: 0.5;
+  }
+  .tl-map-n.topic {
+    fill: #b7bdaf;
+  }
+  .tl-map-n.task {
+    fill: var(--color-accent);
+    opacity: 0.55;
+  }
+  .tl-map-vp {
+    fill: color-mix(in srgb, var(--color-accent) 10%, transparent);
+    stroke: var(--color-accent);
+    stroke-width: 1;
+  }
+}
+
+@keyframes tl-dash {
+  from {
+    stroke-dashoffset: 203;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slide-left {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes live {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  70%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+   指针扫过：不做颜色过渡，直接换色
+   一次 hover 会拉起约 15 帧「样式重算 + 绘制」，鼠标沿菜单/表格滑一遍就是十几次
+   叠加。实测（2× CPU 降速，单次孤立鼠标移动的 task 中位耗时）：
+     侧栏菜单项 51ms → 8ms，表体行 45ms → 9ms，顶栏按钮 19ms → 7ms。
+   所以 a / button / tr / [role=button] 这些会被反复扫过的元素一律不做颜色过渡。
+   真正的状态切换（开关轨道、抽屉、折叠箭头）走 transform / shadow，不受影响；
+   确实需要渐变的地方加 .keep-fade 显式豁免。
+   ========================================================================== */
+.smw-federated :is(a, button, tr, [role="button"]):not(.keep-fade) {
+  transition-duration: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+  /* 连线的光点是纯装饰：减少动效时直接藏掉，不必留一帧闪一下 */
+  .tl-flow {
+    display: none;
+  }
+}
+
+/* ------------------------- smw 页面自有类 ------------------------- */
+
+.smw-legacy-shell {
+  min-height: 100vh;
+}
+
+.smw-table-tools {
+  row-gap: 4px;
+}
+
+.smw-column-title {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.smw-column-resizer {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  z-index: 3;
+  width: 8px;
+  height: calc(100% + 20px);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.smw-column-resizer:hover {
+  background: rgb(22 119 255 / 22%);
+}
+
+.smw-column-settings {
+  min-width: 250px;
+}
+
+.smw-column-list {
+  max-height: 320px;
+  margin: 8px 0 12px;
+  overflow-y: auto;
+}
+
+.smw-column-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  cursor: grab;
+}
+
+.smw-column-row:hover {
+  background: rgb(22 119 255 / 7%);
+}
+
+.smw-column-grip {
+  color: #8c8c8c;
+  cursor: grab;
+}
+
+.smw-table-fullscreen {
+  position: fixed !important;
+  inset: 12px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+  box-shadow: 0 12px 48px rgb(0 0 0 / 24%);
+}
+
+.smw-table-fullscreen .ant-card-body {
+  min-height: 0;
+}
+
+.smw-legacy-sider {
+  border-right: 1px solid #f0f0f0;
+}
+
+.smw-legacy-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 64px;
+  padding: 0 22px;
+  color: #1677ff;
+  font-size: 17px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.smw-legacy-header {
+  display: flex;
+  align-items: center;
+  height: 64px;
+  padding: 0 24px;
+  background: #fff;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.smw-header h4 {
+  margin: 0;
+}
+
+.smw-legacy-content {
+  padding: 20px 24px 28px;
+  overflow: auto;
+}
+
+button,
+a,
+[role='button'],
+.ant-btn,
+.ant-menu-item,
+.ant-tree-node-content-wrapper {
+  cursor: pointer;
+}
+
+.smw-retry-result:not(:disabled):not(.ant-btn-disabled) {
+  cursor: pointer;
+}
+
+.smw-retry-result:disabled,
+.smw-retry-result.ant-btn-disabled,
+.smw-retry-result[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.smw-json-view {
+  max-height: 280px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  background: #f6f8fa;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.smw-definition-editor {
+  width: 100%;
+  min-height: 560px;
+  padding: 14px;
+  resize: vertical;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #dbeafe;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+.smw-definition-editor:focus {
+  outline: 2px solid #91caff;
+  border-color: #1677ff;
+}
+
+button:disabled,
+a[aria-disabled='true'],
+.ant-btn-disabled,
+.ant-btn[disabled],
+.ant-btn-loading,
+.ant-segmented-item-disabled,
+.ant-select-disabled .ant-select-selector {
+  cursor: not-allowed;
+}
+
+.ant-segmented-item:not(.ant-segmented-item-disabled),
+.ant-select:not(.ant-select-disabled) .ant-select-selector,
+.ant-modal-close,
+.ant-drawer-close {
+  cursor: pointer;
+}
+
+.smw-task-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #f0f0f0;
+}
+
+.smw-task-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.smw-task-id {
+  font-size: 12px;
+}
+
+.smw-audit-item {
+  padding-bottom: 4px;
+}
+
+.smw-audit-comment {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.smw-audit-json {
+  max-height: 180px;
+  margin-top: 8px;
+}
+
+.smw-console-stack {
+  width: 100%;
+}
+
+.smw-query-form {
+  row-gap: 2px;
+}
+
+.smw-query-form .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.smw-console-note {
+  display: block;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.smw-id,
+.smw-audit-action {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.smw-id-input {
+  width: 185px;
+}
+
+.smw-status-select {
+  width: 135px;
+}
+
+.smw-timeout-select {
+  width: 115px;
+}
+
+.smw-category-select {
+  width: 140px;
+}
+
+.smw-action-input {
+  width: 190px;
+}
+
+.smw-actor-input {
+  width: 205px;
+}
+
+.smw-time-input {
+  width: 205px;
+}
+
+.smw-pagination-bar {
+  display: flex;
+  /* 统一规范：条数与翻页统一停在列表左下角 */
+  justify-content: flex-start;
+  margin-top: 16px;
+}
+
+/* antd 表格自带分页同样停在左下角，总数贴在分页左侧 */
+.ant-table-wrapper .ant-table-pagination.ant-pagination {
+  justify-content: flex-start;
+  margin: 16px 0 0;
+}
+
+.smw-compact-time {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.smw-ellipsis {
+  display: block;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.smw-error-cell {
+  max-width: 210px;
+}
+
+.smw-error-cell .ant-typography:last-child {
+  max-width: 210px;
+  font-size: 12px;
+}
+
+.smw-error-detail {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.smw-history-row-selected > td {
+  background: #fff7e6 !important;
+}
+
+.smw-history-row-selected:hover > td {
+  background: #ffe7ba !important;
+}
+
+.smw-break-all {
+  word-break: break-all;
+}
+
+.smw-json-empty {
+  padding: 12px;
+  background: #fafafa;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.smw-inspection-tabs .ant-tabs-nav {
+  margin-bottom: 12px;
+}
+
+.ant-pagination-item:not(.ant-pagination-disabled),
+.ant-pagination-prev:not(.ant-pagination-disabled),
+.ant-pagination-next:not(.ant-pagination-disabled),
+.ant-tabs-tab:not(.ant-tabs-tab-disabled),
+.ant-collapse-header,
+.ant-picker:not(.ant-picker-disabled),
+.ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled),
+.ant-table-row-expand-icon:not(.ant-table-row-expand-icon-disabled) {
+  cursor: pointer;
+}
+
+.ant-pagination-disabled,
+.ant-pagination-disabled button,
+.ant-tabs-tab-disabled,
+.ant-picker-disabled,
+.ant-input-disabled,
+.ant-input[disabled],
+textarea:disabled,
+input:disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+@media (max-width: 760px) {
+  .smw-shell,
+  .smw-shell .ant-layout {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .smw-content > .ant-space-vertical {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .smw-content > .ant-space-vertical > .ant-space-item,
+  .smw-content > .ant-space-vertical > .ant-space-item > .ant-card {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .smw-sider.ant-layout-sider {
+    flex: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid #f0f0f0;
+  }
+
+  .smw-sider .ant-layout-sider-children {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .smw-legacy-brand {
+    flex: none;
+    height: 48px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .smw-sider .ant-menu,
+  .smw-sider .ant-menu-inline {
+    display: flex;
+    flex: none;
+    flex-direction: row;
+    width: auto !important;
+    min-width: max-content;
+    border-inline-end: 0 !important;
+  }
+
+  .smw-sider .ant-menu-item {
+    width: auto;
+    margin: 4px 2px;
+  }
+
+  .smw-sider .ant-menu-item::after {
+    display: none;
+  }
+
+  .smw-legacy-header {
+    height: 48px;
+    padding: 0 14px;
+  }
+
+  .smw-legacy-content {
+    padding: 12px;
+    overflow-x: hidden;
+  }
+
+  .smw-query-card .ant-card-body,
+  .smw-query-form {
+    min-width: 0;
+  }
+
+  .smw-query-form .ant-form-item-row {
+    flex-wrap: wrap;
+  }
+
+  .smw-query-form .ant-form-item-control,
+  .smw-query-form .ant-form-item-control-input,
+  .smw-query-form .ant-form-item-control-input-content {
+    min-width: 0;
+  }
+
+  .smw-task-filter {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .smw-query-form .ant-form-item,
+  .smw-id-input,
+  .smw-status-select,
+  .smw-category-select,
+  .smw-action-input,
+  .smw-actor-input,
+  .smw-time-input {
+    width: 100%;
+  }
+
+  .smw-pagination-bar {
+    justify-content: flex-start;
+  }
+}

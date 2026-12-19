@@ -29,7 +29,12 @@ export interface TreeDeletePreview {
   blockReason?: string;
 }
 
-export type QueryValue = string | number | boolean | null | undefined;
+export type QueryScalar = string | number | boolean | null | undefined;
+/**
+ * 查询值：标量按 `key=value` 发，数组按同名参数重复展开（`?ids=a&ids=b`），
+ * 与后端 Bean Searcher 的多值条件对齐。
+ */
+export type QueryValue = QueryScalar | QueryValue[];
 
 export interface PageQuery {
   _page?: number;

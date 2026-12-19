@@ -5,85 +5,49 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('SMW response envelope', () => {
-  it('accepts the framework success code 1 and preserves string IDs', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+describe('smw 请求适配层（复用 kit http）', () => {
+  it('接受 result=1 并保留超长字符串 ID（u64 还原）', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
       result: 1,
       msg: '查询成功',
       extra: { id: '4250138501381091328', items: [{ id: '9007199254740993' }] },
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    })));
 
     const data = await request<{ id: string; items: Array<{ id: string }> }>('/smw/instance/example');
     expect(data.id).toBe('4250138501381091328');
     expect(data.items[0].id).toBe('9007199254740993');
   });
 
-  it('maps 401/403 to distinguishable errors and emits one session notification', async () => {
-    const events: string[] = [];
-    vi.stubGlobal('dispatchEvent', (event: { type: string }) => { events.push(event.type); return true; });
-    vi.stubGlobal('CustomEvent', class { constructor(readonly type: string) {} });
-    try {
-      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-        result: -1, msg: '没有该操作的权限', detail: '缺少权限点 POST:/smw/definition/publish',
-      }), { status: 403, headers: { 'Content-Type': 'application/json' } })));
-      await expect(request('/smw/definition/page')).rejects.toMatchObject({ status: 403 });
-      expect(events).toEqual([]);
+  it('403 无业务 code 时翻译成 SMW_FORBIDDEN，401 保持登录失效语义', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ result: -1, msg: '没有该操作的权限' }, 403)));
+    await expect(request('/smw/definition/page')).rejects.toMatchObject({
+      name: 'SmwApiError', code: 'SMW_FORBIDDEN', status: 403, message: '没有该操作的权限',
+    } satisfies Partial<SmwApiError>);
 
-      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-        result: -1, msg: '未登录',
-      }), { status: 401, headers: { 'Content-Type': 'application/json' } })));
-      await expect(request('/smw/instance/page')).rejects.toMatchObject({ status: 401 });
-      expect(events.filter(type => type === 'smw:unauthorized')).toHaveLength(1);
-      expect(events.filter(type => type === 'rusthing:session-expired')).toHaveLength(1);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ result: -1, msg: '未登录' }, 401)));
+    await expect(request('/smw/instance/page')).rejects.toMatchObject({ status: 401 } satisfies Partial<SmwApiError>);
   });
 
-  it('HTML 401 在 JSON 解析失败前仍广播一次会话失效', async () => {
-    const events: string[] = [];
-    vi.stubGlobal('dispatchEvent', (event: { type: string }) => { events.push(event.type); return true; });
-    vi.stubGlobal('CustomEvent', class { constructor(readonly type: string) {} });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>login required</html>', {
-      status: 401, headers: { 'Content-Type': 'text/html' },
-    })));
-
-    await expect(request('/smw/instance/page')).rejects.toMatchObject({ code: 'SMW_BAD_RESPONSE', status: 401 });
-    expect(events.filter(type => type === 'rusthing:session-expired')).toHaveLength(1);
+  it('HTTP 200 且 result!==1 时带出后端业务 code', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ result: -1, code: 'SMW_VALIDATION_FAILED', msg: '参数错误' })));
+    await expect(request('/smw/instance/page')).rejects.toMatchObject({
+      name: 'SmwApiError', code: 'SMW_VALIDATION_FAILED', message: '参数错误',
+    } satisfies Partial<SmwApiError>);
   });
 
-  it('HTTP 200 ADM00005 只广播一次会话失效，普通业务错误不广播', async () => {
-    const events: string[] = [];
-    vi.stubGlobal('dispatchEvent', (event: { type: string }) => { events.push(event.type); return true; });
-    vi.stubGlobal('CustomEvent', class { constructor(readonly type: string) {} });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      result: -1, code: 'ADM00005', msg: '会话已失效',
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
-
-    await expect(request('/smw/instance/page')).rejects.toMatchObject({ code: 'ADM00005', status: 200 });
-    expect(events.filter(type => type === 'rusthing:session-expired')).toHaveLength(1);
-    expect(events.filter(type => type === 'smw:unauthorized')).toHaveLength(1);
-
-    events.length = 0;
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      result: -1, code: 'SMW_VALIDATION_FAILED', msg: '参数错误',
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
-    await expect(request('/smw/instance/page')).rejects.toMatchObject({ code: 'SMW_VALIDATION_FAILED' });
-    expect(events).toEqual([]);
-  });
-
-  it('rejects business and HTTP errors with the server detail', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+  it('业务失败取后端 msg 与 HTTP 状态', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
       result: -2,
-      msg: '运行时错误',
-      detail: 'SMW_REVISION_CONFLICT: 实例版本冲突，请刷新后重试',
-    }), { status: 500, headers: { 'Content-Type': 'application/json' } })));
+      msg: '实例版本冲突，请刷新后重试',
+      detail: 'SMW_REVISION_CONFLICT',
+    }, 500)));
 
     await expect(request('/smw/instance/example')).rejects.toMatchObject({
-      name: 'SmwApiError',
-      code: 'SMW_BUSINESS_ERROR',
-      status: 500,
-      message: 'SMW_REVISION_CONFLICT: 实例版本冲突，请刷新后重试',
+      name: 'SmwApiError', code: 'SMW_BUSINESS_ERROR', status: 500, message: '实例版本冲突，请刷新后重试',
     } satisfies Partial<SmwApiError>);
   });
 });

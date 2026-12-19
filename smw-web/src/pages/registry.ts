@@ -34,3 +34,8 @@ export const PAGE_PERM_EXCEPTIONS: Record<string, string> = {
   ops: '作业列表与健康巡检为独立 GET URN；任一可进入，两个区域分别鉴权和加载。',
   authz: '应用域授权与跨应用子流程授权为独立 GET URN；不能用单一权限放行两个页签。',
 };
+
+/** 侧栏与路由共用同一登记表：未登记的 component 只提示不渲染。 */
+export function isRegisteredComponent(component: string | undefined): boolean {
+  return Boolean(component && PAGE_COMPONENTS[component]);
+}

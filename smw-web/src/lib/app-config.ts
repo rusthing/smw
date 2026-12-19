@@ -33,6 +33,14 @@ export interface AppConfig {
   headerAccessory: ComponentType | null;
   /** 返回 true 时 main 不滚动、不留阅读列底部留白，供拓扑/画布页使用。 */
   fullBleed: FullBleedMatcher | null;
+  /** 侧栏品牌图标，取 ICON_NAMES 中的名字；缺省用 shield-check。 */
+  brandIcon?: string;
+  /** 账号菜单里个人中心那一项的名称；缺省「个人中心 / 修改口令」。 */
+  profileLabel?: string;
+  /** 命令面板是否使用全量菜单（只有 adm 这类多应用宿主需要跨应用跳转）。 */
+  crossShellPalette?: boolean;
+  /** 个人中心安全卡片下方的端专属提示（一行一条）；缺省不显示。 */
+  profileHints?: string[];
   /** 专用外壳端设为 true，kit 不强制同步标准 AppShell。 */
   customShell?: boolean;
 }

@@ -1,7 +1,9 @@
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { federation } from '@module-federation/vite';
+import { scopeUtilities } from './vite-plugin-scope-utilities.mjs';
 
 function normalizeBase(raw?: string): string {
   const trimmed = (raw ?? '').trim();
@@ -33,6 +35,9 @@ export default defineConfig(({ mode }) => {
         manifest: true,
       }),
       react(),
+      tailwindcss(),
+      // Tailwind 工具类收在 .smw-federated 内，独立站与联邦窗口共用同一套令牌
+      scopeUtilities('.smw-federated'),
     ],
     server: {
       port: 5188,

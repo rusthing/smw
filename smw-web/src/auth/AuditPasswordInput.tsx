@@ -1,4 +1,5 @@
-import { Input } from 'antd';
+import { useId, useState } from 'react';
+import { AuditPasswordField } from '@/components/ui/audit-password';
 
 /** 高危操作的二次确认；未设置审核口令时由 adm 按既有规则回退登录口令。 */
 export function AuditPasswordInput({ value, onChange, disabled, id }: {
@@ -7,13 +8,13 @@ export function AuditPasswordInput({ value, onChange, disabled, id }: {
   disabled?: boolean;
   id?: string;
 }) {
-  return <Input.Password
-    id={id}
-    value={value}
-    onChange={(event) => onChange?.(event.target.value)}
+  const autoId = useId();
+  const [local, setLocal] = useState('');
+  const current = value ?? local;
+  return <AuditPasswordField
+    id={id ?? autoId}
+    value={current}
+    onChange={(next) => { setLocal(next); onChange?.(next); }}
     disabled={disabled}
-    autoComplete="off"
-    placeholder="审核口令（未设置时填写登录口令）"
-    aria-label="审核口令"
   />;
 }

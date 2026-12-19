@@ -1,30 +1,43 @@
-import { App as AntdApp, ConfigProvider, theme as antdTheme } from 'antd';
-import zhCN from 'antd/locale/zh_CN';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
-import { AppRoutes } from '../App';
-import { PermissionProvider } from '../auth/PermissionContext';
-import { NAV_ITEMS } from '../layouts/AppLayout';
-import '../styles/global.css';
-import './federation.css';
+import { useEffect } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
+import { AppRoutes } from "@/App";
+import "@/app-navigation";
+import { AuthProvider, useAuth } from "@/auth/AuthContext";
+import { PermissionProvider } from "@/auth/PermissionContext";
+import { useScopedAppMenus } from "@/components/layout/use-shell-apps";
+import { ConfirmProvider, ToastProvider } from "@/components/ui/overlay";
+import { markFederated } from "@/lib/shell";
+import "@/styles.css";
+import "./federation.css";
+
+markFederated();
 
 export interface SmwFederatedProps {
-  theme?: 'light' | 'dark';
+  theme?: "light" | "dark";
   initialPath?: string;
   onRoute?: (path: string, title: string) => void;
   navRef?: { current: { go: (path: string) => void } | null };
-  /** 宿主可直接注入当前用户 URN；未注入时复用 adm 缓存或 /adm/auth/me。 */
+  /** 兼容旧宿主注入的 URN 清单；授权已统一由 kit `AuthProvider` 取数，此参数不再生效。 */
   permUrns?: readonly string[];
 }
 
-function RouteReporter({ onRoute }: Pick<SmwFederatedProps, 'onRoute'>) {
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, staleTime: 10_000, refetchOnWindowFocus: false } },
+});
+
+function RouteReporter({ onRoute }: { onRoute?: SmwFederatedProps["onRoute"] }) {
   const { pathname } = useLocation();
-  const title = NAV_ITEMS.find((item) => pathname.startsWith(item.key))?.label ?? '状态机工作流';
-  useEffect(() => { onRoute?.(pathname, title); }, [pathname, title, onRoute]);
+  const { authz } = useAuth();
+  const { menus: scopedMenus } = useScopedAppMenus(authz?.menus, authz?.ephemeral === true);
+  const title = scopedMenus.find((menu) => menu.path && pathname.startsWith(menu.path))?.name ?? "状态机工作流";
+  useEffect(() => {
+    if (pathname !== "/login") onRoute?.(pathname, title);
+  }, [pathname, title, onRoute]);
   return null;
 }
 
-function NavBridge({ navRef }: Pick<SmwFederatedProps, 'navRef'>) {
+function NavBridge({ navRef }: { navRef?: SmwFederatedProps["navRef"] }) {
   const navigate = useNavigate();
   useEffect(() => {
     if (!navRef) return;
@@ -34,26 +47,25 @@ function NavBridge({ navRef }: Pick<SmwFederatedProps, 'navRef'>) {
   return null;
 }
 
-export default function SmwFederatedApp({ theme = 'light', initialPath = '/', onRoute, navRef, permUrns }: SmwFederatedProps) {
+export default function SmwFederatedApp({ theme = "light", initialPath = "/", onRoute, navRef }: SmwFederatedProps) {
+  const entry = initialPath.startsWith("/") && !initialPath.startsWith("//") ? initialPath : "/";
   return (
     <div className="smw-federated" data-theme={theme}>
-      <ConfigProvider
-        locale={zhCN}
-        theme={{
-          algorithm: theme === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-          token: { colorPrimary: '#1677ff', borderRadius: 6 },
-        }}
-      >
-        <AntdApp>
-          <MemoryRouter initialEntries={[initialPath.startsWith('/') && !initialPath.startsWith('//') ? initialPath : '/']}>
-            <PermissionProvider initialPermUrns={permUrns}>
-              <RouteReporter onRoute={onRoute} />
-              <NavBridge navRef={navRef} />
-              <AppRoutes />
-            </PermissionProvider>
-          </MemoryRouter>
-        </AntdApp>
-      </ConfigProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <ConfirmProvider>
+            <MemoryRouter initialEntries={[entry]}>
+              <AuthProvider>
+                <PermissionProvider>
+                <RouteReporter onRoute={onRoute} />
+                <NavBridge navRef={navRef} />
+                <AppRoutes />
+                </PermissionProvider>
+              </AuthProvider>
+            </MemoryRouter>
+          </ConfirmProvider>
+        </ToastProvider>
+      </QueryClientProvider>
     </div>
   );
 }

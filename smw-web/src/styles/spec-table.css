@@ -1,0 +1,69 @@
+/* 通用表格（SpecTable）自带的骨架样式，母版在 adm，经 frontend-kit 分发。
+   只依赖主题变量，不要在应用里再复制一份。 */
+.spec-table-root {
+  min-height: 0;
+}
+.spec-scroll {
+  scrollbar-gutter: stable;
+}
+.spec-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+.spec-th {
+  position: relative;
+  height: 36px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-sunken);
+  color: var(--color-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 3;
+}
+.spec-td {
+  height: 34px;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink-soft);
+  font-size: 12.5px;
+  vertical-align: middle;
+}
+.spec-row:last-child .spec-td {
+  border-bottom: 0;
+}
+.spec-row:hover .spec-td {
+  background: var(--color-row-hover);
+}
+.spec-sticky-left,
+.spec-sticky-right {
+  position: sticky;
+  z-index: 2;
+  background: var(--color-surface);
+  box-shadow: 1px 0 0 var(--color-line);
+}
+.spec-sticky-right {
+  box-shadow: -1px 0 0 var(--color-line);
+}
+thead .spec-sticky-left,
+thead .spec-sticky-right {
+  z-index: 5;
+  background: var(--color-sunken);
+}
+.spec-row:hover .spec-sticky-left,
+.spec-row:hover .spec-sticky-right {
+  background: var(--color-row-hover);
+}
+/* 详情展开行 */
+.spec-detail > .spec-detail-cell {
+  padding: 0;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-sunken);
+}
+/* 窄容器无法同时容纳左右固定组时，左固定列退回普通横向滚动，避免遮住业务列。 */
+.spec-scroll[data-compact-pins] .spec-table .spec-sticky-left {
+  position: static;
+  box-shadow: none;
+}

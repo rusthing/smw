@@ -33,8 +33,10 @@ if (close < 0) {
 const body = registry.slice(open + 1, close);
 const keys = [];
 for (const line of body.split("\n")) {
-  // 只认对象顶层条目（两个空格缩进）；注释行、嵌套行一律跳过
-  const match = /^ {2}"?([A-Za-z0-9_-]+)"?\s*:\s*[A-Za-z_$][\w$]*\s*,?\s*$/.exec(line);
+  // 只认对象顶层条目（两个空格缩进）；注释行、嵌套行一律跳过。
+  // 值可以是裸标识符，也可以是 `lazy(() => import(...))` 这类表达式，
+  // 所以只校验「键 + 冒号」：值写错了由 tsc 兜着，不该让清单脚本先炸。
+  const match = /^ {2}"?([A-Za-z0-9_-]+)"?\s*:/.exec(line);
   if (match) keys.push(match[1]);
 }
 
