@@ -1,10 +1,12 @@
 use arc_swap::ArcSwapOption;
 use idworker::IdWorkerConfig;
+use robotech::api_client::ApiClientConfig;
 use robotech::db::DbConnConfig;
 use robotech::mq::nats::NatsConfig;
 use robotech::redis::RedisConfig;
 use robotech::web::WebServerConfig;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const DEFAULT_PROFILE: &str = "prod";
@@ -53,6 +55,9 @@ pub struct AppConfig {
     pub auth: AuthConfig,
     #[serde(default)]
     pub subject: SubjectConfig,
+    /// API 客户端设置（键名即客户端编码）。催办登记模板要用 `msg`。
+    #[serde(default)]
+    pub api: HashMap<String, ApiClientConfig>,
     /// 催办通知（发到消息中心）。默认关闭：不开时 remind 只记录不投递。
     #[serde(default)]
     pub notify: NotifyConfig,
@@ -77,6 +82,18 @@ pub struct NotifyConfig {
     /// 模板编码：只有「事件编码」和「模板编码」不一致时才需要给。
     #[serde(default)]
     pub template_code: Option<String>,
+    /// 是否把队列/来源/类别/模板登记到消息中心。
+    ///
+    /// 不给时跟随 `enabled`。拆开是为了分批上线：先 `register = true` 把模板
+    /// 登记上去、让运营配好投递目标，再开 `enabled` 真正发通知。
+    #[serde(default)]
+    pub register: Option<bool>,
+    /// 事件来源编码（`msg_event_source.code`），缺省 `smw`。
+    #[serde(default)]
+    pub source_code: Option<String>,
+    /// 消息类别编码（`msg_message_category.code`），缺省 `smw`。
+    #[serde(default)]
+    pub category_code: Option<String>,
 }
 
 fn default_notify_subject() -> String {
@@ -94,6 +111,9 @@ impl Default for NotifyConfig {
             subject: default_notify_subject(),
             event_code: default_notify_event_code(),
             template_code: None,
+            register: None,
+            source_code: None,
+            category_code: None,
         }
     }
 }
@@ -451,6 +471,12 @@ pub fn validate_app_config(config: &AppConfig) -> Result<(), String> {
         if config.notify.subject.trim().is_empty() || config.notify.event_code.trim().is_empty() {
             return Err("notify.subject 与 notify.event-code 不能为空".into());
         }
+    }
+    // 登记模板同样要走消息中心的 HTTP 接口（[api.msg] + 服务发现），
+    // 所以只要登记就要有客户端配置；否则启动时才发现「没配 api」，
+    // 模板永远登记不上，催办消息进死信。
+    if config.notify.register.unwrap_or(config.notify.enabled) && !config.api.contains_key("msg") {
+        return Err("notify 登记消息中心模板时必须配置 [api.msg]（消息中心 API 客户端）".into());
     }
     if config.worker.timer_scan_interval_ms == 0 || config.worker.timer_batch_size == 0 {
         return Err("worker.timer-scan-interval-ms 和 timer-batch-size 必须大于 0".into());

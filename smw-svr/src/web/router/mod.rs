@@ -191,6 +191,7 @@ mod tests {
             .collect();
         let mut used_permissions = BTreeSet::new();
         let mut declared = BTreeSet::new();
+        let mut declared_all = BTreeSet::new();
 
         for row in read_jsonl("route.jsonl") {
             let method = text(&row, "m").to_ascii_uppercase();
@@ -198,14 +199,25 @@ mod tests {
             let path = shape(raw_path);
             let route = (method.clone(), path.clone());
             assert!(
-                declared.insert(route.clone()),
+                declared_all.insert(route.clone()),
                 "route.jsonl 存在重复路由：{route:?}"
             );
-            assert_eq!(
-                text(&row, "a"),
-                "authz",
-                "业务路由必须显式 authz：{route:?}"
-            );
+            // `a = "authn"` 是「登录即可访问、不挂功能权限」的声明（文档类接口），
+            // 它进网关的路由表，但不进权限树：没有分组、没有权限点，也不参与
+            // 「与真实业务路由一一对应」的比对——它本来就由 API 文档切片提供，
+            // 不在 ROUTER_SLICE 里。`authz` 才是业务路由。
+            match text(&row, "a") {
+                "authn" => {
+                    assert!(
+                        path.starts_with("/smw/"),
+                        "authn 声明只允许用于 /smw 下的登录即可访问接口：{route:?}"
+                    );
+                    continue;
+                }
+                "authz" => {}
+                other => panic!("未知的鉴权类型 {other:?}：{route:?}"),
+            }
+            declared.insert(route.clone());
 
             let group = text(&row, "g");
             let operation = text(&row, "o");

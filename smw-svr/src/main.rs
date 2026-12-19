@@ -8,6 +8,7 @@ use robotech::app::setup_id_worker;
 use robotech::db::setup_db_conn;
 use robotech::macros::{bootstrap, db_migrate, log_call};
 use robotech::web::setup_web_server;
+use tracing::error;
 
 bootstrap!(AppConfig);
 
@@ -34,6 +35,16 @@ async fn setup(
     // 所以 NATS 的初始化条件是「动作发布 / 命令消费 / 催办通知」三者之一。
     // 催办不依赖 worker 的其余部分，运维可以只开 notify 不开 worker。
     smw_svr::notify::configure(&app_config.notify);
+    // 模板登记走消息中心 HTTP 接口（consul 服务发现），与 NATS 无关：
+    // 先登记模板、后开投递，可以不打开 NATS 就把消息中心侧配好。
+    if smw_svr::notify::should_register(&app_config.notify) {
+        msg_pub::setup_msg_api_client(app_config.api.clone(), changed).await?;
+        // 登记失败不阻断启动：消息中心暂时不可达不该让工作流引擎起不来，
+        // 缺的登记会在下次重启时补；核心办理链路完全不依赖这条通知。
+        if let Err(error) = smw_svr::notify::register::register(&app_config.notify).await {
+            error!("催办消息登记到消息中心失败，催办投递将不可用（重启会重试）: {error}");
+        }
+    }
     if app_config.worker.nats_publisher_enabled
         || app_config.worker.nats_command_consumer_enabled
         || app_config.notify.enabled

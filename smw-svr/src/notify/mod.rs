@@ -3,8 +3,10 @@
 //! smw 只发事件，不决定文案与渠道——模板、投递目标、渠道全在消息中心侧配置。
 //! 这样「同一个催办事件，短信发给本人、大屏推给车间」这类差异不需要 smw 参与。
 
+pub mod register;
 pub mod remind;
 
+pub use register::should_register;
 pub use remind::*;
 
 use std::sync::Arc;

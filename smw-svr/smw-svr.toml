@@ -61,17 +61,29 @@ stuck-instance-ms = 600000
 
 # 催办通知：把「催办」这个事件发到消息中心，由消息中心按模板投递到短信/邮箱/大屏。
 # 默认关闭——关闭时催办只记录（reminded_ms）不投递。
-# 打开后必须同时给出 [nats]：发布走 robotech 的全局 NATS 客户端。
+# 打开 enabled 后必须同时给出 [nats]：发布走 robotech 的全局 NATS 客户端。
 # 文案与投递目标都在消息中心侧配：事件编码 `smw.task.remind`，
 # 模板变量（labels）含 task_name / process_key / business_key / instance_id /
 # task_id / state_id / round_no / due_ms / reminded_ms / subjects 等。
 # [notify]
 # enabled = false
+# 先把队列/来源/类别/模板登记到消息中心、暂不投递：register 不给时跟随 enabled。
+# 登记需要消息中心 HTTP 接口，所以同时要配 [api.msg]（见下）。
+# register = true
 # 必须是消息中心登记过的队列；`msg.message.normal` 是 msg-svr 启动时保底建好的那个
 # subject = "msg.message.normal"
 # event-code = "smw.task.remind"
 # 只有「事件编码」和「模板编码」不一致时才需要给
 # template-code = "smw.task.remind"
+# 事件来源与消息类别的编码，缺省都是 smw（登记时会自动创建）
+# source-code = "smw"
+# category-code = "smw"
+
+# API 客户端：notify 登记模板时用（键名是客户端编码，`msg` 不可改）。
+# 走 consul 服务发现，需与 [micro-svc.consul] 同时配置。
+# [api.msg]
+# type = "MicroSvc"
+# svc-name = "msg-rs-svr"
 
 # 端口由框架分配并登记；如需固定端口可取消注释。
 # [web]
