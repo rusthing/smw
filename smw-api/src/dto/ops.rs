@@ -71,6 +71,14 @@ pub struct InboxQuery {
     pub status: Option<String>,
 }
 
+/// 待办角标查询：只需要数量，不需要任务内容。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
+pub struct InboxCountsQuery {
+    pub app_code: Option<String>,
+    /// candidate=待签收，claimed=我已签收，all=全部可见待办。
+    pub status: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
 pub struct AppQuery {
     pub app_code: String,

@@ -6,7 +6,8 @@ use robotech::web::CtrlError;
 use sea_orm::TransactionTrait;
 use serde_json::{Value, json};
 use smw_api::dto::{
-    AppQuery, InboxQuery, TaskCompleteDto, TaskOperationDto, TaskVoteDto, TodoQuery,
+    AppQuery, InboxCountsQuery, InboxQuery, TaskCompleteDto, TaskOperationDto, TaskVoteDto,
+    TodoQuery,
 };
 use smw_runtime::actor::ActorContext;
 use smw_runtime::clock::{Clock, IdWorkerGenerator, SystemClock};
@@ -88,6 +89,40 @@ pub async fn inbox_page(
     .map_err(http_error)?;
     Ok(Json(
         Ro::success("收件箱查询成功".into()).extra(Some(result)),
+    ))
+}
+
+/// 待办角标：桌面端每秒都在看，不该为了一个数字拉一整页任务。
+#[utoipa::path(
+    get,
+    path = "/smw/inbox/counts",
+    params(
+        ("app_code" = Option<String>, Query, description = "应用域；省略表示全部应用"),
+        ("status" = Option<String>, Query, description = "candidate=待签收，claimed=我已签收，all=全部")
+    ),
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn inbox_counts(
+    headers: HeaderMap,
+    Query(query): Query<InboxCountsQuery>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let filter = todo_filter(query.status.as_deref())?;
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let result = task_query::inbox_counts(
+        db.as_ref(),
+        query.app_code.as_deref(),
+        &actor,
+        filter,
+        SystemClock.now_ms(),
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(
+        Ro::success("待办计数查询成功".into()).extra(Some(result)),
     ))
 }
 
