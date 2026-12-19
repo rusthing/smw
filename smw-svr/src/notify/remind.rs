@@ -7,8 +7,8 @@
 
 use std::collections::HashMap;
 
-use msg_pub::msg::message_msg::MessageMsg;
 use msg_pub::PublishMode;
+use msg_pub::msg::message_msg::MessageMsg;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -84,6 +84,13 @@ pub fn build_message(notice: &RemindNotice, config: &NotifyConfig) -> MessageMsg
     labels.insert("reminded_ms".into(), notice.reminded_ms.to_string());
     labels.insert("operator_id".into(), notice.operator_id.clone());
     labels.insert("subjects".into(), notice.subjects.join(","));
+    // 收件人另按主体前缀拆一份：消息中心的人员目标类别（用户 / 角色 / 组织）各自
+    // 认一个 labels 键（`userIds` / `roleIds` / `orgIds`），模板上把目标行留空并
+    // 在类别上配好键，就能把催办投到「这一轮的办理人」而不用在模板里写死人。
+    // 不拆就没有可投的标识——`subjects` 带前缀，只能给文案展示用。
+    for (key, kind) in [("userIds", "user"), ("roleIds", "role"), ("orgIds", "org")] {
+        labels.insert(key.into(), subject_ids(&notice.subjects, kind));
+    }
 
     // 兜底文案：消息中心还没配 `smw.task.remind` 模板时也能发出去（模板有值时以模板为准）。
     let title = format!("待办催办：{}", notice.task_name);
@@ -112,6 +119,23 @@ pub fn build_message(notice: &RemindNotice, config: &NotifyConfig) -> MessageMsg
         .category_code(None)
         .category_tree_code(None)
         .build()
+}
+
+/// 从主体清单里挑出某一类，去掉前缀后拼成消息中心要的标识串。
+///
+/// 主体令牌形如 `user:50` / `role:7` / `org:1001`；消息中心的人员目标只认裸标识，
+/// 前缀留着会被判成非法ID。顺序沿用任务上的主体顺序，重复的去掉。
+fn subject_ids(subjects: &[String], kind: &str) -> String {
+    let prefix = format!("{kind}:");
+    let mut seen = std::collections::HashSet::new();
+    subjects
+        .iter()
+        .filter_map(|subject| subject.strip_prefix(&prefix))
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .filter(|id| seen.insert(*id))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// 投递一次催办。失败只记录，不向上抛——催办已经落库，报错只会让调用方以为整条命令失败。
@@ -186,12 +210,40 @@ mod tests {
         assert_eq!(message.template_code, None);
         assert_eq!(message.business_id, Some(910_000_000_000_000_001));
         assert_eq!(message.business_trigger_ms, Some(1_700_000_600_000));
-        assert_eq!(message.labels.get("task_name").map(String::as_str), Some("经理审批"));
-        assert_eq!(message.labels.get("subjects").map(String::as_str), Some("user:50,role:7"));
-        assert_eq!(message.labels.get("round_no").map(String::as_str), Some("2"));
+        assert_eq!(
+            message.labels.get("task_name").map(String::as_str),
+            Some("经理审批")
+        );
+        assert_eq!(
+            message.labels.get("subjects").map(String::as_str),
+            Some("user:50,role:7")
+        );
+        // 消息中心的人员目标只认裸标识，前缀必须去掉，否则被判成非法ID、投不到人。
+        assert_eq!(
+            message.labels.get("userIds").map(String::as_str),
+            Some("50")
+        );
+        assert_eq!(message.labels.get("roleIds").map(String::as_str), Some("7"));
+        assert_eq!(message.labels.get("orgIds").map(String::as_str), Some(""));
+        assert_eq!(
+            message.labels.get("round_no").map(String::as_str),
+            Some("2")
+        );
         // 兜底文案让消息在没有 msg 侧模板时也能发出去。
-        assert!(message.title.as_deref().unwrap_or_default().contains("经理审批"));
-        assert!(message.content.as_deref().unwrap_or_default().contains("LEAVE-1"));
+        assert!(
+            message
+                .title
+                .as_deref()
+                .unwrap_or_default()
+                .contains("经理审批")
+        );
+        assert!(
+            message
+                .content
+                .as_deref()
+                .unwrap_or_default()
+                .contains("LEAVE-1")
+        );
     }
 
     #[test]
@@ -210,5 +262,23 @@ mod tests {
         let outcome = dispatch(&serde_json::to_value(notice()).unwrap()).await;
         assert!(!outcome.dispatched);
         assert_eq!(outcome.reason.as_deref(), Some("notification_disabled"));
+    }
+
+    /// 同一类主体多个人时要拼成逗号串并去重，其余类别不受影响
+    #[test]
+    fn subject_ids_split_by_kind_and_dedupe() {
+        let subjects = vec![
+            "user:50".to_string(),
+            "org:1001".to_string(),
+            "user:51".to_string(),
+            "user:50".to_string(),
+            "role:7".to_string(),
+        ];
+        assert_eq!(subject_ids(&subjects, "user"), "50,51");
+        assert_eq!(subject_ids(&subjects, "role"), "7");
+        assert_eq!(subject_ids(&subjects, "org"), "1001");
+        assert_eq!(subject_ids(&subjects, "service"), "");
+        // 只有前缀没有标识的空令牌要丢掉，不能拼出空项
+        assert_eq!(subject_ids(&["user:".to_string()], "user"), "");
     }
 }
