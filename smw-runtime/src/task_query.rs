@@ -590,11 +590,23 @@ pub async fn task_detail<C: ConnectionTrait>(
     // 退回发起人后引擎会新开一轮 initiator 任务，这一轮的表单是空的；发起人重填
     // 时若只能看到空表，等于把整张单子重敲一遍。审批环节不预填——签批意见必须
     // 是本次写的，带上一轮的值反而会误导。
+    //
+    // 只发给实例发起人本人，且**不脱敏**：`sensitive_paths` 是「给第三方看」的口径
+    // （列表、审批链、审计），把打码值当回填值铺进表单等于让用户提交一串 `***`。
+    // 本人填过的单子本来就该看到原值；超出本人则整个不给，而不是给半张打码表。
     let prefill = if version.as_ref().is_some_and(|(_model, definition)| {
         definition.initiator_task.as_deref() == Some(task.task_definition_id.as_str())
     }) && is_empty_form(task.form_data_json.as_ref())
     {
-        previous_form(db, &task).await?.map(&redact)
+        let creator_id = smw_instance::Entity::find_by_id(task.instance_id)
+            .one(db)
+            .await?
+            .map(|instance| instance.creater_id);
+        if creator_id == Some(actor.user_id as i64) {
+            previous_form(db, &task).await?
+        } else {
+            None
+        }
     } else {
         None
     };
