@@ -92,6 +92,16 @@ let toastSeq = 0;
  * 通过 Portal 挂到 `.adm-federated` 作用域下，而不是留在 Provider 的位置：
  * 提示必须盖在弹窗 / 抽屉之上（z-[80]），且联邦窗口里也能拿到同一套令牌。
  */
+/**
+ * 弹层挂载点的取值函数：给 `<Drawer getContainer={...}>` 这类旧 props 用。
+ *
+ * 返回的函数是稳定引用，可直接进依赖数组。落点与 `overlayPortalTarget()` 一致——
+ * 宿主给了容器就用宿主的，否则用同作用域的 body 级容器，保证样式不丢。
+ */
+export function useOverlayContainer(): () => HTMLElement {
+  return useCallback(() => overlayPortalTarget(), []);
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
 
