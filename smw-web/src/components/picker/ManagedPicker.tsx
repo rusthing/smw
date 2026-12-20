@@ -5,6 +5,7 @@ import { Check, ChevronDown, ChevronRight, Search, X } from "lucide-react";
 import { overlayPortalTarget } from "@/components/ui/overlay";
 import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
 import { cn } from "@/lib/utils";
+import { activeRecords } from "@/lib/active";
 
 /** 左侧树的节点：组织树、角色分组树共用 `treeCode` 表达层级。 */
 export interface PickerTreeNode {
@@ -151,9 +152,12 @@ export function ManagedPicker<T>({
     return new Set(subtreeGroupIds(realmTree, treeSelected));
   }, [realmTree, treeSelected]);
 
+  /** 候选只给启用项：停用的对象不该被选进新关系里（历史值仍靠 selectedLabel 显示原名）。 */
+  const candidates = useMemo(() => activeRecords(items), [items]);
+
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
-    return items.filter((item) => {
+    return candidates.filter((item) => {
       if (activeRealm && rowRealms && !rowRealms(item).includes(activeRealm)) return false;
       if (allowedGroups && rowGroups) {
         const groups = rowGroups(item);
@@ -162,7 +166,7 @@ export function ManagedPicker<T>({
       if (!keyword) return true;
       return rowSearchText(item).toLowerCase().includes(keyword);
     });
-  }, [activeRealm, allowedGroups, items, query, rowGroups, rowRealms, rowSearchText]);
+  }, [activeRealm, allowedGroups, candidates, query, rowGroups, rowRealms, rowSearchText]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -359,7 +363,7 @@ export function ManagedPicker<T>({
               <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
                 <span className="text-[12.5px] font-semibold text-ink">{title}</span>
                 <span className="text-[11px] text-muted">
-                  {loading ? "加载中…" : `${filtered.length} / ${items.length}`}
+                  {loading ? "加载中…" : `${filtered.length} / ${candidates.length}`}
                 </span>
               </div>
 

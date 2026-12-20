@@ -181,6 +181,13 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
   fill?: boolean;
   onReload?: () => void;
   toolbarLeft?: ReactNode;
+  /**
+   * 工具行的形态：
+   * - `inline`（默认）：表格内部的一条轻量行，给只放按钮的页面用；
+   * - `panel`：作为列表面板的表头行（带分隔线与内边距），配合 `toolbarLeft` 把
+   *   条件栏与工具合并成同一行，不要页面里再单独排一行。
+   */
+  toolbarRow?: "inline" | "panel";
   tools?: SpecTool[];
   sort?: SpecSort | null;
   onSortChange?: (next: SpecSort | null) => void;
@@ -228,7 +235,7 @@ function keyOf<T>(record: T, rowKey: SpecTableProps<T>["rowKey"]): string {
 interface FlatRow<T> { record: T; depth: number; hasChildren: boolean; }
 
 export function SpecTable<T extends object>({
-  pageKey, columns, sortable = true, seq = true, fill = true, onReload, toolbarLeft,
+  pageKey, columns, sortable = true, seq = true, fill = true, onReload, toolbarLeft, toolbarRow = "inline",
   tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange,
   sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale,
   rowSelection, onRow, expandable, rowClassName, className, style,
@@ -515,7 +522,14 @@ export function SpecTable<T extends object>({
       style={style}
       data-spec-table={pageKey}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 pb-2">
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-2",
+          toolbarRow === "panel"
+            ? "flex-nowrap border-b border-line bg-sunken/40 px-3 py-2.5"
+            : "flex-wrap pb-2",
+        )}
+      >
         {toolbarLeft}
         <div className="ml-auto flex items-center gap-1 text-[11.5px] text-muted">
           {onReload && tools.includes("refresh") && (

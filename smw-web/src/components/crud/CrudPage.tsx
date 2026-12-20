@@ -1369,6 +1369,92 @@ export function CrudPage<T extends { id: string }>({
   const sidePane = usePaneSize({ storageKey: `${prefix}-side-width`, initial: 224, min: 160, max: 420 });
   const splitLayout = showScope || Boolean(sidePanel);
 
+  /**
+   * 条件栏 + 表格工具栏：合成一个节点交给 SpecTable 的 `toolbarLeft` 渲染。
+   * 以前这里是独立的一行，表格工具又在下边一行，等于同一件事占了两行高度。
+   * 现在左边条件（可横向滚动）与右边工具（常驻）在同一条 flex 行里。
+   */
+  const filterToolbar = (
+    <>
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+        <SearchInput
+          value={keyword}
+          onChange={setKeyword}
+          onEnter={applyKeywordNow}
+          onEscape={clearKeyword}
+          placeholder={keywordPlaceholder(filters, searchPlaceholder)}
+          ariaLabel="按关键字搜索"
+          className="w-[240px] shrink-0"
+        />
+
+        {/* 扩展筛选器：select / boolean / date-range / entity 均由 schema 驱动。
+            同一字段已在表头列筛选声明的，这里不再重复渲染——条件只留一个入口。 */}
+        {barFilters.map((def) => (
+            <FilterControl
+              key={def.name}
+              def={def}
+              value={filterValues[def.name]}
+              prefix={prefix}
+              onChange={(value) => updateFilter(def.name, value)}
+            />
+        ))}
+
+        {filterBarExtra}
+
+        {/* 列筛选的条件标签：列被列设置隐藏后，表头入口没了，这里仍能看见并在一步内清掉。 */}
+        {columnFilterChips.map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            onClick={() => updateColumnFilter(chip.key, undefined)}
+            title={`清除筛选：${chip.label}`}
+            aria-label={`清除筛选：${chip.label}`}
+            className="inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
+          >
+            <span className="truncate">{chip.label}</span>
+            <X size={10} className="shrink-0 opacity-60" />
+          </button>
+        ))}
+
+        {/* 重置常驻在条件行末尾：位置固定，才不用每次去找；没有条件时置灰。 */}
+        <ResetFiltersButton
+          disabled={!hasActiveFilters}
+          onReset={() => {
+            clearKeyword();
+            clearFilters();
+          }}
+        />
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2.5 border-l border-line/70 pl-3">
+        {/* 树表展开/收缩属于表格视图操作，固定在右侧工具栏的左部。 */}
+        {isTreeTable && allTreeKeys.length > 0 && (
+          <TreeExpandControls
+            allExpanded={allTreeOpen}
+            allCollapsed={allTreeClosed}
+            onExpandAll={expandAllTree}
+            onCollapseAll={collapseAllTree}
+          />
+        )}
+        {columnSort && (
+          <button
+            type="button"
+            onClick={() => setColumnSort(null)}
+            title="取消列排序，回到页面默认顺序"
+            className="inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
+          >
+            {columnSort.direction === "asc" ? <ArrowUp size={10} /> : <ArrowDown size={10} />}
+            <span className="truncate">
+              按「{columns.find((column) => column.key === columnSort.key)?.label ?? columnSort.key}」
+              {columnSort.direction === "asc" ? "升序" : "降序"}
+            </span>
+            <X size={10} className="shrink-0 opacity-60" />
+          </button>
+        )}
+      </div>
+    </>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {showHeader && (
@@ -1439,90 +1525,12 @@ export function CrudPage<T extends { id: string }>({
             "rounded-[14px] shadow-panel",
           )}
         >
-          {/* 搜索 / 筛选区：左边条件可横向滚动，右边「条数 + 表格工具」常驻不滚走。
-              表格工具（刷新 / 紧凑程度 / 列设置 / 全屏）由 CrudPage 统一渲染，
-              所有列表页保持同一顺序与样式，页面不再各自维护。 */}
-          <div className="flex shrink-0 items-center gap-2 border-b border-line bg-sunken/40 px-3 py-2.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-              <SearchInput
-                value={keyword}
-                onChange={setKeyword}
-                onEnter={applyKeywordNow}
-                onEscape={clearKeyword}
-                placeholder={keywordPlaceholder(filters, searchPlaceholder)}
-                ariaLabel="按关键字搜索"
-                className="w-[240px] shrink-0"
-              />
-
-              {/* 扩展筛选器：select / boolean / date-range / entity 均由 schema 驱动。
-                  同一字段已在表头列筛选声明的，这里不再重复渲染——条件只留一个入口。 */}
-              {barFilters.map((def) => (
-                  <FilterControl
-                    key={def.name}
-                    def={def}
-                    value={filterValues[def.name]}
-                    prefix={prefix}
-                    onChange={(value) => updateFilter(def.name, value)}
-                  />
-              ))}
-
-              {filterBarExtra}
-
-              {/* 列筛选的条件标签：列被列设置隐藏后，表头入口没了，这里仍能看见并在一步内清掉。 */}
-              {columnFilterChips.map((chip) => (
-                <button
-                  key={chip.key}
-                  type="button"
-                  onClick={() => updateColumnFilter(chip.key, undefined)}
-                  title={`清除筛选：${chip.label}`}
-                  aria-label={`清除筛选：${chip.label}`}
-                  className="inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
-                >
-                  <span className="truncate">{chip.label}</span>
-                  <X size={10} className="shrink-0 opacity-60" />
-                </button>
-              ))}
-
-              {/* 重置常驻在条件行末尾：位置固定，才不用每次去找；没有条件时置灰。 */}
-              <ResetFiltersButton
-                disabled={!hasActiveFilters}
-                onReset={() => {
-                  clearKeyword();
-                  clearFilters();
-                }}
-              />
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2.5 border-l border-line/70 pl-3">
-              {/* 树表展开/收缩属于表格视图操作，固定在右侧工具栏的左部。 */}
-              {isTreeTable && allTreeKeys.length > 0 && (
-                <TreeExpandControls
-                  allExpanded={allTreeOpen}
-                  allCollapsed={allTreeClosed}
-                  onExpandAll={expandAllTree}
-                  onCollapseAll={collapseAllTree}
-                />
-              )}
-              {columnSort && (
-                <button
-                  type="button"
-                  onClick={() => setColumnSort(null)}
-                  title="取消列排序，回到页面默认顺序"
-                  className="inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
-                >
-                  {columnSort.direction === "asc" ? <ArrowUp size={10} /> : <ArrowDown size={10} />}
-                  <span className="truncate">
-                    按「{columns.find((column) => column.key === columnSort.key)?.label ?? columnSort.key}」
-                    {columnSort.direction === "asc" ? "升序" : "降序"}
-                  </span>
-                  <X size={10} className="shrink-0 opacity-60" />
-                </button>
-              )}
-            </div>
-          </div>
+          {/* 条件栏与表格工具栏合并成同一行，内容见下方 filterToolbar（交给 SpecTable 渲染） */}
 
           <SpecTable<T>
             pageKey={`${prefix}-${isTreeTable ? "tree" : "page"}`}
+            toolbarLeft={filterToolbar}
+            toolbarRow="panel"
             fill
             seq={false}
             minWidth={760}
