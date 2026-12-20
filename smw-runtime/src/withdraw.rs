@@ -49,7 +49,10 @@ pub const WITHDRAW_COMMAND_TYPE: i16 = 25;
 pub const WITHDRAW_AUDIT_ACTION: &str = "WITHDRAW";
 
 /// 实例终态、任务态统一取 task_runtime 的具名常量，避免同一语义出现第二份数字。
-use crate::task_runtime::{INSTANCE_STATUS_CANCELLED as STATUS_CANCELLED, TASK_COMPLETED as TASK_STATUS_DONE};
+use crate::task_runtime::{
+    INSTANCE_STATUS_CANCELLED as STATUS_CANCELLED, TASK_COMPLETED as TASK_STATUS_DONE,
+    TASK_REJECTED as TASK_STATUS_REJECTED,
+};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct WithdrawCommand {
@@ -174,7 +177,9 @@ pub async fn inspect_withdrawable<DB: ConnectionTrait>(
 /// 那是**本人提交动作**，不是审批意见，不能算进「有人审过」——否则任何单据一提交就
 /// 永远撤不回来。系统自动完成的任务（`handled_by=None`）同理不算。
 fn is_third_party_decision(task_status: i16, handled_by: Option<i64>, initiator_id: i64) -> bool {
-    task_status == TASK_STATUS_DONE
+    // 审批人「驳回」也是一次人工结论：单据若被退到别的节点继续流转，
+    // 发起人单方面作废同样会抹掉那段事实，因此和「通过」一样算签字。
+    matches!(task_status, TASK_STATUS_DONE | TASK_STATUS_REJECTED)
         && matches!(handled_by, Some(handled) if handled != initiator_id)
 }
 
@@ -480,5 +485,8 @@ mod tests {
         // 未完成、系统自动完成（handled_by=None）都不算。
         assert!(!is_third_party_decision(1, None, 2));
         assert!(!is_third_party_decision(3, None, 2));
+        // 审批人驳回（status=4）也是一次人工结论，算别人签过字。
+        assert!(is_third_party_decision(4, Some(7), 2));
+        assert!(!is_third_party_decision(4, Some(2), 2));
     }
 }
