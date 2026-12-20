@@ -107,8 +107,8 @@ export interface InstanceSummary {
 export interface InstancePage {
   items: InstanceSummary[];
   total: number;
-  limit: number;
-  offset: number;
+  page: number;
+  size: number;
 }
 
 export interface InstanceTimer {

@@ -1,3 +1,4 @@
+pub mod list_search;
 pub mod smw_audit_ctrl;
 pub mod smw_authz_ctrl;
 pub mod smw_compensation_ctrl;
@@ -19,6 +20,7 @@ pub mod smw_task_ctrl;
 use crate::error::http_error;
 use robotech::web::CtrlError;
 
+pub use list_search::list_search;
 pub use smw_audit_ctrl::audit_page;
 pub use smw_authz_ctrl::{
     app_grant_page, revoke_app_grant, revoke_subprocess_grant, save_app_grant,
@@ -31,7 +33,7 @@ pub use smw_compensation_ctrl::{
 pub use smw_definition_admin_ctrl::{publish_definition, save_draft_definition};
 pub use smw_definition_admin_query_ctrl::{
     definition_page, definition_version_detail, definition_versions, delete_definition,
-    set_definition_enabled,
+    search_definitions, set_definition_enabled,
 };
 pub use smw_definition_ctrl::{diff_definition, trial_definition, validate_definition};
 pub use smw_delegate_ctrl::{delegate_page, revoke_delegate_rule, save_delegate_rule};
@@ -43,7 +45,7 @@ pub use smw_instance_admin_ctrl::{
 pub use smw_instance_ctrl::{send_event, start_instance};
 pub use smw_instance_query_ctrl::{
     approval_chain, get_command, get_instance, history, page_commands, page_instances,
-    page_my_instances,
+    page_my_instances, search_instances, search_my_instances,
 };
 pub use smw_job_ctrl::{job_detail, job_page, retry_job, skip_job};
 pub use smw_migration_ctrl::{migrate_instance, migration_dry_run};

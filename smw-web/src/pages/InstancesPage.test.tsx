@@ -93,8 +93,9 @@ async function openCompensationDialog(user: ReturnType<typeof userEvent.setup>) 
     expect.objectContaining({ app_code: APP_CODE }),
   ));
   const row = await screen.findByRole('row', { name: new RegExp(INSTANCE_ID) });
-  expect(screen.getByPlaceholderText('输入完整业务键')).toBeTruthy();
-  expect(screen.getByText('业务键（精确匹配）')).toBeTruthy();
+  // 业务键从筛选行搬到了表头列筛选：漏斗按钮常显，点开才出输入框
+  fireEvent.click(screen.getByLabelText('按「业务键」筛选'));
+  expect(await screen.findByPlaceholderText('完整业务键')).toBeTruthy();
   await waitFor(() => {
     expect(window.localStorage.getItem('smw.tasks.appCode')).toBe(APP_CODE);
   });

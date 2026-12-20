@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
+use robotech::dao::{SearchParams, build_search_condition};
 use robotech::web::CtrlError;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -11,6 +12,7 @@ use sea_orm::{
     QuerySelect, TransactionTrait,
 };
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use smw_api::dto::{
     DefinitionEnabledDto, DefinitionPageQuery, DefinitionVersionDetailQuery,
     DefinitionVersionQuery, DeleteDefinitionDto,
@@ -72,6 +74,58 @@ pub async fn definition_page_data<C: ConnectionTrait>(
     Ok(json!({
         "items": items, "total": total, "limit": limit, "offset": offset,
     }))
+}
+
+/// 表头列筛选版流程定义列表：分页、排序、列筛选都由 `SearchParams` 驱动。
+///
+/// `app_code` 是应用域边界，单独取并强制等值；`process_key` 走 `_keyword` 的模糊列。
+#[utoipa::path(get, path = "/smw/definition/search/page", responses((status = OK, body = Ro<Value>)))]
+pub async fn search_definitions(
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let db = db()?;
+    let app_code = query
+        .get("app_code")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let params = SearchParams::from_query(&query);
+    let cond = build_search_condition(
+        &params,
+        &[
+            smw_definition::Column::ProcessKey,
+            smw_definition::Column::Name,
+            smw_definition::Column::Description,
+        ],
+    );
+    let page = params.page().value().max(1);
+    let size = params.size().value().clamp(1, 200);
+    let mut select = smw_definition::Entity::find().filter(cond);
+    if let Some(app_code) = app_code {
+        select = select.filter(smw_definition::Column::AppCode.eq(app_code));
+    }
+    let total = select.clone().count(db.as_ref()).await.map_err(http_db)?;
+    let rows = params
+        .apply_order_by::<smw_definition::Column, _>(select)
+        .order_by_desc(smw_definition::Column::UpdateMs)
+        .limit(size)
+        .offset((page - 1) * size)
+        .all(db.as_ref())
+        .await
+        .map_err(http_db)?;
+    let items = rows.into_iter().map(|row| json!({
+        "id": row.id.to_string(), "app_code": row.app_code, "process_key": row.process_key,
+        "name": row.name, "category": row.category, "description": row.description,
+        "enabled": row.enabled, "business_key_required": row.business_key_required,
+        "allow_multiple_active": row.allow_multiple_active,
+        "current_published_version_id": row.current_published_version_id.map(|id| id.to_string()),
+        "current_draft_version_id": row.current_draft_version_id.map(|id| id.to_string()),
+        "update_ms": row.update_ms,
+    })).collect::<Vec<_>>();
+    Ok(Json(
+        Ro::success("流程定义列表".into()).extra(Some(json!({
+            "items": items, "total": total, "page": page, "size": size,
+        }))),
+    ))
 }
 
 #[utoipa::path(get, path = "/smw/definition/{id}/versions", params(("id" = String, Path), DefinitionVersionQuery), responses((status = OK, body = Ro<Value>)))]

@@ -4,17 +4,20 @@ use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
 use serde_json::Value;
+use smw_api::mo::smw_instance;
+use std::collections::HashMap;
 use smw_api::dto::{
     CommandDetailQuery, CommandPageQuery, HistoryQuery, InstanceQuery, MyInstanceQuery,
 };
 use smw_runtime::approval_chain::approval_chain as load_approval_chain;
 use smw_runtime::command_query::{CommandFilter, command_detail, command_page};
 use smw_runtime::query::{
-    InstanceFilter, instance_detail, instance_page_filtered, my_instance_page,
-    transition_page_before_id,
+    InstanceFilter, instance_detail, instance_page_filtered, instance_search_page,
+    my_instance_page, my_instance_search_page, transition_page_before_id,
 };
 
 use crate::error::http_error;
+use crate::web::ctrl::list_search::list_search;
 
 #[utoipa::path(
     get,
@@ -60,6 +63,62 @@ pub async fn page_instances(
     Ok(Json(Ro::success("查询成功".into()).extra(Some(value))))
 }
 
+/// 树结构过滤：父实例、根实例、层级这三项没法用列筛选表达（要跨 `smw_instance_link`
+/// 做子树展开），单独从参数里读，其余条件一律交给通用列筛选。
+fn instance_filter(query: &HashMap<String, String>) -> InstanceFilter {
+    let id_of = |key: &str| {
+        query
+            .get(key)
+            .and_then(|value| value.trim().parse::<i64>().ok())
+    };
+    InstanceFilter {
+        parent_instance_id: id_of("parent_instance_id"),
+        root_instance_id: id_of("root_instance_id"),
+        root_only: match query.get("relation").map(String::as_str) {
+            Some("root") => Some(true),
+            Some("child") => Some(false),
+            _ => None,
+        },
+        ..InstanceFilter::default()
+    }
+}
+
+/// 表头列筛选版实例列表：分页、排序、列筛选全由 `SearchParams` 驱动。
+///
+/// `app_code` 是应用域边界，单独从参数里取并强制等值，不交给通用条件解析——
+/// 否则 `app_code-op=ct` 一类写法就能跨出本应用域。
+#[utoipa::path(
+    get,
+    path = "/smw/instance/search/page",
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn search_instances(
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let app_code = query
+        .get("app_code")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let search = list_search(
+        &query,
+        &[
+            smw_instance::Column::BusinessKey,
+            smw_instance::Column::ProcessKey,
+        ],
+    );
+    let value = instance_search_page(
+        db.as_ref(),
+        app_code.as_deref(),
+        instance_filter(&query),
+        search,
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(Ro::success("查询成功".into()).extra(Some(value))))
+}
+
 /// 我发起的：桌面上的「我的申请」，跨应用一次拿全。
 ///
 /// 发起人固定取登录身份，query 里没有也不该有 `creater_id`——「查任意人的单子」
@@ -87,6 +146,43 @@ pub async fn page_my_instances(
         query.status,
         query.limit,
         query.offset,
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(Ro::success("查询成功".into()).extra(Some(value))))
+}
+
+/// 表头列筛选版「我发起的」：发起人固定取登录身份，条件与排序走列筛选。
+#[utoipa::path(
+    get,
+    path = "/smw/instance/mine/search/page",
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn search_my_instances(
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let app_code = query
+        .get("app_code")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let search = list_search(
+        &query,
+        &[
+            smw_instance::Column::BusinessKey,
+            smw_instance::Column::ProcessKey,
+        ],
+    );
+    let value = my_instance_search_page(
+        db.as_ref(),
+        app_code.as_deref(),
+        actor.user_id as i64,
+        search,
     )
     .await
     .map_err(http_error)?;

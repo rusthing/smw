@@ -15,9 +15,11 @@ use crate::web::ctrl::{
     retention_report, retry_job, retry_link_result, return_targets, return_task, revoke_app_grant,
     revoke_delegate_rule, revoke_subprocess_grant, save_app_grant, save_delegate_rule,
     save_draft_definition, save_endpoint, save_subprocess_grant, send_event,
-    set_definition_enabled, set_endpoint_enabled, skip_compensation, skip_job, start_instance,
-    subprocess_grant_page, suspend_instance, task_detail, terminate_instance, todo_page,
-    transfer_task, trial_definition, unclaim_task, unstick_instance, validate_definition,
+    search_definitions, search_instances, search_my_instances, set_definition_enabled,
+    set_endpoint_enabled,
+    skip_compensation, skip_job, start_instance, subprocess_grant_page, suspend_instance,
+    task_detail, terminate_instance, todo_page, transfer_task, trial_definition, unclaim_task,
+    unstick_instance, validate_definition,
 };
 
 const ROUTE_SPECS: &[RouteSpec] = &[
@@ -76,6 +78,14 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     RouteSpec {
         method: "GET",
         template: "/smw/instance/mine/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/instance/search/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/instance/mine/search/page",
     },
     RouteSpec {
         method: "GET",
@@ -315,6 +325,8 @@ static SMW_ROUTES: fn() -> Router = || {
         .route("/smw/instance/{id}/unstick", post(unstick_instance))
         .route("/smw/instance/page", get(page_instances))
         .route("/smw/instance/mine/page", get(page_my_instances))
+        .route("/smw/instance/search/page", get(search_instances))
+        .route("/smw/instance/mine/search/page", get(search_my_instances))
         .route("/smw/command/page", get(page_commands))
         .route("/smw/command/{id}", get(get_command))
         .route("/smw/instance/{id}", get(get_instance))
@@ -410,6 +422,7 @@ static SMW_ROUTES: fn() -> Router = || {
             post(revoke_subprocess_grant),
         )
         .route("/smw/definition/page", get(definition_page))
+        .route("/smw/definition/search/page", get(search_definitions))
         .route("/smw/definition/{id}/versions", get(definition_versions))
         .route(
             "/smw/definition/version/{version_id}",

@@ -6,7 +6,11 @@ import type {
   RetrySubprocessResultResult,
   TrialResult, ValidationResult,
 } from './types';
-import { instanceQueryParams, type InstanceFilters } from '../pages/instanceQueryModel';
+import {
+  instanceQueryParams,
+  instanceSearchParams,
+  type InstanceSearchQuery,
+} from '../pages/instanceQueryModel';
 
 export interface MigrationMappings {
   active_states?: Record<string, string>;
@@ -86,10 +90,8 @@ export const workflowApi = {
     `/smw/instance/${encodeURIComponent(instanceId)}/${action}`,
     input,
   ),
-  instances: (query: InstanceFilters & { limit?: number; offset?: number }) => {
-    const { limit = 50, offset = 0, ...filters } = query;
-    return get<InstancePage>(`/smw/instance/page?${instanceQueryParams(filters, limit, offset)}`);
-  },
+  instances: (query: InstanceSearchQuery) =>
+    get<InstancePage>(`/smw/instance/search/page?${instanceSearchParams(query)}`),
   commands: (query: {
     app_code: string; instance_id?: string; command_id?: string; record_id?: string;
     operator_id?: string; status?: number; command_type?: number; source?: string;

@@ -2,7 +2,7 @@
 
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect,
+    QuerySelect, Select,
 };
 use serde_json::{Value, json};
 use smw_api::mo::{
@@ -301,15 +301,40 @@ pub async fn my_instance_page<C: ConnectionTrait>(
         db, app_code, process_key, None, status, filter, limit, offset,
     )
     .await?;
+    attach_current_tasks(db, page).await
+}
 
-    // 一页最多 200 条实例，这里再多一次批量查询，避免每条实例各打一发（N+1）。
+/// 表头列筛选版的「我发起的」：发起人依旧是登录身份，别的条件全走列筛选。
+pub async fn my_instance_search_page<C: ConnectionTrait>(
+    db: &C,
+    app_code: Option<&str>,
+    creater_id: i64,
+    search: ListSearch,
+) -> Result<Value, WorkflowError> {
+    let filter = InstanceFilter {
+        operator_id: Some(creater_id),
+        ..InstanceFilter::default()
+    };
+    let page = instance_search_page(db, app_code, filter, search).await?;
+    attach_current_tasks(db, page).await
+}
+
+/// 给一页实例补上「当前待办」：一次批量查询，避免每条实例各打一发（N+1）。
+async fn attach_current_tasks<C: ConnectionTrait>(
+    db: &C,
+    page: Value,
+) -> Result<Value, WorkflowError> {
     let mut items = match page.get("items").and_then(Value::as_array) {
         Some(items) => items.clone(),
         None => return Ok(page),
     };
     let mut ids = Vec::with_capacity(items.len());
     for item in items.iter() {
-        if let Some(id) = item.get("id").and_then(Value::as_str).and_then(|text| text.parse::<i64>().ok()) {
+        if let Some(id) = item
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|text| text.parse::<i64>().ok())
+        {
             ids.push(id);
         }
     }
@@ -376,18 +401,19 @@ pub async fn instance_page<C: ConnectionTrait>(
     .await
 }
 
+/// 实例列表的共同过滤链：应用域 + 业务过滤，返回已应用全部条件的查询。
+///
+/// 返回 `None` 表示条件必然命中空集（按父实例找子实例但一条链接都没有），
+/// 调用方不必再跑一次 count。
 #[allow(clippy::too_many_arguments)]
-pub async fn instance_page_filtered<C: ConnectionTrait>(
+async fn instance_query<C: ConnectionTrait>(
     db: &C,
     app_code: Option<&str>,
     process_key: Option<&str>,
     business_key: Option<&str>,
     status: Option<i16>,
-    filter: InstanceFilter,
-    limit: u64,
-    offset: u64,
-) -> Result<Value, WorkflowError> {
-    let limit = limit.clamp(1, MAX_PAGE_SIZE);
+    filter: &InstanceFilter,
+) -> Result<Option<Select<smw_instance::Entity>>, WorkflowError> {
     // `app_code` 省略表示跨应用：桌面上的「我发起的」不属于某一个应用域，
     // 与收件箱同一个口径（见 `task_query::inbox_page`）。
     let mut query = smw_instance::Entity::find();
@@ -404,7 +430,7 @@ pub async fn instance_page_filtered<C: ConnectionTrait>(
         query = query.filter(smw_instance::Column::InstanceStatus.eq(status));
     }
     if !filter.instance_ids.is_empty() {
-        query = query.filter(smw_instance::Column::Id.is_in(filter.instance_ids));
+        query = query.filter(smw_instance::Column::Id.is_in(filter.instance_ids.clone()));
     }
     if let Some(version_id) = filter.definition_version_id {
         query = query.filter(smw_instance::Column::DefinitionVersionId.eq(version_id));
@@ -437,7 +463,7 @@ pub async fn instance_page_filtered<C: ConnectionTrait>(
             .map(|link| link.child_instance_id)
             .collect::<Vec<_>>();
         if child_ids.is_empty() {
-            return Ok(empty_page(limit, offset));
+            return Ok(None);
         }
         query = query.filter(smw_instance::Column::Id.is_in(child_ids));
     }
@@ -459,6 +485,26 @@ pub async fn instance_page_filtered<C: ConnectionTrait>(
             query.filter(smw_instance::Column::Id.is_in(linked))
         };
     }
+    Ok(Some(query))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn instance_page_filtered<C: ConnectionTrait>(
+    db: &C,
+    app_code: Option<&str>,
+    process_key: Option<&str>,
+    business_key: Option<&str>,
+    status: Option<i16>,
+    filter: InstanceFilter,
+    limit: u64,
+    offset: u64,
+) -> Result<Value, WorkflowError> {
+    let limit = limit.clamp(1, MAX_PAGE_SIZE);
+    let Some(query) = instance_query(db, app_code, process_key, business_key, status, &filter)
+        .await?
+    else {
+        return Ok(empty_page(limit, offset));
+    };
     let total = query.clone().count(db).await?;
     let rows = query
         .order_by_desc(smw_instance::Column::UpdateMs)
@@ -467,8 +513,40 @@ pub async fn instance_page_filtered<C: ConnectionTrait>(
         .offset(offset)
         .all(db)
         .await?;
-    let items = rows
-        .into_iter()
+    let items = instance_items(rows);
+    Ok(json!({ "items": items, "total": total, "limit": limit, "offset": offset }))
+}
+
+/// 表头列筛选版实例列表：条件与排序都来自 `SearchParams` 的翻译结果。
+pub async fn instance_search_page<C: ConnectionTrait>(
+    db: &C,
+    app_code: Option<&str>,
+    filter: InstanceFilter,
+    search: ListSearch,
+) -> Result<Value, WorkflowError> {
+    let (page, size) = search.page_size();
+    let Some(mut query) = instance_query(db, app_code, None, None, None, &filter).await? else {
+        return Ok(empty_search_page(page, size));
+    };
+    query = query.filter(search.condition);
+    let total = query.clone().count(db).await?;
+    let rows = apply_sorts::<smw_instance::Column, _>(query, &search.sorts)
+        .order_by_desc(smw_instance::Column::UpdateMs)
+        .order_by_desc(smw_instance::Column::Id)
+        .limit(size)
+        .offset((page - 1) * size)
+        .all(db)
+        .await?;
+    Ok(json!({
+        "items": instance_items(rows),
+        "total": total,
+        "page": page,
+        "size": size,
+    }))
+}
+
+fn instance_items(rows: Vec<smw_instance::Model>) -> Vec<Value> {
+    rows.into_iter()
         .map(|row| {
             json!({
                 "id": row.id.to_string(),
@@ -487,8 +565,64 @@ pub async fn instance_page_filtered<C: ConnectionTrait>(
                 "depth": row.depth,
             })
         })
-        .collect::<Vec<_>>();
-    Ok(json!({ "items": items, "total": total, "limit": limit, "offset": offset }))
+        .collect()
+}
+
+/// 表头列筛选的查询参数：由 svr 层把 `SearchParams` 翻译成运行时可用的纯数据。
+///
+/// 运行时是引擎层，不依赖 Web 框架，所以这里只收「已构建好的 sea-orm 条件」
+/// 与「列名 + 升降序」，自己不做参数解析。
+#[derive(Debug, Clone)]
+pub struct ListSearch {
+    /// 列筛选条件（`字段-op` / `字段-ic` / `_keyword` 都已在 svr 层并进来）
+    pub condition: Condition,
+    /// 排序：列名（snake_case）+ 是否升序
+    pub sorts: Vec<(String, bool)>,
+    /// 页码，从 1 开始
+    pub page: u64,
+    /// 页大小
+    pub size: u64,
+}
+
+impl Default for ListSearch {
+    fn default() -> Self {
+        Self {
+            condition: Condition::all(),
+            sorts: Vec::new(),
+            page: 1,
+            size: 20,
+        }
+    }
+}
+
+impl ListSearch {
+    /// 规整后的 (页码, 页大小)：页码最小 1，页大小夹到 `MAX_PAGE_SIZE`。
+    pub fn page_size(&self) -> (u64, u64) {
+        (self.page.max(1), self.size.clamp(1, MAX_PAGE_SIZE))
+    }
+}
+
+/// 按列名应用排序；列名解析不出来就跳过（与框架 `apply_order_by` 同口径）。
+fn apply_sorts<C, Q>(mut query: Q, sorts: &[(String, bool)]) -> Q
+where
+    C: ColumnTrait + std::str::FromStr,
+    Q: QueryOrder,
+{
+    for (field, asc) in sorts {
+        let Ok(column) = field.parse::<C>() else {
+            continue;
+        };
+        query = if *asc {
+            query.order_by_asc(column)
+        } else {
+            query.order_by_desc(column)
+        };
+    }
+    query
+}
+
+fn empty_search_page(page: u64, size: u64) -> Value {
+    json!({ "items": [], "total": 0, "page": page, "size": size })
 }
 
 fn empty_page(limit: u64, offset: u64) -> Value {

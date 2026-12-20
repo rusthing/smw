@@ -23,10 +23,14 @@ import { SmwApiError } from '../api/client';
 import { errorText, formatMs, MonoText, readAppCode, rememberAppCode } from './consoleShared';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import {
+  SpecTable, specColumnFilterParams, type SpecColumn,
+} from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
+import type { PageQuery } from '../lib/api-types';
 import { useLiveQuery } from '../components/query/useLiveQuery';
 
-import { Badge, Button, Hint, Input, NumberInput, Panel, Select, Spinner, Textarea } from "@/components/ui/primitives";
+import { Badge, Button, Hint, Input, Panel, Select, Spinner, Textarea } from "@/components/ui/primitives";
 
 import { Description, DescriptionList } from "@/components/ui/description-list";
 
@@ -34,7 +38,6 @@ import { Form, useForm } from "@/components/ui/form";
 
 import { Drawer, useConfirm, useToast } from "@/components/ui/overlay";
 
-import { DateRangePicker } from "@/components/ui/date-range-picker";
 
 import { rangeValueToMs, type DateRangeValue } from "@/lib/date-range";
 
@@ -171,6 +174,10 @@ export default function InstancesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [query, setQuery] = useState<InstanceFilters>({ app_code: initialAppCode });
+  // 表头列筛选：列定义在组件后半段，这里只存值；参数由 `onColumnFiltersChange` 现算，
+  // 不放进 effect 依赖（column 数组每次渲染都是新引用，会自激循环）。
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const [columnParams, setColumnParams] = useState<PageQuery>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [instancePath, setInstancePath] = useState<string[]>(() => (deepLink.instanceId ? [deepLink.instanceId] : []));
@@ -208,8 +215,9 @@ export default function InstancesPage() {
     try {
       const result = await workflowApi.instances({
         ...query,
-        limit: pageSize,
-        offset: (page - 1) * pageSize,
+        ...columnParams,
+        _page: page,
+        _size: pageSize,
       });
       if (requestId !== listRequest.current) return;
       rememberAppCode(APP_CODE_KEY, query.app_code);
@@ -226,7 +234,7 @@ export default function InstancesPage() {
     } finally {
       if (requestId === listRequest.current) setLoading(false);
     }
-  }, [page, pageSize, query]);
+  }, [page, pageSize, query, columnParams]);
 
   useEffect(() => {
     void load();
@@ -602,15 +610,52 @@ export default function InstancesPage() {
   };
 
   const columns: SpecColumn<InstanceSummary>[] = [
-    { key: 'id', title: '实例 ID', dataIndex: 'id', width: 190, render: (id: string) => <a data-testid={`instance-open-${id}`} onClick={() => openDetail(id)} className="text-accent hover:underline">{id}</a> },
-    { key: 'processKey', title: '流程', dataIndex: 'process_key', filter: { type: 'text' } },
-    { key: 'versionNo', title: '版本', dataIndex: 'version_no', width: 70 },
-    { key: 'businessKey', title: '业务键', dataIndex: 'business_key', ellipsis: true, filter: { type: 'text' } },
-    { key: 'status', title: '状态', dataIndex: 'status', width: 110, render: (status: number) => statusTag(status, STATUS) },
-    { key: 'operatorId', title: '创建人', dataIndex: 'operator_id', width: 165, filter: { type: 'text' }, render: (id?: string) => <MonoText value={id} /> },
+    {
+      key: 'id', title: '实例 ID', dataIndex: 'id', width: 190,
+      filter: { field: 'id', type: 'id', placeholder: '实例 ID' },
+      render: (id: string) => <a data-testid={`instance-open-${id}`} onClick={() => openDetail(id)} className="text-accent hover:underline">{id}</a>,
+    },
+    {
+      key: 'processKey', title: '流程', dataIndex: 'process_key',
+      filter: { field: 'process_key', type: 'text', placeholder: '流程标识' },
+    },
+    {
+      key: 'versionNo', title: '版本', dataIndex: 'version_no', width: 70,
+      filter: { field: 'version_no', type: 'number', required: true },
+    },
+    {
+      key: 'businessKey', title: '业务键', dataIndex: 'business_key', ellipsis: true,
+      filter: { field: 'business_key', type: 'text', exact: true, placeholder: '完整业务键' },
+    },
+    {
+      key: 'status', title: '状态', dataIndex: 'status', width: 110,
+      // 列名是 `instance_status`，按 `status` 发会被后端静默跳过
+      filter: {
+        field: 'instance_status', type: 'number', required: true,
+        options: Object.entries(STATUS).map(([value, meta]) => ({ value, label: meta.text })),
+      },
+      render: (status: number) => statusTag(status, STATUS),
+    },
+    {
+      key: 'operatorId', title: '创建人', dataIndex: 'operator_id', width: 165,
+      // 列名是 `creater_id`（历史拼写），按 operator_id 发筛不动
+      filter: { field: 'creater_id', type: 'text', placeholder: '创建人 ID' },
+      render: (id?: string) => <MonoText value={id} />,
+    },
     { key: 'revision', title: 'revision', dataIndex: 'revision', width: 90 },
-    { key: 'updateMs', title: '更新时间', dataIndex: 'update_ms', width: 180, render: (ms: number) => formatMs(ms) },
+    {
+      key: 'updateMs', title: '更新时间', dataIndex: 'update_ms', width: 180,
+      filter: { field: 'update_ms', type: 'datetime', precision: 'datetime' },
+      render: (ms: number) => formatMs(ms),
+    },
   ];
+
+  // 列筛选变化即回第一页重查；参数在这里现算，避免把 columns 放进 effect 依赖。
+  const onColumnFiltersChange = (next: ColumnFilterValues) => {
+    setColumnFilters(next);
+    setColumnParams(specColumnFilterParams(columns, next));
+    setPage(1);
+  };
 
   const compensationColumns: SpecColumn<CompensationJob>[] = [
     {
@@ -725,19 +770,6 @@ export default function InstancesPage() {
       <Panel>
         <Form form={form} layout="inline" className="smw-query-form" initialValues={{ app_code: appCode, relation: 'all' }} onFinish={liveQuery.flush} onValuesChange={liveQuery.schedule}>
           <Form.Item name="app_code" label="应用域" rules={[{ required: true }]}><Input placeholder={initialAppCode}/></Form.Item>
-          <Form.Item name="process_key" label="流程标识"><Input/></Form.Item>
-          <Form.Item name="business_key" label="业务键（精确匹配）" tooltip="不支持部分前缀或模糊搜索"><Input placeholder="输入完整业务键"/></Form.Item>
-          <Form.Item name="status" label="状态">
-            <Select placeholder="全部状态" className="smw-status-select">{(Object.entries(STATUS).map(([value, meta]) => ({ value: Number(value), label: meta.text }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
-          </Form.Item>
-          <Form.Item name="instance_id" label="实例 ID" tooltip="精确匹配多个 ID，使用英文逗号分隔；ID 按字符串处理，不丢失精度">
-            <Input placeholder="多个 ID 以逗号分隔" style={ { width: 230 } }/>
-          </Form.Item>
-          <Form.Item name="definition_version_id" label="定义版本 ID"><Input style={ { width: 185 } }/></Form.Item>
-          <Form.Item name="version_no" label="版本号"><NumberInput min={1} precision={0} style={ { width: 90 } }/></Form.Item>
-          <Form.Item name="operator_id" label="创建人 ID"><Input style={ { width: 155 } }/></Form.Item>
-          <Form.Item name="create_range" label="创建时间"><DateRangePicker precision="datetime" label="创建时间" /></Form.Item>
-          <Form.Item name="started_range" label="启动时间"><DateRangePicker precision="datetime" label="启动时间" /></Form.Item>
           <Form.Item name="parent_instance_id" label="父实例 ID"><Input style={ { width: 180 } }/></Form.Item>
           <Form.Item name="root_instance_id" label="根实例 ID" tooltip="按父子关系链筛选整棵子树；当前实例表无 root 冗余列">
             <Input style={ { width: 180 } }/>
@@ -760,6 +792,8 @@ export default function InstancesPage() {
           dataSource={rows}
           loading={loading}
           minWidth={1150}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={onColumnFiltersChange}
           onReload={() => void load()}
           onRow={(record) => ({
             onClick: () => openDetail(record.id),
