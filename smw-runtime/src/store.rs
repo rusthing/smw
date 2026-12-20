@@ -162,7 +162,7 @@ pub async fn load_published_definition<C: ConnectionTrait>(
             smw_definition_version::Entity::find()
                 .filter(smw_definition_version::Column::DefinitionId.eq(definition.id))
                 .filter(smw_definition_version::Column::VersionNo.eq(no))
-                .filter(smw_definition_version::Column::VersionStatus.eq(1))
+                .filter(smw_definition_version::Column::VersionStatus.eq(1i16))
                 .one(db)
                 .await?
         }
@@ -371,7 +371,7 @@ pub async fn finish_command<C: ConnectionTrait>(
     crate::redaction::redact_json(&mut result, &[]);
     smw_command::Entity::update_many()
         .col_expr(smw_command::Column::InstanceId, Expr::value(instance_id))
-        .col_expr(smw_command::Column::CommandStatus, Expr::value(1))
+        .col_expr(smw_command::Column::CommandStatus, Expr::value(1i16))
         .col_expr(smw_command::Column::ResultJson, Expr::value(result))
         .col_expr(
             smw_command::Column::LeaseOwner,
@@ -409,7 +409,7 @@ pub async fn fail_command<C: ConnectionTrait>(
                 Expr::col(smw_command::Column::InstanceId).into()
             },
         )
-        .col_expr(smw_command::Column::CommandStatus, Expr::value(2))
+        .col_expr(smw_command::Column::CommandStatus, Expr::value(2i16))
         .col_expr(smw_command::Column::ErrorCode, Expr::value(error.code()))
         .col_expr(
             smw_command::Column::ErrorMessage,
@@ -508,7 +508,7 @@ pub async fn mark_instance_stuck<C: ConnectionTrait>(
     now_ms: i64,
 ) -> Result<smw_instance::Model, WorkflowError> {
     smw_instance::Entity::update_many()
-        .col_expr(smw_instance::Column::InstanceStatus, Expr::value(7))
+        .col_expr(smw_instance::Column::InstanceStatus, Expr::value(7i16))
         .col_expr(
             smw_instance::Column::StuckSinceMs,
             Expr::value(Some(now_ms)),

@@ -373,7 +373,7 @@ async fn cleanup_commands(
         let instances = terminal_instance_subquery(cutoff, policy.app_code.as_deref());
         let commands = smw_command::Entity::find()
             .filter(smw_command::Column::InstanceId.in_subquery(instances))
-            .filter(smw_command::Column::CommandStatus.is_in([1, 2, 3]))
+            .filter(smw_command::Column::CommandStatus.is_in([1i16, 2i16, 3i16]))
             .filter(smw_command::Column::FinishedMs.is_not_null())
             .filter(smw_command::Column::FinishedMs.lte(cutoff))
             .limit(policy.batch_size)

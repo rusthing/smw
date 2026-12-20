@@ -322,7 +322,7 @@ async fn save_snapshot<C: ConnectionTrait, G: IdGenerator + ?Sized>(
         definition_version_id: sea_orm::ActiveValue::Set(Some(version.id)),
         actor_id: sea_orm::ActiveValue::Set(operator_id),
         actor_subject: sea_orm::ActiveValue::Set(actor_subject.map(str::to_owned)),
-        audit_category: sea_orm::ActiveValue::Set(1),
+        audit_category: sea_orm::ActiveValue::Set(1i16),
         audit_action: sea_orm::ActiveValue::Set(
             if published {
                 "PUBLISH_DEFINITION"

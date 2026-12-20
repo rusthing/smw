@@ -48,12 +48,8 @@ pub const WITHDRAW_COMMAND_TYPE: i16 = 25;
 /// 撤回动作的审计编码。
 pub const WITHDRAW_AUDIT_ACTION: &str = "WITHDRAW";
 
-/// 实例终态：与管理员撤销一致（5 = 已取消）。
-const STATUS_CANCELLED: i16 = 5;
-/// 任务状态：5 = 已取消。
-const TASK_STATUS_CANCELLED: i16 = 5;
-/// 任务状态：3 = 已完成。
-const TASK_STATUS_DONE: i16 = 3;
+/// 实例终态、任务态统一取 task_runtime 的具名常量，避免同一语义出现第二份数字。
+use crate::task_runtime::{INSTANCE_STATUS_CANCELLED as STATUS_CANCELLED, TASK_COMPLETED as TASK_STATUS_DONE};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct WithdrawCommand {
@@ -341,7 +337,7 @@ pub async fn execute_withdraw<C: Clock, I: IdGenerator, DB: ConnectionTrait>(
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(None),
         command_record_id: sea_orm::ActiveValue::Set(Some(command_record.id)),
-        audit_category: sea_orm::ActiveValue::Set(2),
+        audit_category: sea_orm::ActiveValue::Set(2i16),
         audit_action: sea_orm::ActiveValue::Set(WITHDRAW_AUDIT_ACTION.into()),
         actor_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
         actor_subject: sea_orm::ActiveValue::Set(Some(actor.primary_subject())),

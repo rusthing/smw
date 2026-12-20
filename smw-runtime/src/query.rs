@@ -655,7 +655,7 @@ pub async fn inspection_page<C: ConnectionTrait>(
 
     let stuck_instances = smw_instance::Entity::find()
         .filter(smw_instance::Column::AppCode.eq(app_code))
-        .filter(smw_instance::Column::InstanceStatus.eq(1))
+        .filter(smw_instance::Column::InstanceStatus.eq(1i16))
         .filter(smw_instance::Column::LastTransitionMs.lt(stuck_before_ms))
         .order_by_asc(smw_instance::Column::LastTransitionMs)
         .limit(limit)
@@ -663,7 +663,7 @@ pub async fn inspection_page<C: ConnectionTrait>(
         .await?;
     let commands = smw_command::Entity::find()
         .filter(smw_command::Column::AppCode.eq(app_code))
-        .filter(smw_command::Column::CommandStatus.eq(0))
+        .filter(smw_command::Column::CommandStatus.eq(0i16))
         .filter(smw_command::Column::HeartbeatMs.lt(heartbeat_before_ms))
         .order_by_asc(smw_command::Column::HeartbeatMs)
         .limit(limit)
@@ -671,7 +671,7 @@ pub async fn inspection_page<C: ConnectionTrait>(
         .await?;
     let jobs = smw_job::Entity::find()
         .filter(smw_job::Column::AppCode.eq(app_code))
-        .filter(smw_job::Column::JobStatus.eq(2))
+        .filter(smw_job::Column::JobStatus.eq(2i16))
         .filter(smw_job::Column::LeaseUntilMs.lt(now_ms))
         .order_by_asc(smw_job::Column::LeaseUntilMs)
         .limit(limit)
@@ -684,7 +684,7 @@ pub async fn inspection_page<C: ConnectionTrait>(
         .to_owned();
     let timers = smw_timer::Entity::find()
         .filter(smw_timer::Column::InstanceId.in_subquery(app_instances_subquery))
-        .filter(smw_timer::Column::TimerStatus.eq(2))
+        .filter(smw_timer::Column::TimerStatus.eq(2i16))
         .filter(smw_timer::Column::LeaseUntilMs.lt(now_ms))
         .order_by_asc(smw_timer::Column::LeaseUntilMs)
         .limit(limit)

@@ -115,7 +115,7 @@ async fn create_for_instance_inner<C: ConnectionTrait>(
     let existing_job_ids = if manual.is_some() {
         smw_job::Entity::find()
             .filter(smw_job::Column::InstanceId.eq(instance_id))
-            .filter(smw_job::Column::JobKind.eq(4))
+            .filter(smw_job::Column::JobKind.eq(4i16))
             .order_by_asc(smw_job::Column::Id)
             .all(db)
             .await?
@@ -133,12 +133,12 @@ async fn create_for_instance_inner<C: ConnectionTrait>(
         .filter(smw_job::Column::CompensationForJobId.is_null())
         .filter(
             sea_orm::Condition::any()
-                .add(smw_job::Column::JobStatus.is_in([3, 8]))
+                .add(smw_job::Column::JobStatus.is_in([3i16, 8i16]))
                 // 动作本身已成功，仅成功结果事件触发 StepLimit；这类死信
                 // 仍属于必须补偿的真实已完成正向动作。
                 .add(
                     sea_orm::Condition::all()
-                        .add(smw_job::Column::JobStatus.eq(5))
+                        .add(smw_job::Column::JobStatus.eq(5i16))
                         .add(smw_job::Column::ErrorClass.eq("RESULT_EVENT_STEP_LIMIT")),
                 ),
         )
@@ -191,7 +191,7 @@ async fn create_for_instance_inner<C: ConnectionTrait>(
 
     let planned_sources = smw_job::Entity::find()
         .filter(smw_job::Column::InstanceId.eq(instance_id))
-        .filter(smw_job::Column::JobKind.eq(4))
+        .filter(smw_job::Column::JobKind.eq(4i16))
         .filter(smw_job::Column::CompensationForJobId.is_not_null())
         .all(db)
         .await?;
@@ -253,8 +253,8 @@ async fn create_for_instance_inner<C: ConnectionTrait>(
             transition_record_id: sea_orm::ActiveValue::Set(source_job.transition_record_id),
             endpoint_record_id: sea_orm::ActiveValue::Set(source_job.endpoint_record_id),
             compensation_for_job_id: sea_orm::ActiveValue::Set(Some(source_job_id)),
-            job_kind: sea_orm::ActiveValue::Set(4),
-            job_status: sea_orm::ActiveValue::Set(1),
+            job_kind: sea_orm::ActiveValue::Set(4i16),
+            job_status: sea_orm::ActiveValue::Set(1i16),
             action_id: sea_orm::ActiveValue::Set(Some(action.id.clone())),
             action_epoch: sea_orm::ActiveValue::Set(source_job.action_epoch),
             idempotency_key: sea_orm::ActiveValue::Set(idempotency_key),
@@ -284,7 +284,7 @@ async fn create_for_instance_inner<C: ConnectionTrait>(
             lease_until_ms: sea_orm::ActiveValue::Set(None),
             timeout_ms: sea_orm::ActiveValue::Set(action.timeout_ms as i32),
             wait_for_result: sea_orm::ActiveValue::Set(false),
-            failure_policy: sea_orm::ActiveValue::Set(1),
+            failure_policy: sea_orm::ActiveValue::Set(1i16),
             result_event: sea_orm::ActiveValue::Set(None),
             trace_id: sea_orm::ActiveValue::Set(source_job.trace_id.clone()),
             started_ms: sea_orm::ActiveValue::Set(None),
@@ -366,7 +366,7 @@ async fn write_created_audit<C: ConnectionTrait>(
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(None),
         command_record_id: sea_orm::ActiveValue::Set(primary_command_record_id),
-        audit_category: sea_orm::ActiveValue::Set(7),
+        audit_category: sea_orm::ActiveValue::Set(7i16),
         audit_action: sea_orm::ActiveValue::Set("COMPENSATION_CREATED".into()),
         actor_id: sea_orm::ActiveValue::Set(audit.actor_id),
         actor_subject: sea_orm::ActiveValue::Set(Some(audit.actor_subject.into())),
@@ -415,7 +415,7 @@ async fn write_skip_audit<C: ConnectionTrait>(
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(Some(source_job_id)),
         command_record_id: sea_orm::ActiveValue::Set(None),
-        audit_category: sea_orm::ActiveValue::Set(7),
+        audit_category: sea_orm::ActiveValue::Set(7i16),
         audit_action: sea_orm::ActiveValue::Set("COMPENSATION_SKIPPED".into()),
         actor_id: sea_orm::ActiveValue::Set(0),
         actor_subject: sea_orm::ActiveValue::Set(Some("system:compensation".into())),
@@ -533,7 +533,7 @@ pub async fn admin_compensation<C: ConnectionTrait>(
         )
         .filter(smw_job::Column::Id.eq(job_id))
         .filter(smw_job::Column::AppCode.eq(app_code))
-        .filter(smw_job::Column::JobKind.eq(4))
+        .filter(smw_job::Column::JobKind.eq(4i16))
         .filter(smw_job::Column::JobStatus.eq(previous_status))
         .exec(db)
         .await?;
@@ -549,7 +549,7 @@ pub async fn admin_compensation<C: ConnectionTrait>(
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(Some(job.id)),
         command_record_id: sea_orm::ActiveValue::Set(job.command_record_id),
-        audit_category: sea_orm::ActiveValue::Set(7),
+        audit_category: sea_orm::ActiveValue::Set(7i16),
         audit_action: sea_orm::ActiveValue::Set(action.audit_action().into()),
         actor_id: sea_orm::ActiveValue::Set(actor_id),
         actor_subject: sea_orm::ActiveValue::Set(None),
@@ -581,7 +581,7 @@ pub async fn compensation_page<C: ConnectionTrait>(
 ) -> Result<Value, WorkflowError> {
     let jobs = smw_job::Entity::find()
         .filter(smw_job::Column::InstanceId.eq(instance_id))
-        .filter(smw_job::Column::JobKind.eq(4))
+        .filter(smw_job::Column::JobKind.eq(4i16))
         .order_by_asc(smw_job::Column::CreateMs)
         .all(db)
         .await?;

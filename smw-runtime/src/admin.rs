@@ -205,7 +205,7 @@ pub async fn execute_instance_admin<C: Clock, I: IdGenerator, DB: sea_orm::Conne
                 .col_expr(smw_api::mo::smw_task::Column::UpdateMs, Expr::value(now))
                 .filter(smw_api::mo::smw_task::Column::InstanceId.eq(instance.id))
                 .filter(smw_api::mo::smw_task::Column::StateId.eq(state_id))
-                .filter(smw_api::mo::smw_task::Column::TaskStatus.is_in([1, 2]))
+                .filter(smw_api::mo::smw_task::Column::TaskStatus.is_in([1i16, 2i16]))
                 .exec(db)
                 .await?;
         }
@@ -222,7 +222,7 @@ pub async fn execute_instance_admin<C: Clock, I: IdGenerator, DB: sea_orm::Conne
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(None),
         command_record_id: sea_orm::ActiveValue::Set(Some(command_record.id)),
-        audit_category: sea_orm::ActiveValue::Set(2),
+        audit_category: sea_orm::ActiveValue::Set(2i16),
         audit_action: sea_orm::ActiveValue::Set(action.code().into()),
         actor_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
         actor_subject: sea_orm::ActiveValue::Set(Some(actor.primary_subject())),

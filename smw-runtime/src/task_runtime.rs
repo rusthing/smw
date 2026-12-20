@@ -218,7 +218,7 @@ pub async fn record_vote<C: ConnectionTrait>(
 ) -> Result<Vec<VoteRecord>, WorkflowError> {
     let response_result = if vote == Vote::Approve { 1 } else { 2 };
     smw_task_subject::Entity::update_many()
-        .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(3))
+        .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(3i16))
         .col_expr(
             smw_task_subject::Column::RespondedBy,
             Expr::value(actor.user_id as i64),

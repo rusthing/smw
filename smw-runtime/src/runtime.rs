@@ -208,7 +208,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
         let Some(task) = smw_api::mo::smw_task::Entity::find()
             .filter(smw_api::mo::smw_task::Column::InstanceId.eq(instance.id))
             .filter(smw_api::mo::smw_task::Column::TaskDefinitionId.eq(&task_definition_id))
-            .filter(smw_api::mo::smw_task::Column::TaskStatus.is_in([1, 2]))
+            .filter(smw_api::mo::smw_task::Column::TaskStatus.is_in([1i16, 2i16]))
             .order_by_desc(smw_api::mo::smw_task::Column::Id)
             .one(db)
             .await?

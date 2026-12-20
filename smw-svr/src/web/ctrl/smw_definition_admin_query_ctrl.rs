@@ -241,7 +241,7 @@ pub async fn set_definition_enabled(
         app_code: sea_orm::ActiveValue::Set(dto.app_code),
         definition_id: sea_orm::ActiveValue::Set(Some(definition.id)),
         actor_id: sea_orm::ActiveValue::Set(user_id as i64),
-        audit_category: sea_orm::ActiveValue::Set(1),
+        audit_category: sea_orm::ActiveValue::Set(1i16),
         audit_action: sea_orm::ActiveValue::Set(if dto.enabled {
             "ENABLE_DEFINITION".into()
         } else {
@@ -356,7 +356,7 @@ where
         id: sea_orm::ActiveValue::Set(ids.next_id().map_err(http_error)? as i64),
         app_code: sea_orm::ActiveValue::Set(app_code.to_owned()),
         actor_id: sea_orm::ActiveValue::Set(operator_id),
-        audit_category: sea_orm::ActiveValue::Set(1),
+        audit_category: sea_orm::ActiveValue::Set(1i16),
         audit_action: sea_orm::ActiveValue::Set("DELETE_DEFINITION".into()),
         source: sea_orm::ActiveValue::Set("definition_admin".into()),
         reason: sea_orm::ActiveValue::Set(Some(reason)),

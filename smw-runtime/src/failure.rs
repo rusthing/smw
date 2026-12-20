@@ -220,7 +220,7 @@ pub async fn fail_instance<C: ConnectionTrait>(
     }
     let reason = truncate(&crate::redaction::redact_text(reason), 1_000);
     let changed = smw_instance::Entity::update_many()
-        .col_expr(smw_instance::Column::InstanceStatus, Expr::value(4))
+        .col_expr(smw_instance::Column::InstanceStatus, Expr::value(4i16))
         .col_expr(
             smw_instance::Column::ActiveBusinessKey,
             Expr::value(Option::<String>::None),
@@ -250,7 +250,7 @@ pub async fn fail_instance<C: ConnectionTrait>(
         .col_expr(smw_instance::Column::UpdateMs, Expr::value(now_ms))
         .filter(smw_instance::Column::Id.eq(instance.id))
         .filter(smw_instance::Column::Revision.eq(instance.revision))
-        .filter(smw_instance::Column::InstanceStatus.eq(1))
+        .filter(smw_instance::Column::InstanceStatus.eq(1i16))
         .exec(db)
         .await?;
     if changed.rows_affected != 1 {
@@ -269,7 +269,7 @@ pub async fn fail_instance<C: ConnectionTrait>(
             .col_expr(smw_task::Column::UpdateMs, Expr::value(now_ms))
             .filter(smw_task::Column::InstanceId.eq(instance.id))
             .filter(smw_task::Column::StateId.eq(state_id))
-            .filter(smw_task::Column::TaskStatus.is_in([1, 2]))
+            .filter(smw_task::Column::TaskStatus.is_in([1i16, 2i16]))
             .exec(db)
             .await?;
     }
@@ -316,7 +316,7 @@ pub async fn suspend_instance<C: ConnectionTrait>(
     }
     let reason = truncate(&crate::redaction::redact_text(reason), 1_000);
     let changed = smw_instance::Entity::update_many()
-        .col_expr(smw_instance::Column::InstanceStatus, Expr::value(2))
+        .col_expr(smw_instance::Column::InstanceStatus, Expr::value(2i16))
         .col_expr(
             smw_instance::Column::SuspendReason,
             Expr::value(Some(reason.clone())),
@@ -333,7 +333,7 @@ pub async fn suspend_instance<C: ConnectionTrait>(
         .col_expr(smw_instance::Column::UpdateMs, Expr::value(now_ms))
         .filter(smw_instance::Column::Id.eq(instance.id))
         .filter(smw_instance::Column::Revision.eq(instance.revision))
-        .filter(smw_instance::Column::InstanceStatus.eq(1))
+        .filter(smw_instance::Column::InstanceStatus.eq(1i16))
         .exec(db)
         .await?;
     if changed.rows_affected != 1 {

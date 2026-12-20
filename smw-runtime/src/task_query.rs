@@ -428,7 +428,7 @@ fn candidate_task_ids(actor: &ActorContext, now_ms: i64) -> sea_orm::sea_query::
         .column(smw_task_subject::Column::TaskId)
         .from(smw_task_subject::Entity);
     query.and_where(smw_task_subject::Column::IsCurrent.eq(true));
-    query.and_where(smw_task_subject::Column::SubjectStatus.is_in([1, 2]));
+    query.and_where(smw_task_subject::Column::SubjectStatus.is_in([1i16, 2i16]));
     let mut any = sea_orm::Condition::any();
     for subject in &actor.subjects {
         if let Some((kind, id)) = subject.split_once(':') {
@@ -562,7 +562,7 @@ pub async fn task_detail<C: ConnectionTrait>(
     })).collect::<Vec<_>>();
     let audits = smw_audit_log::Entity::find()
         .filter(smw_audit_log::Column::TaskId.eq(task_id))
-        .filter(smw_audit_log::Column::AuditCategory.eq(3))
+        .filter(smw_audit_log::Column::AuditCategory.eq(3i16))
         .order_by_asc(smw_audit_log::Column::OccurredMs)
         .order_by_asc(smw_audit_log::Column::Id)
         .all(db)
@@ -672,7 +672,7 @@ fn current_subject_exists(
         Expr::col((smw_task_subject::Entity, smw_task_subject::Column::RoundNo))
             .equals((smw_task::Entity, smw_task::Column::RoundNo)),
     );
-    query.and_where(smw_task_subject::Column::SubjectStatus.is_in([1, 2]));
+    query.and_where(smw_task_subject::Column::SubjectStatus.is_in([1i16, 2i16]));
     let mut any = sea_orm::Condition::any();
     for subject in &actor.subjects {
         if let Some((kind, id)) = subject.split_once(':') {

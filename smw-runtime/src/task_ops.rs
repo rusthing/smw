@@ -327,7 +327,7 @@ pub async fn claim<C: ConnectionTrait>(
         .filter(|subject| subject_matches_actor(subject, actor))
     {
         smw_task_subject::Entity::update_many()
-            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(2))
+            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(2i16))
             .col_expr(
                 smw_task_subject::Column::RespondedBy,
                 Expr::value(actor.user_id as i64),
@@ -373,7 +373,7 @@ pub async fn unclaim<C: ConnectionTrait>(
         .await?;
     ensure_revision(result.rows_affected)?;
     smw_task_subject::Entity::update_many()
-        .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(1))
+        .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(1i16))
         .col_expr(
             smw_task_subject::Column::RespondedBy,
             Expr::value(Option::<i64>::None),
@@ -431,7 +431,7 @@ pub async fn record_vote<C: ConnectionTrait>(
     // 同一用户通过多个角色候选时只投一票；更新所有匹配候选，保证待办状态一致。
     for subject in &matching {
         let result = smw_task_subject::Entity::update_many()
-            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(3))
+            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(3i16))
             .col_expr(
                 smw_task_subject::Column::RespondedBy,
                 Expr::value(actor.user_id as i64),
@@ -696,7 +696,7 @@ pub async fn remove_candidates<C: ConnectionTrait>(
     for (kind, subject_id) in targets {
         let result = smw_task_subject::Entity::update_many()
             .col_expr(smw_task_subject::Column::IsCurrent, Expr::value(false))
-            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(4))
+            .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(4i16))
             .col_expr(smw_task_subject::Column::UpdateMs, Expr::value(now))
             .filter(smw_task_subject::Column::TaskId.eq(task.id))
             .filter(smw_task_subject::Column::RoundNo.eq(task.round_no))
@@ -751,7 +751,7 @@ pub async fn audit<C: ConnectionTrait>(
         task_id: sea_orm::ActiveValue::Set(Some(task.id)),
         job_id: sea_orm::ActiveValue::Set(None),
         command_record_id: sea_orm::ActiveValue::Set(Some(command_record_id)),
-        audit_category: sea_orm::ActiveValue::Set(3),
+        audit_category: sea_orm::ActiveValue::Set(3i16),
         audit_action: sea_orm::ActiveValue::Set(operation.code().into()),
         actor_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
         actor_subject: sea_orm::ActiveValue::Set(Some(actor.primary_subject())),

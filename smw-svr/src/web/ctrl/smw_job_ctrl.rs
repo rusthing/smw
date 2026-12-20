@@ -194,7 +194,7 @@ async fn operate(
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(Some(job.id)),
         command_record_id: sea_orm::ActiveValue::Set(job.command_record_id),
-        audit_category: sea_orm::ActiveValue::Set(5),
+        audit_category: sea_orm::ActiveValue::Set(5i16),
         audit_action: sea_orm::ActiveValue::Set(if retry {
             "RETRY_JOB".into()
         } else {

@@ -232,7 +232,7 @@ async fn prepare_migration<C: sea_orm::ConnectionTrait>(
 
     let tasks = smw_task::Entity::find()
         .filter(smw_task::Column::InstanceId.eq(instance.id))
-        .filter(smw_task::Column::TaskStatus.is_in([1, 2]))
+        .filter(smw_task::Column::TaskStatus.is_in([1i16, 2i16]))
         .all(db)
         .await?;
     let mut task_migrations = Vec::with_capacity(tasks.len());
@@ -304,7 +304,7 @@ async fn prepare_migration<C: sea_orm::ConnectionTrait>(
 
     let timers = smw_timer::Entity::find()
         .filter(smw_timer::Column::InstanceId.eq(instance.id))
-        .filter(smw_timer::Column::TimerStatus.is_in([1, 2, 5]))
+        .filter(smw_timer::Column::TimerStatus.is_in([1i16, 2i16, 5i16]))
         .all(db)
         .await?;
     let mut timer_migrations = Vec::with_capacity(timers.len());
@@ -462,7 +462,7 @@ async fn prepare_migration<C: sea_orm::ConnectionTrait>(
 
     let links = smw_instance_link::Entity::find()
         .filter(smw_instance_link::Column::ParentInstanceId.eq(instance.id))
-        .filter(smw_instance_link::Column::LinkStatus.eq(1))
+        .filter(smw_instance_link::Column::LinkStatus.eq(1i16))
         .all(db)
         .await?;
     for link in &links {
@@ -501,7 +501,7 @@ async fn prepare_migration<C: sea_orm::ConnectionTrait>(
     // 令牌以当前快照为准原地更新，保留令牌 ID、进入时间和历史令牌行。
     let tokens = smw_state_token::Entity::find()
         .filter(smw_state_token::Column::InstanceId.eq(instance.id))
-        .filter(smw_state_token::Column::TokenKind.is_in([1, 2]))
+        .filter(smw_state_token::Column::TokenKind.is_in([1i16, 2i16]))
         .all(db)
         .await?;
     let mut token_migrations = Vec::with_capacity(snapshot.active.len());
@@ -1560,7 +1560,7 @@ pub async fn execute_migration_with_mappings<
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(None),
         command_record_id: sea_orm::ActiveValue::Set(command_record_id),
-        audit_category: sea_orm::ActiveValue::Set(6),
+        audit_category: sea_orm::ActiveValue::Set(6i16),
         audit_action: sea_orm::ActiveValue::Set("MIGRATE_VERSION".into()),
         actor_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
         actor_subject: sea_orm::ActiveValue::Set(Some(actor.primary_subject())),

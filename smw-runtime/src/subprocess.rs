@@ -386,7 +386,7 @@ fn rejection_audit_model(
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(None),
         command_record_id: sea_orm::ActiveValue::Set(None),
-        audit_category: sea_orm::ActiveValue::Set(8),
+        audit_category: sea_orm::ActiveValue::Set(8i16),
         audit_action: sea_orm::ActiveValue::Set(action.into()),
         actor_id: sea_orm::ActiveValue::Set(caller.user_id as i64),
         actor_subject: sea_orm::ActiveValue::Set(Some(caller.primary_subject())),
@@ -751,7 +751,7 @@ pub async fn retry_subprocess_result<C: Clock, I: IdGenerator>(
         task_id: sea_orm::ActiveValue::Set(None),
         job_id: sea_orm::ActiveValue::Set(None),
         command_record_id: sea_orm::ActiveValue::Set(Some(command_record.id)),
-        audit_category: sea_orm::ActiveValue::Set(8),
+        audit_category: sea_orm::ActiveValue::Set(8i16),
         audit_action: sea_orm::ActiveValue::Set(RETRY_RESULT_AUDIT_ACTION.into()),
         actor_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
         actor_subject: sea_orm::ActiveValue::Set(Some(actor.primary_subject())),
@@ -1593,7 +1593,7 @@ async fn cancel_active_instance<C: ConnectionTrait>(
         .col_expr(smw_instance::Column::UpdateMs, Expr::value(now_ms))
         .filter(smw_instance::Column::Id.eq(child.id))
         .filter(smw_instance::Column::Revision.eq(child.revision))
-        .filter(smw_instance::Column::InstanceStatus.is_in([1, 2, 7]))
+        .filter(smw_instance::Column::InstanceStatus.is_in([1i16, 2i16, 7i16]))
         .exec(db)
         .await?;
     if changed.rows_affected != 1 {

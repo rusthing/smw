@@ -11,8 +11,8 @@
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, Database, DatabaseConnection, EntityTrait, QueryFilter,
-    TransactionTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, Database, DatabaseConnection, EntityTrait,
+    QueryFilter, TransactionTrait,
 };
 use serde_json::{Value, json};
 use smw_core::model::ProcessDefinition;
@@ -444,4 +444,90 @@ async fn withdraw_and_state_exit_share_same_binding() {
     tx.rollback().await.unwrap();
 
     assert_connection_healthy(&db, "同连接绑定回归后").await;
+}
+
+/// 审计探针行用的 id 段，避开业务 id 区间。
+fn next_probe_id() -> i64 {
+    static PROBE: AtomicI64 = AtomicI64::new(9_100_000_000_000_000_000);
+    PROBE.fetch_add(1, Ordering::SeqCst)
+}
+
+/// 生产的真实症状不是「撤回自己失败」，而是**撤回之后同容器所有写请求都失败**：
+/// 审计 INSERT（ActiveModel，列清单固定）与任务/实例 UPDATE 在 sqlx 里同文本复用，
+/// 只要有一处 int2 列绑了 i32，后面所有走这条语句的写都会踩同一句坏预编译。
+/// 本用例在一条连接上把「撤回 → 审计插入 → 任务状态写」串起来跑，覆盖两个类别。
+#[tokio::test]
+async fn withdraw_keeps_audit_and_task_writes_usable_on_same_connection() {
+    let Some(fixture) = start_fixture("audit").await else {
+        return;
+    };
+    let Fixture {
+        db,
+        runtime,
+        app,
+        unique,
+        instance_id,
+        initiator,
+    } = fixture;
+    let actor = ActorContext::user(initiator);
+
+    let tx = db.begin().await.unwrap();
+    execute_withdraw(
+        &runtime,
+        &tx,
+        &app,
+        instance_id,
+        WithdrawCommand {
+            command_id: format!("withdraw-audit-{unique}"),
+            reason: "审计写入回归".into(),
+        },
+        &actor,
+    )
+    .await
+    .expect("撤回先落库");
+
+    // 1) 审计写入：ActiveModel INSERT，列清单固定，audit_category 是 INT2
+    smw_api::mo::smw_audit_log::ActiveModel {
+        id: sea_orm::ActiveValue::Set(next_probe_id()),
+        app_code: sea_orm::ActiveValue::Set(app.clone()),
+        instance_id: sea_orm::ActiveValue::Set(Some(instance_id)),
+        definition_id: sea_orm::ActiveValue::Set(None),
+        definition_version_id: sea_orm::ActiveValue::Set(None),
+        task_id: sea_orm::ActiveValue::Set(None),
+        job_id: sea_orm::ActiveValue::Set(None),
+        command_record_id: sea_orm::ActiveValue::Set(None),
+        audit_category: sea_orm::ActiveValue::Set(1i16),
+        audit_action: sea_orm::ActiveValue::Set("PROBE".into()),
+        actor_id: sea_orm::ActiveValue::Set(initiator as i64),
+        actor_subject: sea_orm::ActiveValue::Set(Some(format!("user:{initiator}"))),
+        source: sea_orm::ActiveValue::Set("binding_regression".into()),
+        reason: sea_orm::ActiveValue::Set(Some("审计写入回归".into())),
+        before_json: sea_orm::ActiveValue::Set(None),
+        after_json: sea_orm::ActiveValue::Set(None),
+        detail_json: sea_orm::ActiveValue::Set(None),
+        trace_id: sea_orm::ActiveValue::Set(None),
+        occurred_ms: sea_orm::ActiveValue::Set(0),
+        creater_id: sea_orm::ActiveValue::Set(initiator as i64),
+        create_ms: sea_orm::ActiveValue::Set(0),
+        updater_id: sea_orm::ActiveValue::Set(initiator as i64),
+        update_ms: sea_orm::ActiveValue::Set(0),
+    }
+    .insert(&tx)
+    .await
+    .expect("同连接上审计 INSERT 必须可用");
+
+    // 2) 任务状态写：与撤回共用 cancel_state_tasks 之外的直写路径
+    let touched = smw_api::mo::smw_task::Entity::update_many()
+        .col_expr(
+            smw_api::mo::smw_task::Column::TaskStatus,
+            sea_orm::sea_query::Expr::value(5i16),
+        )
+        .filter(smw_api::mo::smw_task::Column::InstanceId.eq(instance_id))
+        .exec(&tx)
+        .await
+        .expect("同连接上 task_status 写必须可用");
+    assert!(touched.rows_affected >= 1, "撤回已把任务置 5，这里应命中");
+    tx.rollback().await.unwrap();
+
+    assert_connection_healthy(&db, "撤回+审计+任务写之后").await;
 }
