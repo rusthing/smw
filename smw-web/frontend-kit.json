@@ -61,6 +61,7 @@
     "src/components/layout/nav.test.ts",
     "src/components/layout/nav.ts",
     "src/components/layout/use-shell-apps.ts",
+    "src/components/picker/ManagedPicker.tsx",
     "src/components/spec-column-filter.test.tsx",
     "src/components/table-types.ts",
     "src/components/ui/OptionButtons.tsx",
@@ -74,6 +75,8 @@
     "src/components/ui/form.tsx",
     "src/components/ui/overlay.tsx",
     "src/components/ui/primitives.tsx",
+    "src/components/ui/status-tag.test.tsx",
+    "src/components/ui/status-tag.tsx",
     "src/components/ui/tabs.tsx",
     "src/components/ui/timeline.tsx",
     "src/components/ui/tree-expand-controls.tsx",
@@ -109,8 +112,7 @@
     "src/pages/ProfilePage.tsx",
     "src/styles/spec-table.css",
     "vite-plugin-scope-utilities.d.mts",
-    "vite-plugin-scope-utilities.mjs",
-    "src/components/picker/ManagedPicker.tsx"
+    "vite-plugin-scope-utilities.mjs"
   ],
   "optionalFiles": {
     "src/components/layout/AppShell.tsx": "使用 adm 标准外壳的端必须同步；声明 customShell 的端跳过，专用外壳放 components/<app>-shell/"
