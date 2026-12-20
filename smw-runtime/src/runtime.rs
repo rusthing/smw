@@ -300,13 +300,8 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
         )
         .await?;
         validate_definition_for_start(&definition)?;
-        store::redact_command_request(
-            db,
-            command_record.id,
-            serde_json::to_value(request)?,
-            &definition.variables.sensitive_paths,
-        )
-        .await?;
+        // 命令存档保持原值：重放要原样再提交一次，落库打码会把 `***` 当成用户输入。
+        // 敏感字段在读侧（command_query / audit_query）按 `sensitive_paths` 掩码。
         crate::subprocess::validate_root_start_depth(
             self,
             db,
@@ -697,13 +692,9 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                 //    数值比较直接不成立。
                 // 谁能读由可见性控制（任务详情只对办理人/主体/发起人/管理员开放）。
                 let stored_form = command.form_data.clone();
-                store::redact_command_request(
-                    db,
-                    command_record.id,
-                    serde_json::to_value(&command)?,
-                    &definition.variables.sensitive_paths,
-                )
-                .await?;
+                // 命令存档同样按原值保存：它是幂等重放的唯一依据，落库即打码会让
+                // 重放把 `***` 当成用户输入再提交一次。脱敏改在读侧——`command_query`
+                // 输出时按 `sensitive_paths` 逐字段掩码，审计同理。
                 if task_definition.claim_required && task.assignee_id != Some(actor.user_id as i64)
                 {
                     return Err(WorkflowError::TaskOperationInvalid(
@@ -1159,13 +1150,6 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
         }
         let (version, definition) =
             store::load_version_by_id(db, instance.definition_version_id).await?;
-        store::redact_command_request(
-            db,
-            command_record.id,
-            serde_json::to_value(request)?,
-            &definition.variables.sensitive_paths,
-        )
-        .await?;
         if version.definition_id != instance.definition_id {
             return Err(WorkflowError::InvalidDefinition(
                 "实例版本与定义关联不一致".into(),

@@ -361,25 +361,6 @@ pub async fn insert_command<C: ConnectionTrait>(
     find_command(db, input.app_code, input.command_id).await
 }
 
-/// 定义加载后补充自定义敏感路径；默认敏感键已在 insert_command 处理。
-pub async fn redact_command_request<C: ConnectionTrait>(
-    db: &C,
-    command_id: i64,
-    request_json: Value,
-    sensitive_paths: &[String],
-) -> Result<(), WorkflowError> {
-    if sensitive_paths.is_empty() {
-        return Ok(());
-    }
-    let mut request_json = request_json;
-    crate::redaction::redact_command_json(&mut request_json, sensitive_paths);
-    smw_command::Entity::update_many()
-        .col_expr(smw_command::Column::RequestJson, Expr::value(request_json))
-        .filter(smw_command::Column::Id.eq(command_id))
-        .exec(db)
-        .await?;
-    Ok(())
-}
 
 pub async fn finish_command<C: ConnectionTrait>(
     db: &C,
