@@ -1,4 +1,5 @@
 import { get, post, SmwApiError } from './client';
+import type { PageQuery } from '../lib/api-types';
 
 export interface JobSummary {
   id: string;
@@ -63,8 +64,10 @@ export interface JobPageQuery {
   app_code: string;
   instance_id?: string;
   status?: number;
-  limit?: number;
-  offset?: number;
+  _page?: number;
+  _size?: number;
+  /** 表头列筛选参数（`字段-op` 形式）。 */
+  [param: string]: string | number | boolean | null | undefined;
 }
 
 export type JobOperation = 'retry' | 'skip';
@@ -120,10 +123,12 @@ export interface InspectionPage {
   limit: number;
 }
 
-function withParams(path: string, values: Record<string, string | number | undefined>): string {
+function withParams(path: string, values: PageQuery): string {
   const params = new URLSearchParams();
   Object.entries(values).forEach(([key, value]) => {
-    if (value !== undefined && value !== '') params.set(key, String(value));
+    // 列筛选里的空值条件（`ey`/`ny`）是标记位，不能当空串丢掉
+    if (value === undefined || value === null || value === '') return;
+    params.set(key, String(value));
   });
   return `${path}?${params}`;
 }
@@ -149,7 +154,7 @@ export function parseInspectionPage(value: unknown): InspectionPage {
 }
 
 export const opsApi = {
-  jobPage: (query: JobPageQuery) => get<JobPage>(withParams('/smw/job/page', { ...query })),
+  jobPage: (query: JobPageQuery) => get<JobPage>(withParams('/smw/job/search/page', { ...query })),
 
   jobDetail: (appCode: string, jobId: string) => get<JobDetail>(
     `/smw/job/${encodeURIComponent(jobId)}?app_code=${encodeURIComponent(appCode)}`,

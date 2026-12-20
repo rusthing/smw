@@ -14,7 +14,9 @@ import JobTracePanel, { CopyableId } from './TraceLinks';
 import PermButton from '../auth/PermButton';
 import { usePermission } from '../auth/PermissionContext';
 import { PERM } from '../auth/permissions';
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
+import type { PageQuery } from '../lib/api-types';
 import { useLiveQuery } from '../components/query/useLiveQuery';
 
 import { Badge, Button, Hint, Input, Panel, Select, Textarea } from "@/components/ui/primitives";
@@ -52,14 +54,10 @@ const JOB_KIND: Record<number, string> = {
 
 interface QueryValues {
   app_code: string;
-  instance_id?: string;
-  status?: number;
 }
 
 interface JobFilters {
   app_code: string;
-  instance_id?: string;
-  status?: number;
 }
 
 interface OperationValues {
@@ -75,11 +73,6 @@ function jobKind(kind: number) {
   return JOB_KIND[kind] ?? `类型 ${kind}`;
 }
 
-function validId(value?: string): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed || undefined;
-}
-
 export default function OpsPage() {
   const toast = useToast();
   const { can } = usePermission();
@@ -89,6 +82,9 @@ export default function OpsPage() {
   const [operationForm] = useForm<OperationValues>();
   const [initialAppCode] = useState(() => readAppCode(APP_CODE_KEY));
   const [filters, setFilters] = useState<JobFilters>({ app_code: initialAppCode });
+  // 表头列筛选：列定义在组件后半段，这里只存值，参数由 `onColumnFiltersChange` 现算
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const columnParamsRef = useRef<PageQuery>({});
   const [rows, setRows] = useState<JobSummary[]>([]);
   const [offset, setOffset] = useState(0);
   const [jobsLoading, setJobsLoading] = useState(false);
@@ -114,7 +110,11 @@ export default function OpsPage() {
   const inspectionRequest = useRef(0);
   const detailRequest = useRef(0);
 
-  const loadJobs = useCallback(async (nextOffset: number, target: JobFilters) => {
+  const loadJobs = useCallback(async (
+    nextOffset: number,
+    target: JobFilters,
+    params: PageQuery = columnParamsRef.current,
+  ) => {
     const requestId = ++jobsRequest.current;
     setOffset(nextOffset);
     setJobsLoading(true);
@@ -122,10 +122,9 @@ export default function OpsPage() {
     try {
       const page = await opsApi.jobPage({
         app_code: target.app_code,
-        instance_id: target.instance_id,
-        status: target.status,
-        limit: PAGE_SIZE,
-        offset: nextOffset,
+        ...params,
+        _page: Math.floor(nextOffset / PAGE_SIZE) + 1,
+        _size: PAGE_SIZE,
       });
       if (requestId !== jobsRequest.current) return;
       rememberAppCode(APP_CODE_KEY, target.app_code);
@@ -202,11 +201,7 @@ export default function OpsPage() {
     } catch {
       return;
     }
-    const next: JobFilters = {
-      app_code: values.app_code.trim(),
-      instance_id: validId(values.instance_id),
-      status: values.status,
-    };
+    const next: JobFilters = { app_code: values.app_code.trim() };
     closeDetail();
     setFilters(next);
     await Promise.all([
@@ -215,14 +210,21 @@ export default function OpsPage() {
     ]);
   };
 
+  // 「筛选此实例作业」把实例 ID 落到作业表的列筛选上，与手工填的列筛选同一个口径
   const inspectInstance = (instanceId: string, appCode = filters.app_code) => {
-    const next = { ...filters, app_code: appCode, instance_id: instanceId };
-    queryForm.setFieldsValue({ app_code: appCode, instance_id: instanceId });
+    const nextFilters: ColumnFilterValues = {
+      ...columnFilters, instance_id: { kind: 'text', text: instanceId },
+    };
+    const params = specColumnFilterParams(jobColumns, nextFilters);
+    columnParamsRef.current = params;
+    setColumnFilters(nextFilters);
+    queryForm.setFieldsValue({ app_code: appCode });
     if (appCode !== filters.app_code && canInspection) {
       void loadInspection(appCode, heartbeatTimeout);
     }
+    const next: JobFilters = { app_code: appCode };
     setFilters(next);
-    if (canJobs) void loadJobs(0, next);
+    if (canJobs) void loadJobs(0, next, params);
   };
 
   const changeHeartbeat = (value: number) => {
@@ -287,43 +289,72 @@ export default function OpsPage() {
 
   const jobColumns: SpecColumn<JobSummary>[] = [
     {
-      key: 'job', title: '作业 / 动作', width: 210, fixed: 'left',
-      render: (_, job) => <div className="flex flex-col gap-2">
-        <a onClick={() => openDetail(job)} className="smw-id text-accent hover:underline">{job.id}</a>
-        <span className="text-muted smw-ellipsis">{job.action_id || '未关联动作'}</span>
-      </div>,
+      key: 'id', title: '作业', dataIndex: 'id', width: 190, fixed: 'left',
+      filter: { field: 'id', type: 'id', placeholder: '作业 ID' },
+      render: (id: string, job) => <a onClick={() => openDetail(job)} className="smw-id text-accent hover:underline">{id}</a>,
     },
     {
-      key: 'instanceKind', title: '实例 / 类型', width: 175,
-      render: (_, job) => <div className="flex flex-col gap-2">
-        <MonoText value={job.instance_id} />
-        <span className="text-muted">{jobKind(job.kind)}</span>
-      </div>,
+      key: 'action_id', title: '动作', dataIndex: 'action_id', width: 170,
+      filter: { field: 'action_id', type: 'text', placeholder: '动作 ID' },
+      render: (value?: string) => value || <span className="text-muted">未关联动作</span>,
     },
-    { key: 'status', title: '状态', dataIndex: 'status', width: 105, render: jobStatus },
+    {
+      key: 'instance_id', title: '实例', dataIndex: 'instance_id', width: 190,
+      filter: { field: 'instance_id', type: 'id', placeholder: '实例 ID' },
+      render: (id: string) => <MonoText value={id} />,
+    },
+    {
+      key: 'kind', title: '类型', dataIndex: 'kind', width: 120,
+      // 列名是 `job_kind`
+      filter: {
+        field: 'job_kind', type: 'number', required: true,
+        options: Object.entries(JOB_KIND).map(([value, text]) => ({ value, label: text })),
+      },
+      render: (kind: number) => jobKind(kind),
+    },
+    {
+      key: 'status', title: '状态', dataIndex: 'status', width: 105,
+      // 列名是 `job_status`
+      filter: {
+        field: 'job_status', type: 'number', required: true,
+        options: Object.entries(JOB_STATUS).map(([value, meta]) => ({ value, label: meta.text })),
+      },
+      render: jobStatus,
+    },
     {
       key: 'attempts', title: '尝试', width: 85,
       render: (_, job) => <span>{job.attempt_count} / {job.max_attempts}</span>,
     },
     {
-      key: 'schedule', title: '下次执行 / 租约', width: 190,
-      render: (_, job) => <div className="flex flex-col gap-2">
-        <span className="smw-compact-time">下次：{formatMs(job.next_attempt_ms)}</span>
-        <span className="text-muted smw-compact-time">
-          {job.lease_owner ? `${job.lease_owner} · ` : ''}{formatMs(job.lease_until_ms)}
-        </span>
-      </div>,
+      key: 'next_attempt_ms', title: '下次执行', dataIndex: 'next_attempt_ms', width: 185,
+      filter: { field: 'next_attempt_ms', type: 'datetime', precision: 'datetime' },
+      render: (value?: number | null) => <span className="smw-compact-time">{formatMs(value)}</span>,
     },
     {
-      key: 'lastError', title: '最近错误', width: 210, ellipsis: true,
-      render: (_, job) => job.error_class || job.error_detail
+      key: 'lease_owner', title: '租约持有者', dataIndex: 'lease_owner', width: 150,
+      filter: { field: 'lease_owner', type: 'text', exact: true, placeholder: '租约持有者' },
+      render: (value?: string | null) => value || '-',
+    },
+    {
+      key: 'lease_until_ms', title: '租约截止', dataIndex: 'lease_until_ms', width: 185,
+      filter: { field: 'lease_until_ms', type: 'datetime', precision: 'datetime' },
+      render: (value?: number | null) => <span className="smw-compact-time">{formatMs(value)}</span>,
+    },
+    {
+      key: 'error_class', title: '最近错误', dataIndex: 'error_class', width: 210, ellipsis: true,
+      filter: { field: 'error_class', type: 'text', placeholder: '错误类型' },
+      render: (value: string | null | undefined, job) => (value || job.error_detail)
         ? <div className="flex smw-error-cell flex-col gap-2">
-          <span className="text-danger">{job.error_class || '执行失败'}</span>
+          <span className="text-danger">{value || '执行失败'}</span>
           <span className="text-muted truncate">{job.error_detail || '-'}</span>
         </div>
         : <span className="text-muted">-</span>,
     },
-    { key: 'createMs', title: '创建时间', dataIndex: 'create_ms', width: 175, render: formatMs },
+    {
+      key: 'create_ms', title: '创建时间', dataIndex: 'create_ms', width: 175,
+      filter: { field: 'create_ms', type: 'datetime', precision: 'datetime' },
+      render: formatMs,
+    },
     {
       title: '操作', key: 'actions', width: 180, fixed: 'right',
       render: (_, job) => <div className="flex flex-row gap-2">
@@ -435,6 +466,14 @@ export default function OpsPage() {
     },
   ];
 
+  // 列筛选变化即回第一页重查；参数现算，避免把 columns 放进 effect 依赖
+  const onColumnFiltersChange = (next: ColumnFilterValues) => {
+    setColumnFilters(next);
+    const params = specColumnFilterParams(jobColumns, next);
+    columnParamsRef.current = params;
+    void loadJobs(0, filters, params);
+  };
+
   return (
     <div className="flex smw-console-stack flex-col gap-2">
       {canJobs && <Panel className="smw-query-card">
@@ -448,17 +487,6 @@ export default function OpsPage() {
             rules={[{ required: true, whitespace: true, message: '请输入应用域' }]}
           >
             <Input placeholder="demo" maxLength={64}/>
-          </Form.Item>
-          <Form.Item
-            name="instance_id" label="实例 ID"
-            rules={[{ pattern: /^\d+$/, message: '实例 ID 必须为纯数字字符串' }]}
-          >
-            <Input placeholder="精确匹配" className="smw-id-input"/>
-          </Form.Item>
-          <Form.Item name="status" label="作业状态">
-            <Select placeholder="全部状态" className="smw-status-select">{(Object.entries(JOB_STATUS).map(([value, meta]) => ({
-                value: Number(value), label: meta.text,
-              }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
           </Form.Item>
         </Form>
         <span className="text-muted smw-console-note">
@@ -510,6 +538,8 @@ export default function OpsPage() {
         <SpecTable<JobSummary>
           pageKey="smw-jobs"
           rowKey="id" columns={jobColumns}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={onColumnFiltersChange}
           dataSource={rows} loading={jobsLoading}
           minWidth={1280} pagination={false}
           onReload={() => void loadJobs(offset, filters)}
