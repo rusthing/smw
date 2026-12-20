@@ -1,4 +1,5 @@
 import { get, post } from './client';
+import type { PageQuery } from '../lib/api-types';
 import type {
   CommandPage, CommandRecord, CommandResult, CompensationCreateResult, CompensationOperation,
   CompensationPage, DefinitionPage, DefinitionVersionPage, EndpointPage, HistoryPage, InstanceAdminAction,
@@ -64,7 +65,15 @@ export const workflowApi = {
     post<unknown>(`/smw/definition/${encodeURIComponent(definitionId)}/enabled`, { app_code: appCode, enabled, reason }),
   deleteDefinition: (appCode: string, definitionId: string, reason: string) =>
     post<unknown>(`/smw/definition/${encodeURIComponent(definitionId)}/delete`, { app_code: appCode, reason }),
-  endpoints: (appCode: string) => get<EndpointPage>(`/smw/endpoint/page?app_code=${encodeURIComponent(appCode)}&limit=100`),
+  endpoints: (appCode: string, params: PageQuery = {}) => {
+    const query = new URLSearchParams({ app_code: appCode });
+    Object.entries(params).forEach(([key, value]) => {
+      // 列筛选的空值条件是标记位（`ey`/`ny`），不能当空串丢掉
+      if (value === undefined || value === null || value === '') return;
+      query.set(key, String(value));
+    });
+    return get<EndpointPage>(`/smw/endpoint/search/page?${query}`);
+  },
   saveEndpoint: (input: {
     app_code: string; endpoint_code: string; name: string; base_url: string;
     auth_type: number; secret_ref?: string; header_allowlist: string[];

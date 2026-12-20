@@ -75,7 +75,7 @@ pub async fn search_endpoints(
         ],
     );
     let (page, size) = search.page_size();
-    let mut select = smw_endpoint::Entity::find()
+    let select = smw_endpoint::Entity::find()
         .filter(smw_endpoint::Column::AppCode.eq(app_code.trim()))
         .filter(search.condition.clone());
     let total = select.clone().count(db.as_ref()).await.map_err(http_db)?;

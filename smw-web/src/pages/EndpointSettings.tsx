@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, RefreshCw, Save } from 'lucide-react';
 import { workflowApi } from '../api/workflow';
 import type { EndpointSummary } from '../api/types';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
+import type { PageQuery } from '../lib/api-types';
 
 import { Badge, Button, Input, NumberInput, Panel, Select, Textarea } from "@/components/ui/primitives";
 
@@ -33,12 +35,15 @@ export default function EndpointSettings({ appCode }: { appCode: string }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<EndpointSummary>();
+  // 表头列筛选：列定义在组件后半段，这里只存值，参数由 `onColumnFiltersChange` 现算
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const columnParamsRef = useRef<PageQuery>({});
 
-  const refresh = async () => {
+  const refresh = async (params: PageQuery = columnParamsRef.current) => {
     if (!appCode) return;
     setLoading(true);
     try {
-      setItems((await workflowApi.endpoints(appCode)).items);
+      setItems((await workflowApi.endpoints(appCode, params)).items);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -134,14 +139,40 @@ export default function EndpointSettings({ appCode }: { appCode: string }) {
   };
 
   const columns: SpecColumn<EndpointSummary>[] = [
-    { key: 'name', title: '端点', dataIndex: 'name', render: (name: string, row) => <Button variant="ghost" onClick={() => edit(row)} className="text-accent">{name}</Button> },
-    { key: 'endpoint_code', title: 'code', dataIndex: 'endpoint_code' },
-    { key: 'base_url', title: 'Base URL', dataIndex: 'base_url', ellipsis: true },
-    { key: 'secret_ref', title: '认证引用', dataIndex: 'secret_ref', ellipsis: true, render: (value?: string) => value || '-' },
+    {
+      key: 'name', title: '端点', dataIndex: 'name',
+      filter: { field: 'name', type: 'text', required: true, placeholder: '端点名称' },
+      render: (name: string, row) => <Button variant="ghost" onClick={() => edit(row)} className="text-accent">{name}</Button>,
+    },
+    {
+      key: 'endpoint_code', title: 'code', dataIndex: 'endpoint_code',
+      filter: { field: 'endpoint_code', type: 'text', required: true, placeholder: 'endpoint_code' },
+    },
+    {
+      key: 'base_url', title: 'Base URL', dataIndex: 'base_url', ellipsis: true,
+      filter: { field: 'base_url', type: 'text', required: true, placeholder: 'Base URL' },
+    },
+    {
+      key: 'secret_ref', title: '认证引用', dataIndex: 'secret_ref', ellipsis: true,
+      filter: { field: 'secret_ref', type: 'text', placeholder: '密钥引用' },
+      render: (value?: string) => value || '-',
+    },
     { key: 'limits', title: '超时/响应上限', width: 180, render: (_, row) => `${row.timeout_ms} ms / ${row.max_response_bytes} B` },
-    { key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80, render: (enabled: boolean) => <Badge tone="neutral">{enabled ? '启用' : '停用'}</Badge> },
+    {
+      key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80,
+      filter: { field: 'enabled', type: 'boolean' },
+      render: (enabled: boolean) => <Badge tone="neutral">{enabled ? '启用' : '停用'}</Badge>,
+    },
     { key: 'actions', title: '操作', width: 90, render: (_, row) => <PermButton size="small" type="link" perm={PERM.endpointEnabled} onClick={() => toggle(row)}>{row.enabled ? '停用' : '启用'}</PermButton> },
   ];
+
+  // 列筛选变化即回第一页重查；参数现算，避免把 columns 放进 effect 依赖
+  const onColumnFiltersChange = (next: ColumnFilterValues) => {
+    setColumnFilters(next);
+    const params = specColumnFilterParams(columns, next);
+    columnParamsRef.current = params;
+    void refresh(params);
+  };
 
   return <Panel title="HTTP 接入配置" actions={<div className="flex flex-row gap-2">
     <Button variant="secondary" size="sm" icon={<RefreshCw className="size-3.5" aria-hidden />} aria-label="刷新接入配置" title="刷新接入配置" onClick={() => void refresh()}/>
@@ -154,6 +185,8 @@ export default function EndpointSettings({ appCode }: { appCode: string }) {
       pageKey="smw-endpoint-settings"
       rowKey="id"
       columns={columns}
+      columnFilters={columnFilters}
+      onColumnFiltersChange={onColumnFiltersChange}
       dataSource={items}
       loading={loading}
       pagination={false}
