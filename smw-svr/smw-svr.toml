@@ -95,14 +95,6 @@ stuck-instance-ms = 600000
 # [web]
 # port = 9015
 
-# 身份头签名校验：带 `X-User-Id` / `X-Session-Id` 的请求必须带有效签名，否则 401。
-# 两把密钥都只从环境变量读，配置里只登记变量名：
-#   GATEWAY_IDENTITY_KEY  —— 网关验签后签的身份；所有服务都拿它来验。
-#   INTERNAL_IDENTITY_KEY —— 服务间调用自己的内部身份（feign 客户端自动附签）。
-#
-# 服务侧也判的原因：这两个头只是「我代表谁」的自述，能连到本进程端口的人都能自己写。
-# 部署顺序：① 网关配好 GATEWAY_IDENTITY_KEY 并重启；② 所有服务注入上面两个环境变量；
-# ③ 再发布本服务。反序会让登录请求 401。
-[web.identity]
-mode = "enforce"
-keys-env = ["INTERNAL_IDENTITY_KEY"]
+# 身份头校验不在服务侧开启：平台模型是「网关是唯一强鉴权点」，
+# 网关在入口无条件剥掉客户端自带的 X-User-Id / X-Session-Id。
+# 服务端口要收窄面用网络分段（overlay 只放网关与业务服务），不在每个服务里配共享密钥。
