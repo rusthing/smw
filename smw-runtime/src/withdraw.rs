@@ -89,7 +89,7 @@ async fn scan_tasks<DB: ConnectionTrait>(
         .collect();
     let handled = tasks
         .iter()
-        .any(|task| task.task_status == TASK_STATUS_DONE && task.handled_by.is_some());
+        .any(|task| is_third_party_decision(task.task_status, task.handled_by, initiator_id));
 
     let mut targets: Vec<String> = Vec::new();
     let mut pending_task_names: Vec<String> = Vec::new();
@@ -103,10 +103,9 @@ async fn scan_tasks<DB: ConnectionTrait>(
             .all(db)
             .await?;
         // 本人待办也算「单据在本人手上」：申请人环节被退回后，主体就是发起人自己。
-        if subjects
-            .iter()
-            .any(|subject| subject.subject_kind == 1 && subject.subject_id == initiator_id.to_string())
-        {
+        if subjects.iter().any(|subject| {
+            subject.subject_kind == 1 && subject.subject_id == initiator_id.to_string()
+        }) {
             initiator_holds_task = true;
         }
         pending_task_names.push(task.task_name.clone());
@@ -142,7 +141,10 @@ pub async fn inspect_withdrawable<DB: ConnectionTrait>(
     let blocked = if !is_initiator {
         Some("只有发起人本人可以撤回".to_string())
     } else if !matches!(instance.instance_status, 1 | 2 | 7) {
-        Some(format!("流程已结束（状态 {}），无需撤回", instance.instance_status))
+        Some(format!(
+            "流程已结束（状态 {}），无需撤回",
+            instance.instance_status
+        ))
     } else {
         let scan = scan_tasks(db, instance, instance.creater_id).await?;
         check_withdraw_allowed(scan.handled, scan.initiator_holds_task)
@@ -155,6 +157,16 @@ pub async fn inspect_withdrawable<DB: ConnectionTrait>(
         "allowed": blocked.is_none(),
         "blocked_reason": blocked,
     }))
+}
+
+/// 一条已完成任务是否算「有第三方签过字」。
+///
+/// 发起人提交申请时，引擎会给发起环节落一条 `status=3, handled_by=发起人本人` 的任务；
+/// 那是**本人提交动作**，不是审批意见，不能算进「有人审过」——否则任何单据一提交就
+/// 永远撤不回来。系统自动完成的任务（`handled_by=None`）同理不算。
+fn is_third_party_decision(task_status: i16, handled_by: Option<i64>, initiator_id: i64) -> bool {
+    task_status == TASK_STATUS_DONE
+        && matches!(handled_by, Some(handled) if handled != initiator_id)
 }
 
 /// 撤回闸门：已有人签过字、单据又不在本人手上时不许撤回。
@@ -258,13 +270,12 @@ pub async fn execute_withdraw<C: Clock, I: IdGenerator, DB: ConnectionTrait>(
         command.reason.trim().to_string()
     };
 
-    let active_states: Vec<String> =
-        serde_json::from_value::<crate::smw_core::engine::MachineSnapshot>(
-            instance.current_state_json.clone(),
-        )?
-        .active
-        .into_iter()
-        .collect();
+    let active_states: Vec<String> = serde_json::from_value::<
+        crate::smw_core::engine::MachineSnapshot,
+    >(instance.current_state_json.clone())?
+    .active
+    .into_iter()
+    .collect();
 
     let changed = smw_instance::Entity::update_many()
         .col_expr(
@@ -292,10 +303,7 @@ pub async fn execute_withdraw<C: Clock, I: IdGenerator, DB: ConnectionTrait>(
             smw_instance::Column::Revision,
             Expr::value(instance.revision + 1),
         )
-        .col_expr(
-            smw_instance::Column::UpdateMs,
-            Expr::value(now),
-        )
+        .col_expr(smw_instance::Column::UpdateMs, Expr::value(now))
         .col_expr(
             smw_instance::Column::UpdaterId,
             Expr::value(actor.user_id as i64),
@@ -315,7 +323,10 @@ pub async fn execute_withdraw<C: Clock, I: IdGenerator, DB: ConnectionTrait>(
     for state_id in &active_states {
         crate::timers::cancel_state_timers(db, instance.id, state_id, now).await?;
         smw_task::Entity::update_many()
-            .col_expr(smw_task::Column::TaskStatus, Expr::value(TASK_STATUS_CANCELLED))
+            .col_expr(
+                smw_task::Column::TaskStatus,
+                Expr::value(TASK_STATUS_CANCELLED),
+            )
             .col_expr(smw_task::Column::UpdateMs, Expr::value(now))
             .filter(smw_task::Column::InstanceId.eq(instance.id))
             .filter(smw_task::Column::StateId.eq(state_id.as_str()))
@@ -441,5 +452,16 @@ mod tests {
         // 错误文案必须给出两条出路，否则调用方只能猜。
         assert!(error.contains("退回到发起人"));
         assert!(error.contains("终止"));
+    }
+
+    #[test]
+    fn initiator_self_submit_is_not_a_signature() {
+        // 发起人自己提交申请落的那条 task（status=3、handled_by=本人）不算别人签过字。
+        assert!(!is_third_party_decision(3, Some(2), 2));
+        // 别人审过才算。
+        assert!(is_third_party_decision(3, Some(7), 2));
+        // 未完成、系统自动完成（handled_by=None）都不算。
+        assert!(!is_third_party_decision(1, None, 2));
+        assert!(!is_third_party_decision(3, None, 2));
     }
 }
