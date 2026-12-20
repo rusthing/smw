@@ -169,6 +169,11 @@ mod tests {
         if path == "/smw/instance/mine/page" {
             return ("012002002", "query");
         }
+        // 审批链是办理界面上的一部分：谁在办这单，就必须能看前面环节的意见，
+        // 所以挂人工任务权限，而不是流程实例管理权限。
+        if path.ends_with("/approval-chain") {
+            return ("012002002", "query");
+        }
         if path.starts_with("/smw/instance/") {
             return match (method, path) {
                 ("POST", "/smw/instance/start") => ("012002001", "add"),

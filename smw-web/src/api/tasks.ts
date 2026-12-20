@@ -1,5 +1,5 @@
 import { get, post } from './client';
-import type { TaskCommandResult, TaskDetail, TaskPage } from './types';
+import type { ApprovalChain, TaskCommandResult, TaskDetail, TaskPage } from './types';
 
 export type TaskStatusFilter = 'candidate' | 'claimed' | 'all';
 export type TaskOperation =
@@ -96,6 +96,11 @@ export const taskApi = {
   complete: (instanceId: string, taskId: string, input: TaskCompleteInput) => post<TaskCommandResult>(
     `/smw/instance/${encodeURIComponent(instanceId)}/task/${encodeURIComponent(taskId)}/complete`,
     input,
+  ),
+
+  /** 整单审批链：这单前面谁批了、意见是什么、填了什么。 */
+  approvalChain: (appCode: string, instanceId: string) => get<ApprovalChain>(
+    `/smw/instance/${encodeURIComponent(instanceId)}/approval-chain?app_code=${encodeURIComponent(appCode)}`,
   ),
 
   /** 可退回环节：本实例已办理过的人工环节，最近办理过的排前面。 */

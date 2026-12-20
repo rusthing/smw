@@ -418,3 +418,46 @@ export interface TaskCommandResult {
   flow?: unknown;
   replayed?: boolean;
 }
+
+/** 审批链节点：以已办理的任务为主干，退回/催办等动作做旁支。 */
+export interface ApprovalChainNode {
+  kind: 'start' | 'task' | 'action' | 'end';
+  at_ms: number;
+  title: string;
+  /** kind=start */
+  actor_id?: string;
+  business_key?: string;
+  process_key?: string;
+  /** kind=task */
+  task_id?: string;
+  task_definition_id?: string;
+  state_id?: string;
+  round_no?: number;
+  status?: number;
+  status_text?: string;
+  result?: number | null;
+  result_text?: string | null;
+  claimed_ms?: number | null;
+  handled_ms?: number | null;
+  comment?: string | null;
+  form?: unknown;
+  subjects?: string[];
+  /** kind=action */
+  action?: string;
+  reason?: string | null;
+  /** kind=end */
+  reason_text?: string;
+}
+
+export interface ApprovalChain {
+  instance_id: string;
+  app_code: string;
+  process_key: string;
+  business_key?: string | null;
+  definition_version: number;
+  status: number;
+  status_text: string;
+  started_ms: number;
+  ended_ms?: number | null;
+  nodes: ApprovalChainNode[];
+}

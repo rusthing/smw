@@ -39,6 +39,7 @@
 {"m":"GET","p":"/smw/instance/{id}/compensations","a":"authz","g":"012003006","o":"query"}
 {"m":"POST","p":"/smw/instance/{id}/event","a":"authz","g":"012002001","o":"modify"}
 {"m":"GET","p":"/smw/instance/{id}/history","a":"authz","g":"012002001","o":"query"}
+{"m":"GET","p":"/smw/instance/{id}/approval-chain","a":"authz","g":"012002002","o":"query"}
 {"m":"GET","p":"/smw/instance/{id}/links","a":"authz","g":"012002001","o":"query"}
 {"m":"POST","p":"/smw/instance/{id}/migrate-version","a":"authz","g":"012003005","o":"modify"}
 {"m":"GET","p":"/smw/instance/{id}/migration/dry-run","a":"authz","g":"012003005","o":"query"}

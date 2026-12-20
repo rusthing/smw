@@ -7,7 +7,7 @@ use crate::web::ctrl::{
     add_sign, admin_reassign, admin_return_task, app_grant_page, audit_page, cancel_instance,
     claim_task, complete_task, confirm_compensation, create_compensations, definition_page,
     definition_version_detail, definition_versions, delegate_page, delegate_task,
-    delete_definition, diff_definition, endpoint_page, get_command, get_instance, history,
+    approval_chain, delete_definition, diff_definition, endpoint_page, get_command, get_instance, history,
     inbox_counts, inbox_page, inspection_page, job_detail, job_page, list_compensations,
     list_instance_links, migrate_instance, migration_dry_run, page_commands, page_instances,
     page_my_instances,
@@ -92,6 +92,10 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     RouteSpec {
         method: "GET",
         template: "/smw/instance/{id}/history",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/instance/{id}/approval-chain",
     },
     RouteSpec {
         method: "GET",
@@ -315,6 +319,10 @@ static SMW_ROUTES: fn() -> Router = || {
         .route("/smw/command/{id}", get(get_command))
         .route("/smw/instance/{id}", get(get_instance))
         .route("/smw/instance/{id}/history", get(history))
+        .route(
+            "/smw/instance/{id}/approval-chain",
+            get(approval_chain),
+        )
         .route(
             "/smw/instance/{id}/migration/dry-run",
             get(migration_dry_run),

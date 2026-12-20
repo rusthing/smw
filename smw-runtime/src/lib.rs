@@ -36,6 +36,7 @@
 //! 或显式调用 `start_in_transaction` 等自行管理事务的便捷方法。
 
 pub mod action_template;
+pub mod approval_chain;
 pub mod action_worker;
 pub mod actor;
 pub mod admin;

@@ -7,6 +7,7 @@ use serde_json::Value;
 use smw_api::dto::{
     CommandDetailQuery, CommandPageQuery, HistoryQuery, InstanceQuery, MyInstanceQuery,
 };
+use smw_runtime::approval_chain::approval_chain as load_approval_chain;
 use smw_runtime::command_query::{CommandFilter, command_detail, command_page};
 use smw_runtime::query::{
     InstanceFilter, instance_detail, instance_page_filtered, my_instance_page,
@@ -197,4 +198,34 @@ pub async fn history(
     .await
     .map_err(http_error)?;
     Ok(Json(Ro::success("查询成功".into()).extra(Some(value))))
+}
+
+/// 整单审批链：办理界面上「这单前面谁批了、意见是什么、填了什么」。
+///
+/// 与 `/history` 分工明确：那条给运维回放每一步引擎转移（守卫轨迹、变量差异），
+/// 挂流程实例管理权限；这条是业务视图，只讲环节、办理人、结论、意见、表单，
+/// 挂人工任务权限，可见性与任务详情同一把尺子。
+#[utoipa::path(
+    get,
+    path = "/smw/instance/{id}/approval-chain",
+    params(
+        HistoryQuery,
+        ("id" = String, Path, description = "实例 ID")
+    ),
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn approval_chain(
+    headers: HeaderMap,
+    Path(id): Path<U64>,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let value = load_approval_chain(db.as_ref(), &query.app_code, id.value() as i64, &actor)
+        .await
+        .map_err(http_error)?;
+    Ok(Json(Ro::success("审批链查询成功".into()).extra(Some(value))))
 }

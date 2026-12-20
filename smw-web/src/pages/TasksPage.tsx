@@ -7,7 +7,7 @@ import { SmwApiError } from '../api/client';
 import { createCommandId, taskApi } from '../api/tasks';
 import type { TaskOperation, TaskReturnTarget, TaskStatusFilter } from '../api/tasks';
 import type {
-  TaskAudit, TaskDetail, TaskSubject, TaskSummary,
+  ApprovalChain, TaskAudit, TaskDetail, TaskSubject, TaskSummary,
 } from '../api/types';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
@@ -15,6 +15,7 @@ import { SpecTable, type SpecColumn } from '../components/SpecTable';
 import { useLiveQuery } from '../components/query/useLiveQuery';
 import SchemaForm from '../components/form/SchemaForm';
 import DelegateRulesPanel from './DelegateRulesPanel';
+import { chainEntries } from './approvalChainModel';
 import {
   compactForm, initialFormValue, isFormSchema, parseViolations, toErrorMap, validateForm,
 } from '../lib/form-schema';
@@ -177,6 +178,8 @@ export default function TasksPage() {
   const [error, setError] = useState<string>();
   const [detail, setDetail] = useState<TaskDetail>();
   const [detailLoading, setDetailLoading] = useState(false);
+  const [chain, setChain] = useState<ApprovalChain>();
+  const [chainLoading, setChainLoading] = useState(false);
   const [activeTask, setActiveTask] = useState<TaskLike>();
   const [drawerTask, setDrawerTask] = useState<TaskLike>();
   const [completeOpen, setCompleteOpen] = useState(false);
@@ -196,6 +199,28 @@ export default function TasksPage() {
   const busyRef = useRef(false);
   const commandStore = useTaskCommands();
   const detailRequest = useRef(0);
+  const chainRequest = useRef(0);
+
+  /**
+   * 审批链是辅助信息：拉失败只提示一句，不能挡住签收/办理。
+   * 用独立请求序号，避免连点两条任务时旧响应盖住新单的链条。
+   */
+  const loadChain = useCallback(async (instanceId: string, appCodeValue: string) => {
+    const requestId = ++chainRequest.current;
+    setChainLoading(true);
+    try {
+      const next = await taskApi.approvalChain(appCodeValue, instanceId);
+      if (requestId === chainRequest.current) setChain(next);
+    } catch (cause) {
+      if (requestId === chainRequest.current) {
+        setChain(undefined);
+        toast.info(`审批链读取失败：${errorText(cause)}`);
+      }
+    } finally {
+      if (requestId === chainRequest.current) setChainLoading(false);
+    }
+  }, [toast]);
+
   const listRequest = useRef(0);
 
   const load = useCallback(async (nextOffset = 0, overrides: LoadOverrides = {}) => {
@@ -259,12 +284,14 @@ export default function TasksPage() {
     if (!taskId) return;
     const requestId = ++detailRequest.current;
     setDetail(undefined);
+    setChain(undefined);
     setDetailLoading(true);
     void taskApi.detail(targetApp, taskId)
       .then((next) => {
         if (requestId !== detailRequest.current) return;
         setDrawerTask(next.task);
         setDetail(next);
+        void loadChain(next.task.instance_id, targetApp);
       })
       .catch((cause) => {
         if (requestId === detailRequest.current) toast.error(errorText(cause));
@@ -276,6 +303,7 @@ export default function TasksPage() {
 
   const refreshAfterCommand = useCallback(async (taskId: string) => {
     if (detail?.task.id === taskId) {
+      void loadChain(detail.task.instance_id, appCode);
       try {
         setDetail(await taskApi.detail(appCode, taskId));
       } catch (cause) {
@@ -283,7 +311,7 @@ export default function TasksPage() {
       }
     }
     await load(offset);
-  }, [appCode, detail?.task.id, load, offset]);
+  }, [appCode, detail?.task.id, detail?.task.instance_id, load, loadChain, offset]);
 
   const runOperation = async (
     task: TaskLike,
@@ -356,7 +384,9 @@ export default function TasksPage() {
     const requestId = ++detailRequest.current;
     setDrawerTask(task);
     setDetail(undefined);
+    setChain(undefined);
     setDetailLoading(true);
+    void loadChain(task.instance_id, appCode);
     try {
       const next = await taskApi.detail(appCode, task.id);
       if (requestId === detailRequest.current) setDetail(next);
@@ -369,6 +399,9 @@ export default function TasksPage() {
 
   const closeDetail = () => {
     detailRequest.current += 1;
+    chainRequest.current += 1;
+    setChain(undefined);
+    setChainLoading(false);
     setDetail(undefined);
     setDrawerTask(undefined);
     setDetailLoading(false);
@@ -765,6 +798,29 @@ export default function TasksPage() {
           {detail?.task.form_data !== undefined && detail.task.form_data !== null && <Panel title="表单数据">
             <pre className="smw-json-view">{JSON.stringify(detail.task.form_data, null, 2)}</pre>
           </Panel>}
+
+          <Panel title="整单审批链">
+            {chainLoading && !chain && <Spinner label="加载审批链" />}
+            {!chainLoading && !chain && <span className="text-muted">审批链暂不可用</span>}
+            {chain && chainEntries(chain.nodes).length > 0 && <Timeline
+              items={chainEntries(chain.nodes).map((entry) => ({
+                key: entry.key,
+                tone: entry.tone,
+                children: <div className="smw-audit-item">
+                  <div className="flex flex-row flex-wrap gap-2">
+                    <span className="font-medium text-ink">{entry.title}</span>
+                    {entry.current && <Badge tone="info">当前</Badge>}
+                    {entry.actor && <span className="text-muted">办理人 {entry.actor}</span>}
+                    {entry.stateText && <Badge tone={entry.tone === 'danger' ? 'danger' : entry.tone === 'success' ? 'success' : 'neutral'}>{entry.stateText}</Badge>}
+                    <span className="text-muted">{formatMs(entry.atMs)}</span>
+                  </div>
+                  {entry.note && <div><span className="text-muted">意见：{entry.note}</span></div>}
+                  {entry.form !== undefined && <pre className="smw-json-view smw-audit-json">{JSON.stringify(entry.form, null, 2)}</pre>}
+                </div>,
+              }))}
+            />}
+            {chain && chainEntries(chain.nodes).length === 0 && <span className="text-muted">暂无环节记录</span>}
+          </Panel>
 
           <Panel title="审批记录">
             {detail?.audits.length ? <Timeline
