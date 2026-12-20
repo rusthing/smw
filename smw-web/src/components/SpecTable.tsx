@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight, Columns3, Maximize2, Minimize2, RefreshCw } 
 import { Button, EmptyState, LoadingBlock } from "@/components/ui/primitives";
 import type { ColumnType, TablePaginationConfig, TableProps } from "./table-types";
 import {
-  activeColumnFilters, buildColumnFilterParams,
+  activeColumnFilters, buildColumnFilterParams, filterRowsByColumnFilters,
 } from "./crud/column-filter";
 import type { ColumnFilterType, ColumnFilterValues, ColumnFilterableColumn } from "./crud/column-filter";
 import { ColumnFilterTrigger } from "./crud/column-filter-panel";
@@ -86,7 +86,10 @@ export function specFilterableColumns<T>(
       column: {
         key,
         label: typeof column.title === "string" ? column.title : key,
-        type: def.type ?? "text",
+        // 列自己的 `type` 要透传：开关列（`toggle`）通常不写 `type`，靠 `toggle` 判定布尔，
+        // 这里若一律兜底成 "text"，「启用」这类列就退化成文本框，等于没有开关列筛选。
+        type: def.type ?? (column.type as ColumnFilterType | undefined),
+        toggle: column.toggle,
         sortKey,
         filter: column.filter,
       },
@@ -809,3 +812,24 @@ export function SpecTable<T extends object>({
 }
 
 export default SpecTable;
+
+/**
+ * 本地行过滤：直接吃 `SpecColumn` 声明，判定仍走 `crud/column-filter` 那一套。
+ *
+ * 客户端已全量取数的表（桌面宿主这类一次拉全的列表）用它：表头漏斗改 `columnFilters`，
+ * 这里出结果，不经过后端。`read` 缺省按列 key 取同名字段；派生列（地址展开、计数）传 `read`。
+ */
+export function filterSpecRows<T extends object>(
+  rows: readonly T[],
+  columns: SpecColumn<T>[],
+  values: ColumnFilterValues,
+  read?: (row: T, key: string) => unknown,
+): T[] {
+  const filterable = specFilterableColumns(columns).map((item) => item.column);
+  return filterRowsByColumnFilters(
+    rows,
+    filterable,
+    values,
+    read ? (row, column) => read(row, String(column.key)) : undefined,
+  );
+}

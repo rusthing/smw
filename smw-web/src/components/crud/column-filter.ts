@@ -9,7 +9,7 @@
  */
 
 import type { PageQuery } from "@/lib/api-types";
-import { formatRangeText, rangeValueToMs } from "@/lib/date-range";
+import { formatRangeText, parseRangeValue, rangeValueToMs } from "@/lib/date-range";
 import { toSnakeCase } from "./column-sort";
 import type { CrudDateRange, CrudFilterOption } from "./filters";
 
@@ -87,7 +87,8 @@ export interface ResolvedColumnFilter {
 
 /** `buildColumnFilterParams` / `hasActiveColumnFilters` 只需要列上的这几个字段，避免依赖整个 CrudColumn。 */
 export interface ColumnFilterableColumn {
-  key: string;
+  /** 列的键；与 `ColumnType.key` 同口径（数字 key 也允许，内部按字符串处理）。 */
+  key: string | number;
   label?: string;
   type?: ColumnFilterType;
   sortKey?: string;
@@ -122,7 +123,7 @@ export function resolveColumnFilter(
           ? "date"
           : "text";
   const numericLike = type === "number" || type === "datetime" || type === "date" || booleanLike;
-  const field = def.field ?? column.sortKey ?? toSnakeCase(column.key);
+  const field = def.field ?? column.sortKey ?? toSnakeCase(String(column.key));
   const allowEmpty =
     def.required === undefined
       ? !(kind === "boolean" || context?.requiredFields?.has(toSnakeCase(field)))
@@ -167,7 +168,7 @@ export function hasActiveColumnFilters(
   values: ColumnFilterValues,
 ): boolean {
   return columns.some(
-    (column) => resolveColumnFilter(column) !== null && isColumnFilterActive(values[column.key]),
+    (column) => resolveColumnFilter(column) !== null && isColumnFilterActive(values[String(column.key)]),
   );
 }
 
@@ -179,9 +180,9 @@ export function activeColumnFilters(
   const result: { key: string; label: string }[] = [];
   for (const column of columns) {
     if (!resolveColumnFilter(column)) continue;
-    const text = describeColumnFilter(column, values[column.key]);
+    const text = describeColumnFilter(column, values[String(column.key)]);
     if (!text) continue;
-    result.push({ key: column.key, label: `${column.label ?? column.key}${text}` });
+    result.push({ key: String(column.key), label: `${column.label ?? column.key}${text}` });
   }
   return result;
 }
@@ -217,7 +218,7 @@ export function buildColumnFilterParams(
   for (const column of columns) {
     const resolved = resolveColumnFilter(column);
     if (!resolved) continue;
-    const value = values[column.key];
+    const value = values[String(column.key)];
     if (!isColumnFilterActive(value)) continue;
     // 列种类变了（页面改了 type / options）时旧状态不再适用，直接丢弃
     if (value.kind !== "empty" && value.kind !== resolved.kind) continue;
@@ -330,4 +331,125 @@ export function describeColumnFilter(
       return text ? ` ${text}` : null;
     }
   }
+}
+
+/* ------------------------- 本地（客户端）过滤 ------------------------- */
+
+/** 单元格值 → 毫秒；认毫秒时间戳、ISO 串与 `YYYY-MM-DD HH:mm` 这几类落库前的模样。 */
+function cellMs(raw: unknown): number | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : undefined;
+  const text = String(raw).trim();
+  if (!text) return undefined;
+  if (/^\d{10,}$/.test(text)) return Number(text);
+  const parsed = parseRangeValue(text);
+  return parsed ? parsed.getTime() : undefined;
+}
+
+/** 布尔单元格：后端可能给真布尔、0/1 或 "true"/"1" 这几种。 */
+function cellBoolean(raw: unknown): boolean | undefined {
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "number") return raw !== 0;
+  const text = String(raw).trim().toLowerCase();
+  if (text === "true" || text === "1") return true;
+  if (text === "false" || text === "0") return false;
+  return undefined;
+}
+
+/**
+ * 单列的单值匹配：与 `buildColumnFilterParams` 同一套语义，只是作用在**内存里的行**上。
+ *
+ * 客户端已全量取数的列表（桌面宿主、网关控制台这类一次拉全的页面）不能拼查询参数，
+ * 但列筛选的「包含 / 等值 / 区间 / 属于 / 为空」口径必须和后端查询完全一致，否则同一个
+ * 表头漏斗换个页面就换了含义。所以判定留在这里，页面只声明列。
+ *
+ * 列没声明筛选、取值未生效、或取值种类与该列种类对不上时返回 `true`（不参与过滤）。
+ */
+export function matchColumnFilter(
+  column: ColumnFilterableColumn,
+  value: ColumnFilterValue | undefined,
+  raw: unknown,
+): boolean {
+  const resolved = resolveColumnFilter(column);
+  if (!resolved || !isColumnFilterActive(value)) return true;
+  if (value.kind === "empty") {
+    const blank = raw === null || raw === undefined || String(raw).trim() === "";
+    return value.mode === "blank" ? blank : !blank;
+  }
+  if (resolved.kind === "text" && value.kind === "text") {
+    const needle = value.text.trim();
+    const haystack = raw === null || raw === undefined ? "" : String(raw);
+    if (resolved.exact) {
+      return resolved.ignoreCase
+        ? haystack.toLowerCase() === needle.toLowerCase()
+        : haystack === needle;
+    }
+    return resolved.ignoreCase
+      ? haystack.toLowerCase().includes(needle.toLowerCase())
+      : haystack.includes(needle);
+  }
+  if (resolved.kind === "enum" && value.kind === "enum") {
+    const text = raw === null || raw === undefined ? "" : String(raw);
+    return value.values.includes(text);
+  }
+  if (resolved.kind === "boolean" && value.kind === "boolean") {
+    const actual = cellBoolean(raw);
+    if (actual === undefined) return false;
+    return actual === (value.value === "true");
+  }
+  if (resolved.kind === "number" && value.kind === "number") {
+    const actual = Number(raw);
+    if (!Number.isFinite(actual)) return false;
+    const low = value.range.start?.trim() ? Number(value.range.start) : undefined;
+    const high = value.range.end?.trim() ? Number(value.range.end) : undefined;
+    if (low !== undefined && Number.isFinite(low) && actual < low) return false;
+    if (high !== undefined && Number.isFinite(high) && actual > high) return false;
+    return true;
+  }
+  if (resolved.kind === "date" && value.kind === "date") {
+    const actual = cellMs(raw);
+    if (actual === undefined) return false;
+    // `datetime` 列上只写了日期（没有时分）时按整天算边界：`rangeValueToMs` 对这种值返回
+    // undefined（它拼的是查询参数，缺时分就发不出去），本地过滤要的是"当天全落进来"。
+    const dayEdge = (raw: string | undefined, edge: "start" | "end") => {
+      if (!raw || !raw.trim()) return undefined;
+      const exact = rangeValueToMs(raw, resolved.precision, edge);
+      if (exact !== undefined) return exact;
+      const parsed = parseRangeValue(raw);
+      if (!parsed) return undefined;
+      const startOfDay = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime();
+      return edge === "start" ? startOfDay : startOfDay + 86_400_000 - 1;
+    };
+    const low = dayEdge(value.range.start, "start");
+    const high = dayEdge(value.range.end, "end");
+    if (low !== undefined && actual < low) return false;
+    if (high !== undefined && actual > high) return false;
+    return true;
+  }
+  return true;
+}
+
+/**
+ * 按列筛选过滤内存行。缺省按列的 `key` 取同名字段（内存数据通常是 camelCase，与列 key 同名）；
+ * 数据形状与列 key 不一致时传 `read`。
+ *
+ * 与 `SpecTable` 的 `columnFilters` 配对使用：表头漏斗改状态，这里出结果，
+ * 中间不经过后端，口径却与拼参数那条路共用同一份判定。
+ */
+export function filterRowsByColumnFilters<T>(
+  rows: readonly T[],
+  columns: ColumnFilterableColumn[],
+  values: ColumnFilterValues,
+  read?: (row: T, column: ColumnFilterableColumn) => unknown,
+): T[] {
+  const active = columns.filter(
+    (column) => resolveColumnFilter(column) !== null && isColumnFilterActive(values[String(column.key)]),
+  );
+  if (active.length === 0) return [...rows];
+  const valueOf =
+    read ?? ((row: T, column: ColumnFilterableColumn) => (row as Record<string, unknown>)[String(column.key)]);
+  return rows.filter((row) =>
+    active.every((column) => matchColumnFilter(column, values[String(column.key)], valueOf(row, column))),
+  );
 }

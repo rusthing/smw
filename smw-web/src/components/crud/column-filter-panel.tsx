@@ -394,7 +394,7 @@ export function ColumnFilterTrigger({
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<PanelPosition | null>(null);
   const active = isColumnFilterActive(value);
-  const label = column.label ?? column.key;
+  const label = column.label ?? String(column.key);
 
   const closeAndFocus = () => {
     setOpen(false);

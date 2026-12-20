@@ -189,7 +189,6 @@
     "src/components/crud/sort.ts",
     "src/components/crud/table-prefs.test.ts",
     "src/components/crud/table-prefs.ts",
-    "src/components/crud/table-states.test.ts",
     "src/components/spec-column-filter.test.tsx",
     "src/components/table-types.ts",
     "src/components/ui/OptionButtons.tsx",

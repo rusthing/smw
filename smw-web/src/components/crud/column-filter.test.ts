@@ -4,7 +4,9 @@ import {
   buildColumnFilterParams,
   describeColumnFilter,
   hasActiveColumnFilters,
+  filterRowsByColumnFilters,
   isColumnFilterActive,
+  matchColumnFilter,
   resolveColumnFilter,
 } from "./column-filter";
 import type { ColumnFilterableColumn, ColumnFilterValues } from "./column-filter";
@@ -291,5 +293,81 @@ describe("激活判定与文案", () => {
       { key: "createdMs", label: "创建时间 2026-11-01 00:00 ~ 2026-11-02 00:00" },
       { key: "enabled", label: "启用为空" },
     ]);
+  });
+});
+
+describe("本地行过滤：与拼参数同一套口径", () => {
+  const localColumns: ColumnFilterableColumn[] = [
+    { key: "name", label: "名称", filter: true },
+    { key: "orderNum", label: "顺序", type: "number", filter: true },
+    { key: "kind", label: "类型", filter: { options: [{ value: "1", label: "HTTP" }, { value: "2", label: "TCP" }] } },
+    { key: "enable", label: "启用", type: "boolean", filter: true },
+    { key: "effectiveMs", label: "生效时间", type: "datetime", filter: true },
+    { key: "remark", label: "备注", filter: { required: false } },
+  ];
+  const rows = [
+    { name: "gw-main", orderNum: 1, kind: 1, enable: true, effectiveMs: start, remark: "" },
+    { name: "gw-backup", orderNum: 5, kind: 2, enable: false, effectiveMs: end, remark: "备用" },
+    { name: "GW-exp", orderNum: 9, kind: 1, enable: 1, effectiveMs: end, remark: null },
+  ];
+
+  it("文本列：缺省包含且忽略大小写，exact 时等值", () => {
+    expect(filterRowsByColumnFilters(rows, localColumns, { name: { kind: "text", text: "GW" } })).toHaveLength(3);
+    expect(filterRowsByColumnFilters(rows, localColumns, { name: { kind: "text", text: "backup" } })).toHaveLength(1);
+    expect(filterRowsByColumnFilters(rows, localColumns, { name: { kind: "text", text: "gw" } }).length).toBe(3);
+  });
+
+  it("数值列按区间两端比较", () => {
+    const hits = filterRowsByColumnFilters(rows, localColumns, {
+      orderNum: { kind: "number", range: { start: "2", end: "6" } },
+    });
+    expect(hits.map((r) => r.name)).toEqual(["gw-backup"]);
+  });
+
+  it("枚举列属于多值（或语义）", () => {
+    expect(filterRowsByColumnFilters(rows, localColumns, { kind: { kind: "enum", values: ["2"] } }).map((r) => r.name))
+      .toEqual(["gw-backup"]);
+    expect(filterRowsByColumnFilters(rows, localColumns, { kind: { kind: "enum", values: ["1", "2"] } })).toHaveLength(3);
+  });
+
+  it("开关列认 真布尔 / 0-1 / 字符串", () => {
+    expect(filterRowsByColumnFilters(rows, localColumns, { enable: { kind: "boolean", value: "true" } }).map((r) => r.name))
+      .toEqual(["gw-main", "GW-exp"]);
+    expect(filterRowsByColumnFilters(rows, localColumns, { enable: { kind: "boolean", value: "false" } }).map((r) => r.name))
+      .toEqual(["gw-backup"]);
+  });
+
+  it("时间列按精度取边界：当天 00:00 起的记录要被「大于等于该日」命中", () => {
+    const day = new Date(start);
+    const text = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    const hits = filterRowsByColumnFilters(rows, localColumns, {
+      effectiveMs: { kind: "date", range: { start: text, end: text } },
+    });
+    expect(hits.map((r) => r.name)).toEqual(["gw-main"]);
+  });
+
+  it("为空 / 不为空落在同一判定里，且必填列不给空值条件", () => {
+    // 显式 `required: false` 就是"允许留空值条件"，页面必填字段的推断只在没声明时生效
+    expect(resolveColumnFilter(localColumns[5])?.allowEmpty).toBe(true);
+    expect(resolveColumnFilter({ key: "remark", filter: true }, { requiredFields: new Set(["remark"]) })?.allowEmpty)
+      .toBe(false);
+    expect(filterRowsByColumnFilters(rows, localColumns, { remark: { kind: "empty", mode: "blank" } }).map((r) => r.name))
+      .toEqual(["gw-main", "GW-exp"]);
+    expect(filterRowsByColumnFilters(rows, localColumns, { remark: { kind: "empty", mode: "filled" } }).map((r) => r.name))
+      .toEqual(["gw-backup"]);
+  });
+
+  it("多列是与关系；未生效的取值不参与", () => {
+    const hits = filterRowsByColumnFilters(rows, localColumns, {
+      name: { kind: "text", text: "gw" },
+      kind: { kind: "enum", values: ["1"] },
+      orderNum: { kind: "number", range: { start: "", end: "" } },
+    });
+    expect(hits.map((r) => r.name)).toEqual(["gw-main", "GW-exp"]);
+  });
+
+  it("未声明筛选的列永远不命中条件", () => {
+    const plain: ColumnFilterableColumn[] = [{ key: "name", label: "名称" }];
+    expect(matchColumnFilter(plain[0], { kind: "text", text: "zzz" }, "anything")).toBe(true);
   });
 });
