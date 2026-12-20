@@ -174,6 +174,7 @@ pub fn evaluate_success_condition(
         command: None,
         variables: None,
         task: None,
+        forms: None,
         actor_subjects: &[],
         active_states: &[],
         now_ms: 0,

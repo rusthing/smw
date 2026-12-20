@@ -1169,6 +1169,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
             )?
         };
         let subjects: Vec<String> = actor.subjects.iter().cloned().collect();
+        let forms = crate::task_query::handled_forms(db, instance_id).await?;
         let execution = engine_runner::dispatch_event(
             &definition,
             &before,
@@ -1176,6 +1177,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
             &request.event_payload,
             &request.command_payload,
             &variables,
+            Some(&forms),
             engine_runner::ActorInput {
                 subjects: &subjects,
                 now_ms: now,

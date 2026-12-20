@@ -1,7 +1,9 @@
 //! 共享的内核执行入口：只负责把数据库快照转换成内核输入，不开启事务。
 
 use serde_json::Value;
-use smw_core::engine::{EventCommand, Execution, MachineSnapshot, StartCommand, send_event, start};
+use smw_core::engine::{
+    EventCommand, Execution, MachineSnapshot, StartCommand, send_event_forms, start,
+};
 use smw_core::model::ProcessDefinition;
 
 use crate::error::WorkflowError;
@@ -58,9 +60,10 @@ pub fn dispatch_event(
     payload: &Value,
     command_payload: &Value,
     variables: &Value,
+    forms: Option<&Value>,
     actor: ActorInput<'_>,
 ) -> Result<Execution, WorkflowError> {
-    Ok(send_event(
+    Ok(send_event_forms(
         definition,
         snapshot,
         EventCommand {
@@ -72,6 +75,7 @@ pub fn dispatch_event(
             actor_subjects: actor.subjects,
             now_ms: actor.now_ms,
         },
+        forms,
     )?)
 }
 

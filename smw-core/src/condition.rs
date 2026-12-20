@@ -186,6 +186,12 @@ pub struct EvalContext<'a> {
     pub command: Option<&'a Value>,
     pub variables: Option<&'a Value>,
     pub task: Option<&'a Value>,
+    /// 已办环节的表单快照：`{"<task_definition_id>": {...}}`，取每环节最近一轮。
+    ///
+    /// 守卫原先只能看当前命令的 `event`——办理环节的表单里没有上一环节填的值，
+    /// 于是"超 3 天要不要再报总经理"这种跨环节判断只能靠复制状态硬编码。
+    /// 这份快照由运行时按实例已落库的办理结果组装，只读、确定性。
+    pub forms: Option<&'a Value>,
     pub actor_subjects: &'a [String],
     pub active_states: &'a [String],
     pub now_ms: i64,
@@ -473,7 +479,7 @@ fn resolve_path<'a>(
         Some((scope, rest))
             if matches!(
                 scope,
-                "event" | "command" | "variables" | "task" | "actor" | "state" | "time"
+                "event" | "command" | "variables" | "task" | "forms" | "actor" | "state" | "time"
             ) =>
         {
             (scope, rest)
@@ -487,6 +493,7 @@ fn resolve_path<'a>(
         "command" => Ok(walk(ctx.command, rest).map(Cow::Borrowed)),
         "variables" => Ok(walk(ctx.variables, rest).map(Cow::Borrowed)),
         "task" => Ok(walk(ctx.task, rest).map(Cow::Borrowed)),
+        "forms" => Ok(walk(ctx.forms, rest).map(Cow::Borrowed)),
         "actor" => {
             let actor = Value::Object(Map::from_iter([(
                 "subjects".to_string(),

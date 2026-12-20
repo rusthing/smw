@@ -273,6 +273,20 @@ pub fn send_event(
     snapshot: &MachineSnapshot,
     command: EventCommand<'_>,
 ) -> Result<Execution, EngineError> {
+    send_event_forms(definition, snapshot, command, None)
+}
+
+/// 与 [`send_event`] 相同，额外带上已办环节的表单快照，供守卫按
+/// `forms.<task_definition_id>.<字段>` 做跨环节判断。
+///
+/// 快照由运行时从实例已落库的办理结果组装，只读；守卫轨迹不记录取值，
+/// 因此不会把表单内容带进审计。旧调用方保持 [`send_event`] 的 `None` 行为不变。
+pub fn send_event_forms(
+    definition: &ProcessDefinition,
+    snapshot: &MachineSnapshot,
+    command: EventCommand<'_>,
+    forms: Option<&Value>,
+) -> Result<Execution, EngineError> {
     if snapshot.active.is_empty() {
         return Err(EngineError::NotStarted);
     }
@@ -284,7 +298,8 @@ pub fn send_event(
         command.actor_subjects,
         command.now_ms,
     )
-    .with_payload(command.event_payload, command.command_payload);
+    .with_payload(command.event_payload, command.command_payload)
+    .with_forms(forms);
     let candidates = engine.candidates(&next, Some(command.event), false)?;
     let Some(candidate) = candidates.first().cloned() else {
         if definition.unhandled_event == UnhandledEventPolicy::Ignore {
@@ -425,8 +440,15 @@ pub fn return_to(
     );
     let mut steps = Vec::new();
     let mut effects = Vec::new();
-    let (exited, entered, variable_diff) =
-        engine.shift(&source_id, &target.id, false, &[], &[], &mut next, &mut effects)?;
+    let (exited, entered, variable_diff) = engine.shift(
+        &source_id,
+        &target.id,
+        false,
+        &[],
+        &[],
+        &mut next,
+        &mut effects,
+    )?;
     steps.push(Step {
         record: TransitionRecord {
             transition_id: format!("{RETURN_TRANSITION_PREFIX}{}", target.id),
@@ -484,6 +506,8 @@ struct Engine<'a> {
     now_ms: i64,
     event_payload: Option<&'a Value>,
     command_payload: Option<&'a Value>,
+    /// 已办环节的表单快照，供守卫做跨环节判断（见 `EvalContext::forms`）。
+    forms: Option<&'a Value>,
     pending_internal: Vec<String>,
 }
 
@@ -505,6 +529,7 @@ impl<'a> Engine<'a> {
             now_ms,
             event_payload: None,
             command_payload: None,
+            forms: None,
             pending_internal: vec![],
         }
     }
@@ -512,6 +537,11 @@ impl<'a> Engine<'a> {
     fn with_payload(mut self, event: Option<&'a Value>, command: Option<&'a Value>) -> Self {
         self.event_payload = event;
         self.command_payload = command;
+        self
+    }
+
+    fn with_forms(mut self, forms: Option<&'a Value>) -> Self {
+        self.forms = forms;
         self
     }
 
@@ -553,6 +583,7 @@ impl<'a> Engine<'a> {
                     command: self.command_payload,
                     variables: Some(&self.variables),
                     task: self.task,
+                    forms: self.forms,
                     actor_subjects: self.actor_subjects,
                     active_states: &active_states,
                     now_ms: self.now_ms,
@@ -608,11 +639,8 @@ impl<'a> Engine<'a> {
                 &self.definition.variables,
             )?;
         }
-        let variable_diff = crate::variables::changed_paths(
-            &variable_before,
-            &self.variables,
-            variable_changes,
-        );
+        let variable_diff =
+            crate::variables::changed_paths(&variable_before, &self.variables, variable_changes);
         if internal {
             for action_id in actions {
                 effects.push(EngineEffect::Action {

@@ -16,7 +16,7 @@ use crate::delegation;
 use crate::error::WorkflowError;
 use crate::query::MAX_PAGE_SIZE;
 use crate::task_ops::subject_kind_name;
-use crate::task_runtime::{TASK_CLAIMED, TASK_PENDING};
+use crate::task_runtime::{TASK_CLAIMED, TASK_COMPLETED, TASK_PENDING, TASK_REJECTED};
 
 /// `smw_task_subject.subject_kind` 的用户类取值，与 `subject_kind_name` 对应。
 const SUBJECT_KIND_USER: i16 = 1;
@@ -639,4 +639,74 @@ fn delegation_condition(user_id: u64, now_ms: i64) -> Option<sea_orm::Condition>
                     .in_subquery(delegation::delegator_ids_subquery(user_id as i64, now_ms)),
             ),
     )
+}
+
+/// 组装实例已办环节的表单快照：`{"<task_definition_id>": {...}}`。
+///
+/// 取每个环节最近一轮已办理（完成或驳回）且表单非空的记录，按 `round_no` 递增
+/// 覆盖写入，天然留下最近一轮。快照只读、确定性，供流程守卫按
+/// `forms.<task_definition_id>.<字段>` 做跨环节判断；守卫轨迹不记录取值。
+pub async fn handled_forms<DB: ConnectionTrait>(
+    db: &DB,
+    instance_id: i64,
+) -> Result<Value, WorkflowError> {
+    let rows = smw_task::Entity::find()
+        .filter(smw_task::Column::InstanceId.eq(instance_id))
+        .filter(smw_task::Column::TaskStatus.is_in([TASK_COMPLETED, TASK_REJECTED]))
+        .order_by_asc(smw_task::Column::RoundNo)
+        .order_by_asc(smw_task::Column::Id)
+        .all(db)
+        .await?;
+    Ok(fold_forms(rows.into_iter().map(|task| {
+        (task.task_definition_id, task.form_data_json)
+    })))
+}
+
+/// 把按 `round_no` 递增排好序的 `(task_definition_id, form_data)` 折叠成快照：
+/// 后写覆盖前写，等于每个环节保留最近一轮；空表单不占位，避免把上一轮的值
+/// 盖成空对象后守卫误判。
+fn fold_forms<I>(rows: I) -> Value
+where
+    I: IntoIterator<Item = (String, Option<Value>)>,
+{
+    let mut forms = serde_json::Map::new();
+    for (task_definition_id, form) in rows {
+        let Some(form) = form else {
+            continue;
+        };
+        if form
+            .as_object()
+            .map(|fields| fields.is_empty())
+            .unwrap_or(true)
+        {
+            continue;
+        }
+        forms.insert(task_definition_id, form);
+    }
+    Value::Object(forms)
+}
+
+#[cfg(test)]
+mod forms_tests {
+    use super::fold_forms;
+    use serde_json::json;
+
+    #[test]
+    fn latest_round_wins_and_empty_forms_do_not_erase() {
+        let forms = fold_forms(vec![
+            (
+                "review_task".to_string(),
+                Some(json!({"days": 2, "opinion": "同意"})),
+            ),
+            (
+                "review_task".to_string(),
+                Some(json!({"days": 5, "opinion": "补正后同意"})),
+            ),
+            ("gm_task".to_string(), Some(json!({}))),
+            ("gm_task".to_string(), None),
+        ]);
+        assert_eq!(forms["review_task"]["days"], 5);
+        assert_eq!(forms["review_task"]["opinion"], "补正后同意");
+        assert!(forms.get("gm_task").is_none(), "空表单不应占位");
+    }
 }
