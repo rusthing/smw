@@ -1,9 +1,14 @@
 //! 动态主体 `org_leader`：把"申请人所在组织的部门主管"解析成具体的人。
 //!
 //! OA 口径里审批人不是写死的账号，而是岗位：谁在那个部门当主管，谁就审。
-//! ADM 已有的三张关系表刚好能表达这件事——`adm_role`（岗位）×
-//! `adm_role_org_scope`（岗位在哪些组织范围内生效）× `adm_role_user`（谁在岗）——
-//! 因此这里不新建任何表，只做三件事：
+//!
+//! 事实源是 ADM 的 `adm_org_user_role`（组织 × 人 × 岗位 = 组织岗位任职）。
+//! 早先用 `adm_role_user`（谁持有角色）× `adm_role_org_scope`（角色在哪些组织
+//! 范围内生效）拼过一版，但那张模型里「人」与「组织」没有绑定关系，join 出来是
+//! 「任何持有该角色的人 × 范围内任何组织」，一旦两个部门各配一个主管，两个人都会
+//! 成为对方的候选人。组织岗位三元组才能表达「财务部主管只审财务部」。
+//!
+//! 这里只做三件事：
 //!
 //! 1. 取发起人所在的全部组织；
 //! 2. 按 `adm_org.tree_code` 每 3 位一层向上逐级查找，取**最近**一个配了主管的组织，
@@ -33,7 +38,7 @@ pub struct OrgRow {
 #[async_trait]
 pub trait OrgDirectory: Send + Sync {
     async fn orgs_of_user(&self, user_id: i64) -> anyhow::Result<Vec<OrgRow>>;
-    /// 在 `own_tree` 自身或任一上级组织范围内、持有该角色的人，返回（范围组织层级编码, 用户ID）。
+    /// 在 `own_tree` 自身或任一上级组织范围内、担任该岗位的人，返回（组织层级编码, 用户ID）。
     async fn leaders_in_scope(
         &self,
         role_id: i64,
@@ -84,17 +89,19 @@ impl OrgDirectory for AdmDirectory {
     ) -> anyhow::Result<Vec<(String, i64)>> {
         // 只按 tree_code 前缀命中自身与上级组织，不把下级组织的负责人算进来：
         // 「上级审批」是本组织的负责人或更上级，下级没有审上级单据的口径。
+        //
+        // 岗位在岗关系直接读 `adm_org_user_role`，一个 (org, user, role) 三元组
+        // 只对那一个组织生效；上面的前缀条件决定「本组织没人就找上级组织」。
         let rows = self
             .pool
             .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "select distinct o.tree_code as tree_code, ru.user_id as user_id \
-                   from adm_role_org_scope s \
-                   join adm_org o on o.id = s.org_id and o.enabled = true \
-                   join adm_role_user ru on ru.role_id = s.role_id \
-                   join adm_user u on u.id = ru.user_id and u.enabled = true \
-                  where s.role_id = $1 and $2 like o.tree_code || '%' \
-                  order by o.tree_code desc, ru.user_id",
+                "select distinct o.tree_code as tree_code, ur.user_id as user_id \
+                   from adm_org_user_role ur \
+                   join adm_org o on o.id = ur.org_id and o.enabled = true \
+                   join adm_user u on u.id = ur.user_id and u.enabled = true \
+                  where ur.role_id = $1 and $2 like o.tree_code || '%' \
+                  order by o.tree_code desc, ur.user_id",
                 vec![Value::from(role_id), Value::from(own_tree)],
             ))
             .await?;
@@ -198,7 +205,7 @@ impl TaskSubjectResolver for OrgLeaderResolver {
             }
         }
         anyhow::bail!(
-            "发起人所在组织链上没有可用的 {} 持有人（角色 {role_id}）：请检查 ADM 角色范围与在岗人员",
+            "发起人所在组织链上没有可用的 {} 在岗人（岗位 {role_id}）：请检查 ADM 组织岗位任职",
             request.expression
         )
     }
@@ -330,7 +337,7 @@ mod tests {
             .await
             .unwrap_err()
             .to_string();
-        assert!(error.contains("没有可用的 org_leader 持有人"), "{error}");
+        assert!(error.contains("没有可用的 org_leader 在岗人"), "{error}");
     }
 
     #[test]
