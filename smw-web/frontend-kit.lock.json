@@ -35,6 +35,7 @@
     "src/components/layout/nav.test.ts": "22528134cccf2cf8fe3e209b94541b72108780e4114ee8cdcb0a37c5e5d3d063",
     "src/components/layout/nav.ts": "8f3f51baede8bf396db676aa3716134b271e791457e8c35b82f60343cbd07f4f",
     "src/components/layout/use-shell-apps.ts": "cd72fcbab67acbe9877df38a4de3b31e79f22f54f38d09e35eeb35bbd91744ab",
+    "src/components/picker/ManagedPicker.tsx": "68875926b88f21fd07a55c5717cdda2f2909cc9550ab065117ebf279ca1fa6f6",
     "src/components/spec-column-filter.test.tsx": "6111fc300ab4f2040ae97f1f9e8d40ae7587d02206d5d0b00eb5c40b8fe36a8c",
     "src/components/table-types.ts": "9e61b40d580556b0513448f3b6688cb1189ca03fb0e9baf4f1e185cbef998b89",
     "src/components/ui/OptionButtons.tsx": "ed6b8bc4519ab33181089e4fd2eb49cbbd6bb428b91ecbe95c3b266bd56d4ecd",
@@ -48,6 +49,8 @@
     "src/components/ui/form.tsx": "ed577804a04fc6859e10b1631adc9016e0e6ec36285bf5847c9929fd2c0f1cbd",
     "src/components/ui/overlay.tsx": "60c1ca6a33a420b099786f657d69fe4e428a748632918d7cbb312740c2ac053b",
     "src/components/ui/primitives.tsx": "e6875944931c82ce009e1cb5e69177edabc9b379942ab8f753b22f137a00da1d",
+    "src/components/ui/status-tag.test.tsx": "279475ade061140dfcdd84a6c9bf6bed5eb4ed00368d14e22c62cdb6b9bc7e37",
+    "src/components/ui/status-tag.tsx": "803738fc59f8e5ab5cd83170824234b9be5769d2b93a3d450efa55cc8956500f",
     "src/components/ui/tabs.tsx": "47d9c8d106e8567effbf3ecc72f59847c74022a2554b5c7a1de9b228362d04a1",
     "src/components/ui/timeline.tsx": "a7bd3472d1904795764332ce2e48a1f427ad98bbc0af3e20b5fb766f952eee0c",
     "src/components/ui/tree-expand-controls.tsx": "9ab2d234d366cd356b82b0a14a17988aa4ba64328ec6bea3e45fc3f9d5c0192b",
@@ -84,7 +87,6 @@
     "src/styles/spec-table.css": "a91c540272f0ddef3304110de87d27a9e503e13e1a9e052560455b910e31315b",
     "vite-plugin-scope-utilities.d.mts": "006d5d79e44298c82a6fa2df3511e49da57fb091b852062d25bbe988c5174b55",
     "vite-plugin-scope-utilities.mjs": "37c8322683b03ee02ef1c3bb1a8ed2c71414ac7b8eec8c299cd6a44b388d58a5",
-    "src/components/picker/ManagedPicker.tsx": "68875926b88f21fd07a55c5717cdda2f2909cc9550ab065117ebf279ca1fa6f6",
     "src/components/layout/AppShell.tsx": "9c336355619de6450f3517046aed6bec8e8deb731aa9cf6f6b5121e86c36533a"
   },
   "localOverrides": {}
