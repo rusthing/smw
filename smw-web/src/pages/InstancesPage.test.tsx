@@ -1,19 +1,14 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useLayoutEffect } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App as AntdApp, ConfigProvider } from 'antd';
 import InstancesPage from './InstancesPage';
 import { PermissionProvider } from '../auth/PermissionContext';
+import { KitTestProviders } from '../test/kit-providers';
 import { PERM } from '../auth/permissions';
 import { SmwApiError } from '../api/client';
 import type { CompensationCreateResult, InstanceDetail, InstanceSummary } from '../api/types';
-
-const confirmEvents = vi.hoisted(() => ({
-  afterOpenChange: undefined as ((open: boolean) => void) | undefined,
-}));
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -78,38 +73,13 @@ function createdResult(overrides: Partial<CompensationCreateResult> = {}): Compe
   };
 }
 
-/** 只观测真实 confirm 的开关生命周期，并消费 AntD 的关闭 Promise；不替换 onOk 或 Modal。 */
-function ConfirmLifecycleBridge() {
-  const { modal } = AntdApp.useApp();
-  const originalConfirm = modal.confirm;
-  useLayoutEffect(() => {
-    modal.confirm = (config) => {
-      const instance = originalConfirm({
-        ...config,
-        afterOpenChange: (open) => {
-          config.afterOpenChange?.(open);
-          confirmEvents.afterOpenChange?.(open);
-        },
-      });
-      // antd useModal 只有 then 被访问后才把 onOk 的 rejection 留给调用方处理。
-      void instance.then(() => undefined, () => undefined);
-      return instance;
-    };
-    return () => { modal.confirm = originalConfirm; };
-  }, [modal, originalConfirm]);
-  return null;
-}
-
 function renderPage(permUrns: string[] = [PERM.compensationCreate]) {
   return render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <AntdApp>
-        <ConfirmLifecycleBridge />
+    <KitTestProviders>
         <PermissionProvider initialPermUrns={permUrns}>
           <InstancesPage />
         </PermissionProvider>
-      </AntdApp>
-    </ConfigProvider>,
+      </KitTestProviders>,
   );
 }
 
@@ -137,14 +107,10 @@ async function openCompensationDialog(user: ReturnType<typeof userEvent.setup>) 
   await screen.findByText('暂无子流程关联');
   await waitFor(() => expect(mocks.api.instance).toHaveBeenCalledWith(APP_CODE, INSTANCE_ID));
 
-  let notifyOpened: (() => void) | undefined;
-  const opened = new Promise<void>((resolve) => { notifyOpened = resolve; });
-  confirmEvents.afterOpenChange = (open) => { if (open) notifyOpened?.(); };
   fireEvent.click(await screen.findByTestId('compensation-create'));
-  await opened;
-  confirmEvents.afterOpenChange = undefined;
-
-  const title = await screen.findByText('生成补偿计划？', { selector: '.ant-modal-title' });
+  // 确认框是 kit ConfirmDialog：标题在 h2 里，整块是 role=dialog，
+  // 与详情 Drawer 同角色，所以必须用标题定位到具体那一个。
+  const title = await screen.findByRole('heading', { name: '生成补偿计划？' });
   const dialog = title.closest('[role="dialog"]') as HTMLElement;
   expect(dialog).toBeTruthy();
   const reason = within(dialog).getByPlaceholderText(/原因将写入审计日志/);
@@ -154,7 +120,6 @@ async function openCompensationDialog(user: ReturnType<typeof userEvent.setup>) 
 
 beforeEach(() => {
   window.localStorage.clear();
-  confirmEvents.afterOpenChange = undefined;
   mocks.api.instances.mockResolvedValue({ items: [summary], total: 1, limit: 20, offset: 0 });
   mocks.api.instance.mockResolvedValue(detail);
   mocks.api.compensations.mockResolvedValue({ items: [] });

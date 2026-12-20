@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Alert, App, Button, Card, DatePicker, Descriptions, Drawer, Form, Input,
-  InputNumber, Select, Space, Table, Tag, Typography,
-} from 'antd';
-import type { Dayjs } from 'dayjs';
-import { RANGE_PRESETS } from '../lib/rangePresets';
-import { SendOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import { Send } from 'lucide-react';
 import { workflowApi } from '../api/workflow';
 import InstanceMigration from './InstanceMigration';
 import InstanceRuntimePanel from './InstanceRuntimePanel';
@@ -30,9 +23,20 @@ import { SmwApiError } from '../api/client';
 import { errorText, formatMs, MonoText, readAppCode, rememberAppCode } from './consoleShared';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
-import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
-import { SmwTableTools } from '../components/table/SmwTableTools';
+import { SpecTable, type SpecColumn } from '../components/SpecTable';
 import { useLiveQuery } from '../components/query/useLiveQuery';
+
+import { Badge, Button, Hint, Input, NumberInput, Panel, Select, Spinner, Textarea } from "@/components/ui/primitives";
+
+import { Description, DescriptionList } from "@/components/ui/description-list";
+
+import { Form, useForm } from "@/components/ui/form";
+
+import { Drawer, useConfirm, useToast } from "@/components/ui/overlay";
+
+import { DateRangePicker } from "@/components/ui/date-range-picker";
+
+import { rangeValueToMs, type DateRangeValue } from "@/lib/date-range";
 
 const STATUS: Record<number, { text: string; color: string }> = {
   1: { text: '运行中', color: 'processing' },
@@ -100,8 +104,8 @@ interface InstanceFormValues {
   definition_version_id?: string;
   version_no?: number;
   operator_id?: string;
-  create_range?: [Dayjs | null, Dayjs | null] | null;
-  started_range?: [Dayjs | null, Dayjs | null] | null;
+  create_range?: DateRangeValue | null;
+  started_range?: DateRangeValue | null;
   parent_instance_id?: string;
   root_instance_id?: string;
   relation?: 'all' | 'root' | 'child';
@@ -109,8 +113,12 @@ interface InstanceFormValues {
 
 const APP_CODE_KEY = 'smw.tasks.appCode';
 
+/** 起止两端都按「所选时刻」取值，与 kit `DateRangePicker` 的 datetime 口径一致。 */
 function rangeMs(range: InstanceFormValues['create_range']): [number | undefined, number | undefined] {
-  return [range?.[0]?.valueOf(), range?.[1]?.valueOf()];
+  return [
+    rangeValueToMs(range?.start, 'datetime', 'start'),
+    rangeValueToMs(range?.end, 'datetime', 'end'),
+  ];
 }
 
 function newCommandId(): string {
@@ -119,7 +127,7 @@ function newCommandId(): string {
 
 function statusTag(status: number, mapping: Record<number, { text: string; color: string }>) {
   const meta = mapping[status];
-  return <Tag color={meta?.color}>{meta?.text ?? `状态 ${status}`}</Tag>;
+  return <Badge tone="neutral">{meta?.text ?? `状态 ${status}`}</Badge>;
 }
 
 function compensationOperations(status: number): CompensationOperation[] {
@@ -141,12 +149,13 @@ function resultText(value: unknown): string {
 }
 
 export default function InstancesPage() {
-  const { message, modal } = App.useApp();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [initialAppCode] = useState(() => readAppCode(APP_CODE_KEY));
-  const [form] = Form.useForm<InstanceFormValues>();
-  const [eventForm] = Form.useForm<{ event: string; payload: string }>();
-  const [reasonForm] = Form.useForm<OperationValues>();
-  const [createReasonForm] = Form.useForm<OperationValues>();
+  const [form] = useForm<InstanceFormValues>();
+  const [eventForm] = useForm<{ event: string; payload: string }>();
+  const [reasonForm] = useForm<OperationValues>();
+  const [createReasonForm] = useForm<OperationValues>();
   const [appCode, setAppCode] = useState(initialAppCode);
   const [rows, setRows] = useState<InstanceSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -353,22 +362,15 @@ export default function InstancesPage() {
   const createCompensations = () => {
     const instanceId = currentInstanceIdRef.current;
     if (!instanceId || operationInFlight.current) return;
-    modal.confirm({
+    createReasonForm.resetFields();
+    void confirm({
       title: '生成补偿计划？',
-      okText: '确认生成',
-      cancelText: '取消',
-      okButtonProps: { danger: true },
-      destroyOnHidden: true,
-      width: 560,
-      afterOpenChange: (open) => { if (open) createReasonForm.resetFields(); },
-      content: <Space direction="vertical" size={12} style={{ width: '100%', paddingTop: 12 }}>
-        <Alert
-          type="warning"
-          showIcon
-          message="扫描该实例已成功的正向动作，并按 LIFO 生成补偿计划"
-          description="已计划或已跳过的来源动作会自动去重；重复确认不会重复创建补偿作业。生成结果和本次原因将写入审计。"
-        />
-        <Typography.Text type="secondary">实例 ID：<MonoText value={instanceId} /></Typography.Text>
+      description: '扫描该实例已成功的正向动作，并按 LIFO 生成补偿计划',
+      confirmText: '确认生成',
+      tone: 'danger',
+      content: <div className="flex flex-col gap-2" style={ { width: '100%', paddingTop: 12 } }>
+        <Hint tone="warn"><p className="font-medium">扫描该实例已成功的正向动作，并按 LIFO 生成补偿计划</p><p className="mt-0.5 text-[11.5px] leading-5">已计划或已跳过的来源动作会自动去重；重复确认不会重复创建补偿作业。生成结果和本次原因将写入审计。</p></Hint>
+        <span className="text-muted">实例 ID：<MonoText value={instanceId} /></span>
         <Form form={createReasonForm} layout="vertical" preserve={false}>
           <Form.Item
             name="reason"
@@ -387,30 +389,22 @@ export default function InstancesPage() {
               },
             ]}
           >
-            <Input.TextArea
-              rows={4}
-              count={{
-                strategy: compensationReasonLength,
-                show: ({ count }) => `${count} / ${COMPENSATION_CREATE_REASON_MAX}`,
-              }}
-              autoFocus
-              placeholder="请说明需要补偿的业务动作、故障结论或操作依据；原因将写入审计日志"
-            />
+            <Textarea rows={4} autoFocus placeholder="请说明需要补偿的业务动作、故障结论或操作依据；原因将写入审计日志"/>
           </Form.Item>
         </Form>
-      </Space>,
-      onOk: async () => {
+      </div>,
+      onConfirm: async () => {
         let values: OperationValues;
         try {
           values = await createReasonForm.validateFields();
         } catch {
-          return Promise.reject(new Error('请填写有效的生成原因'));
+          throw new Error('请填写有效的生成原因');
         }
         const validation = validateCompensationReason(values.reason);
-        if (!validation.ok) return Promise.reject(new Error(validation.message));
-        if (operationInFlight.current) return Promise.reject(new Error(COMPENSATION_CREATE_BUSY_MESSAGE));
+        if (!validation.ok) throw new Error(validation.message);
+        if (operationInFlight.current) throw new Error(COMPENSATION_CREATE_BUSY_MESSAGE);
         const targetInstanceId = currentInstanceIdRef.current;
-        if (!targetInstanceId) return Promise.reject(new Error('实例已关闭，请重新打开后再生成补偿'));
+        if (!targetInstanceId) throw new Error('实例已关闭，请重新打开后再生成补偿');
         operationInFlight.current = true;
         setBusyKey(COMPENSATION_CREATE_BUSY_KEY);
         try {
@@ -426,9 +420,9 @@ export default function InstancesPage() {
               setDetailVersion((version) => version + 1);
             },
           });
-          message.success(compensationCreateSuccessText(result));
+          toast.success(compensationCreateSuccessText(result));
         } catch (cause) {
-          message.error(compensationCreateFailureText(cause));
+          toast.error(compensationCreateFailureText(cause));
           throw cause;
         } finally {
           operationInFlight.current = false;
@@ -441,15 +435,14 @@ export default function InstancesPage() {
   const operateCompensation = (job: CompensationJob, operation: CompensationOperation) => {
     if (operationInFlight.current) return;
     const meta = OPERATION_META[operation];
-    modal.confirm({
+    reasonForm.resetFields();
+    void confirm({
       title: `${meta.title}？`,
-      okText: meta.okText,
-      cancelText: '取消',
-      okButtonProps: { danger: operation === 'skip' },
-      destroyOnHidden: true,
-      width: 520,
-      content: <Space direction="vertical" size={12} style={{ width: '100%', paddingTop: 12 }}>
-        <Alert type="warning" showIcon message={meta.description} description={`作业 ID：${job.id}`} />
+      description: meta.description,
+      confirmText: meta.okText,
+      tone: operation === 'skip' ? 'danger' : 'primary',
+      content: <div className="flex flex-col gap-2" style={ { width: '100%', paddingTop: 12 } }>
+        <Hint tone="warn"><p className="font-medium">{meta.description}</p><p className="mt-0.5 text-[11.5px] leading-5">{`作业 ID：${job.id}`}</p></Hint>
         <Form form={reasonForm} layout="vertical" preserve={false}>
           <Form.Item
             name="reason"
@@ -459,35 +452,29 @@ export default function InstancesPage() {
               { max: 500, message: '原因不能超过 500 字' },
             ]}
           >
-            <Input.TextArea
-              rows={4}
-              maxLength={500}
-              showCount
-              autoFocus
-              placeholder="请说明排障结论或业务影响；原因将写入审计日志"
-            />
+            <Textarea rows={4} maxLength={500} autoFocus placeholder="请说明排障结论或业务影响；原因将写入审计日志"/>
           </Form.Item>
         </Form>
-      </Space>,
-      onOk: async () => {
+      </div>,
+      onConfirm: async () => {
         let reason: string;
         try {
           const values = await reasonForm.validateFields();
           reason = values.reason.trim();
         } catch {
-          return Promise.reject(new Error('请填写有效的操作原因'));
+          throw new Error('请填写有效的操作原因');
         }
-        if (operationInFlight.current) return Promise.reject(new Error('操作正在提交，请勿重复提交'));
+        if (operationInFlight.current) throw new Error('操作正在提交，请勿重复提交');
         const instanceId = currentInstanceIdRef.current;
         const key = `${job.id}:${operation}`;
         operationInFlight.current = true;
         setBusyKey(key);
         try {
           await workflowApi.operateCompensation(job.id, operation, { app_code: appCode, reason });
-          message.success(`${meta.label}操作已完成`);
+          toast.success(`${meta.label}操作已完成`);
           if (instanceId) await loadCompensations(instanceId);
         } catch (cause) {
-          message.error(errorText(cause));
+          toast.error(errorText(cause));
           throw cause;
         } finally {
           operationInFlight.current = false;
@@ -501,27 +488,21 @@ export default function InstancesPage() {
     if (operationInFlight.current || !detail) return;
     const availability = retryResultAvailability(detail.status, link);
     if (!availability.allowed) {
-      message.warning(availability.reason ?? '当前 link 不可重投');
+      toast.info(availability.reason ?? '当前 link 不可重投');
       return;
     }
     const commandId = createResultRetryCommandId(link.id);
     const expectedRevision = detail.revision;
-    modal.confirm({
+    reasonForm.resetFields();
+    void confirm({
       title: '重投子流程结果？',
-      okText: '确认重投',
-      cancelText: '取消',
-      okButtonProps: { danger: true },
-      destroyOnHidden: true,
-      width: 560,
-      content: <Space direction="vertical" size={12} style={{ width: '100%', paddingTop: 12 }}>
-        <Alert
-          type="warning"
-          showIcon
-          message="仅用于 StepLimit 或结果回灌失败的恢复"
-          description="系统会复用子实例已有结果、输出映射和事件定义，并使用新的 recovery 结果命令代数。父实例必须保持运行中；若再次 StepLimit，会重新卡住并停止自动扫描。"
-        />
-        <Typography.Text type="secondary">link ID：<MonoText value={link.id} /></Typography.Text>
-        <Typography.Text type="secondary">运维命令 ID：<MonoText value={commandId} /></Typography.Text>
+      description: '仅用于 StepLimit 或结果回灌失败的恢复',
+      confirmText: '确认重投',
+      tone: 'danger',
+      content: <div className="flex flex-col gap-2" style={ { width: '100%', paddingTop: 12 } }>
+        <Hint tone="warn"><p className="font-medium">仅用于 StepLimit 或结果回灌失败的恢复</p><p className="mt-0.5 text-[11.5px] leading-5">系统会复用子实例已有结果、输出映射和事件定义，并使用新的 recovery 结果命令代数。父实例必须保持运行中；若再次 StepLimit，会重新卡住并停止自动扫描。</p></Hint>
+        <span className="text-muted">link ID：<MonoText value={link.id} /></span>
+        <span className="text-muted">运维命令 ID：<MonoText value={commandId} /></span>
         <Form form={reasonForm} layout="vertical" preserve={false}>
           <Form.Item
             name="reason"
@@ -531,25 +512,19 @@ export default function InstancesPage() {
               { max: 500, message: '原因不能超过 500 字' },
             ]}
           >
-            <Input.TextArea
-              rows={4}
-              maxLength={500}
-              showCount
-              autoFocus
-              placeholder="请说明故障已排除、子实例结果可信，以及本次重投的排障依据"
-            />
+            <Textarea rows={4} maxLength={500} autoFocus placeholder="请说明故障已排除、子实例结果可信，以及本次重投的排障依据"/>
           </Form.Item>
         </Form>
-      </Space>,
-      onOk: async () => {
+      </div>,
+      onConfirm: async () => {
         let reason: string;
         try {
           const values = await reasonForm.validateFields();
           reason = values.reason.trim();
         } catch {
-          return Promise.reject(new Error('请填写有效的重投原因'));
+          throw new Error('请填写有效的重投原因');
         }
-        if (operationInFlight.current) return Promise.reject(new Error('操作正在提交，请勿重复提交'));
+        if (operationInFlight.current) throw new Error('操作正在提交，请勿重复提交');
         const instanceId = currentInstanceIdRef.current;
         operationInFlight.current = true;
         setBusyKey(`link:${link.id}:retry-result`);
@@ -560,12 +535,12 @@ export default function InstancesPage() {
             reason,
             expected_revision: expectedRevision,
           });
-          message.success(result.replayed ? '重复运维命令已返回首次结果' : '子流程结果已重投并完成收敛');
+          toast.success(result.replayed ? '重复运维命令已返回首次结果' : '子流程结果已重投并完成收敛');
           setDetailVersion((version) => version + 1);
           await load();
           if (instanceId) await loadLinks(instanceId);
         } catch (cause) {
-          message.error(errorText(cause));
+          toast.error(errorText(cause));
           if (cause instanceof SmwApiError && cause.code === 'SMW_STEP_LIMIT_EXCEEDED') {
             // StepLimit 与普通 event 一样已提交 stuck/失败 link 诊断；立即刷新，
             // 防止旧详情继续展示可重投状态。
@@ -608,41 +583,37 @@ export default function InstancesPage() {
         setCommand(result);
         setDetailVersion((version) => version + 1);
       }
-      message.success(result.replayed ? '重复命令已返回首次结果' : '事件已处理');
+      toast.success(result.replayed ? '重复命令已返回首次结果' : '事件已处理');
       await load();
     } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const columns: ColumnsType<InstanceSummary> = [
-    { key: 'id', title: '实例 ID', dataIndex: 'id', width: 190, render: (id: string) => <Typography.Link data-testid={`instance-open-${id}`} onClick={() => openDetail(id)}>{id}</Typography.Link> },
-    { title: '流程', dataIndex: 'process_key' },
-    { title: '版本', dataIndex: 'version_no', width: 70 },
-    { title: '业务键', dataIndex: 'business_key', ellipsis: true },
-    { title: '状态', dataIndex: 'status', width: 110, render: (status: number) => statusTag(status, STATUS) },
-    { title: '创建人', dataIndex: 'operator_id', width: 165, render: (id?: string) => <MonoText value={id} /> },
-    { title: 'revision', dataIndex: 'revision', width: 90 },
-    { title: '更新时间', dataIndex: 'update_ms', width: 180, render: (ms: number) => formatMs(ms) },
+  const columns: SpecColumn<InstanceSummary>[] = [
+    { key: 'id', title: '实例 ID', dataIndex: 'id', width: 190, render: (id: string) => <a data-testid={`instance-open-${id}`} onClick={() => openDetail(id)} className="text-accent hover:underline">{id}</a> },
+    { key: 'processKey', title: '流程', dataIndex: 'process_key', filter: { type: 'text' } },
+    { key: 'versionNo', title: '版本', dataIndex: 'version_no', width: 70 },
+    { key: 'businessKey', title: '业务键', dataIndex: 'business_key', ellipsis: true, filter: { type: 'text' } },
+    { key: 'status', title: '状态', dataIndex: 'status', width: 110, render: (status: number) => statusTag(status, STATUS) },
+    { key: 'operatorId', title: '创建人', dataIndex: 'operator_id', width: 165, filter: { type: 'text' }, render: (id?: string) => <MonoText value={id} /> },
+    { key: 'revision', title: 'revision', dataIndex: 'revision', width: 90 },
+    { key: 'updateMs', title: '更新时间', dataIndex: 'update_ms', width: 180, render: (ms: number) => formatMs(ms) },
   ];
 
-  const tablePrefs = useSmwTablePrefs<InstanceSummary>(
-    'smw.instances', columns, inferColumnMeta(columns),
-  );
-
-  const compensationColumns: ColumnsType<CompensationJob> = [
+  const compensationColumns: SpecColumn<CompensationJob>[] = [
     {
       title: '补偿作业 ID', dataIndex: 'id', width: 185, fixed: 'left',
       render: (id: string) => <MonoText value={id} />,
     },
     {
       title: '来源作业 / 动作', width: 190,
-      render: (_, job) => <Space direction="vertical" size={1}>
-        <Space size={4}><Typography.Text type="secondary">来源</Typography.Text><MonoText value={job.source_job_id ?? undefined} /></Space>
-        <Typography.Text type="secondary" className="smw-break-all">动作：{job.action_id || '-'}</Typography.Text>
-      </Space>,
+      render: (_, job) => <div className="flex flex-col gap-2">
+        <div className="flex flex-row gap-2"><span className="text-muted">来源</span><MonoText value={job.source_job_id ?? undefined} /></div>
+        <span className="text-muted smw-break-all">动作：{job.action_id || '-'}</span>
+      </div>,
     },
     {
       title: '状态', dataIndex: 'status', width: 105,
@@ -652,62 +623,57 @@ export default function InstancesPage() {
     {
       title: '错误分类 / 详情', width: 240,
       render: (_, job) => job.error_class || job.error_detail
-        ? <Space direction="vertical" size={2} style={{ maxWidth: 240 }}>
-          {job.error_class && <Typography.Text type="danger">{job.error_class}</Typography.Text>}
-          {job.error_detail && <Typography.Text type="secondary" className="smw-error-detail">{job.error_detail}</Typography.Text>}
-        </Space>
-        : <Typography.Text type="secondary">-</Typography.Text>,
+        ? <div className="flex flex-col gap-2" style={ { maxWidth: 240 } }>
+          {job.error_class && <span className="text-danger">{job.error_class}</span>}
+          {job.error_detail && <span className="text-muted smw-error-detail">{job.error_detail}</span>}
+        </div>
+        : <span className="text-muted">-</span>,
     },
     {
       title: '结束时间', dataIndex: 'finished_ms', width: 170,
-      render: (ms?: number | null) => <Typography.Text className="smw-compact-time">{formatMs(ms)}</Typography.Text>,
+      render: (ms?: number | null) => <span className="smw-compact-time">{formatMs(ms)}</span>,
     },
     {
       title: '操作', key: 'actions', width: 255, fixed: 'right',
       render: (_, job) => {
         const operations = compensationOperations(job.status);
-        return <Space size={0} wrap>
-          <Button
-            type="link"
-            size="small"
-            disabled={!!busyKey}
-            onClick={() => setCompensationDetail(job)}
-          >尝试/详情</Button>
+        return <div className="flex flex-row flex-wrap gap-2">
+          <Button variant="ghost" size="sm" disabled={!!busyKey} onClick={() => setCompensationDetail(job)} className="text-accent">尝试/详情</Button>
           {operations.map((operation) => {
             const key = `${job.id}:${operation}`;
             return <PermButton
               key={operation}
               type="link"
               perm={operation === 'skip' ? PERM.compensationSkip : operation === 'confirm' ? PERM.compensationConfirm : PERM.compensationPause}
-              size="small"
+              size="sm"
               danger={operation === 'skip'}
               loading={busyKey === key}
               disabled={!!busyKey && busyKey !== key}
               onClick={() => operateCompensation(job, operation)}
             >{OPERATION_META[operation].label}</PermButton>;
           })}
-        </Space>;
+        </div>;
       },
     },
   ];
 
-  const linkColumns: ColumnsType<InstanceLink> = [
+  const linkColumns: SpecColumn<InstanceLink>[] = [
     { title: '关联 ID', dataIndex: 'id', width: 185, render: (id: string) => <MonoText value={id} /> },
     {
       title: '子实例 ID', dataIndex: 'child_instance_id', width: 215,
-      render: (childId: string) => <Space direction="vertical" size={0}>
+      render: (childId: string) => <div className="flex flex-col gap-2">
         <MonoText value={childId} />
-        <Button type="link" size="small" style={{ paddingLeft: 0 }} onClick={() => viewChild(childId)}>查看子实例</Button>
-      </Space>,
+        <Button variant="ghost" size="sm" onClick={() => viewChild(childId)} className="text-accent" style={ { paddingLeft: 0 } }>查看子实例</Button>
+      </div>,
     },
     {
       title: '调用节点 / 状态', width: 210,
-      render: (_, link) => <Space direction="vertical" size={1}>
-        <Typography.Text className="smw-id smw-break-all">{link.call_node_id || '-'}</Typography.Text>
-        <Typography.Text type="secondary" className="smw-break-all">
+      render: (_, link) => <div className="flex flex-col gap-2">
+        <span className="smw-id smw-break-all">{link.call_node_id || '-'}</span>
+        <span className="text-muted smw-break-all">
           状态：{link.call_state_id || '-'} · 第 {link.round} 轮
-        </Typography.Text>
-      </Space>,
+        </span>
+      </div>,
     },
     {
       title: '状态', dataIndex: 'status', width: 175,
@@ -719,15 +685,10 @@ export default function InstancesPage() {
     },
     {
       title: '结果 / 回灌时间', width: 250,
-      render: (_, link) => <Space direction="vertical" size={2} style={{ maxWidth: 250 }}>
-        <Typography.Paragraph
-          className="smw-error-detail"
-          type={link.result ? undefined : 'secondary'}
-          ellipsis={{ rows: 2, tooltip: resultText(link.result) }}
-          style={{ margin: 0 }}
-        >{resultText(link.result)}</Typography.Paragraph>
-        <Typography.Text type="secondary" className="smw-compact-time">{formatMs(link.result_ms)}</Typography.Text>
-      </Space>,
+      render: (_, link) => <div className="flex flex-col gap-2" style={ { maxWidth: 250 } }>
+        <p className="truncate smw-error-detail" style={ { margin: 0 } }>{resultText(link.result)}</p>
+        <span className="text-muted smw-compact-time">{formatMs(link.result_ms)}</span>
+      </div>,
     },
     {
       title: '结果恢复', key: 'retry-result', width: 145, fixed: 'right',
@@ -736,7 +697,7 @@ export default function InstancesPage() {
         const key = `link:${link.id}:retry-result`;
         return <PermButton
           type="link"
-          size="small"
+          size="sm"
           danger
           className="smw-retry-result"
           data-testid={`retry-result-${link.id}`}
@@ -751,77 +712,56 @@ export default function InstancesPage() {
   ];
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Card>
+    <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+      <Panel>
         <Form form={form} layout="inline" className="smw-query-form" initialValues={{ app_code: appCode, relation: 'all' }} onFinish={liveQuery.flush} onValuesChange={liveQuery.schedule}>
-          <Form.Item name="app_code" label="应用域" rules={[{ required: true }]}><Input placeholder={initialAppCode} /></Form.Item>
-          <Form.Item name="process_key" label="流程标识"><Input allowClear /></Form.Item>
-          <Form.Item name="business_key" label="业务键（精确匹配）" tooltip="不支持部分前缀或模糊搜索"><Input allowClear placeholder="输入完整业务键" /></Form.Item>
+          <Form.Item name="app_code" label="应用域" rules={[{ required: true }]}><Input placeholder={initialAppCode}/></Form.Item>
+          <Form.Item name="process_key" label="流程标识"><Input/></Form.Item>
+          <Form.Item name="business_key" label="业务键（精确匹配）" tooltip="不支持部分前缀或模糊搜索"><Input placeholder="输入完整业务键"/></Form.Item>
           <Form.Item name="status" label="状态">
-            <Select
-              allowClear
-              placeholder="全部状态"
-              className="smw-status-select"
-              options={Object.entries(STATUS).map(([value, meta]) => ({ value: Number(value), label: meta.text }))}
-            />
+            <Select placeholder="全部状态" className="smw-status-select">{(Object.entries(STATUS).map(([value, meta]) => ({ value: Number(value), label: meta.text }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
           </Form.Item>
           <Form.Item name="instance_id" label="实例 ID" tooltip="精确匹配多个 ID，使用英文逗号分隔；ID 按字符串处理，不丢失精度">
-            <Input allowClear style={{ width: 230 }} placeholder="多个 ID 以逗号分隔" />
+            <Input placeholder="多个 ID 以逗号分隔" style={ { width: 230 } }/>
           </Form.Item>
-          <Form.Item name="definition_version_id" label="定义版本 ID"><Input allowClear style={{ width: 185 }} /></Form.Item>
-          <Form.Item name="version_no" label="版本号"><InputNumber min={1} precision={0} style={{ width: 90 }} /></Form.Item>
-          <Form.Item name="operator_id" label="创建人 ID"><Input allowClear style={{ width: 155 }} /></Form.Item>
-          <Form.Item name="create_range" label="创建时间"><DatePicker.RangePicker showTime presets={RANGE_PRESETS} /></Form.Item>
-          <Form.Item name="started_range" label="启动时间"><DatePicker.RangePicker showTime presets={RANGE_PRESETS} /></Form.Item>
-          <Form.Item name="parent_instance_id" label="父实例 ID"><Input allowClear style={{ width: 180 }} /></Form.Item>
+          <Form.Item name="definition_version_id" label="定义版本 ID"><Input style={ { width: 185 } }/></Form.Item>
+          <Form.Item name="version_no" label="版本号"><NumberInput min={1} precision={0} style={ { width: 90 } }/></Form.Item>
+          <Form.Item name="operator_id" label="创建人 ID"><Input style={ { width: 155 } }/></Form.Item>
+          <Form.Item name="create_range" label="创建时间"><DateRangePicker precision="datetime" label="创建时间" /></Form.Item>
+          <Form.Item name="started_range" label="启动时间"><DateRangePicker precision="datetime" label="启动时间" /></Form.Item>
+          <Form.Item name="parent_instance_id" label="父实例 ID"><Input style={ { width: 180 } }/></Form.Item>
           <Form.Item name="root_instance_id" label="根实例 ID" tooltip="按父子关系链筛选整棵子树；当前实例表无 root 冗余列">
-            <Input allowClear style={{ width: 180 }} />
+            <Input style={ { width: 180 } }/>
           </Form.Item>
           <Form.Item name="relation" label="层级">
-            <Select style={{ width: 125 }} options={[
+            <Select style={ { width: 125 } }>{([
               { value: 'all', label: '全部层级' },
               { value: 'root', label: '仅顶层实例' },
               { value: 'child', label: '仅子实例' },
-            ]} />
+            ]).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
           </Form.Item>
         </Form>
-      </Card>
-      {error && <Alert type="error" showIcon message="实例查询失败" description={error} />}
-      <Card
-        className={tablePrefs.tableClassName}
-        title="流程实例"
-        extra={<Space wrap>
-          <SmwTableTools
-            columns={tablePrefs.toolColumns}
-            prefs={tablePrefs.prefs}
-            onChange={tablePrefs.changePrefs}
-            onDensity={tablePrefs.changeDensity}
-            onReset={tablePrefs.resetColumns}
-            onRefresh={() => void load()}
-            refreshing={loading}
-            fullscreen={tablePrefs.fullscreen}
-            onFullscreen={tablePrefs.setFullscreen}
-          />
-        </Space>}
-      >
-        <Table
+      </Panel>
+      {error && <Hint tone="danger"><p className="font-medium">实例查询失败</p><p className="mt-0.5 text-[11.5px] leading-5">{error}</p></Hint>}
+      <Panel title="流程实例" actions={<span className="text-muted">点击行或实例 ID 打开详情</span>}>
+        <SpecTable<InstanceSummary>
+          pageKey="smw-instances"
           rowKey="id"
-          columns={tablePrefs.visibleColumns}
-          size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
+          columns={columns}
           dataSource={rows}
           loading={loading}
+          minWidth={1150}
+          onReload={() => void load()}
           onRow={(record) => ({
             onClick: () => openDetail(record.id),
             style: { cursor: 'pointer' },
           })}
-          scroll={{ x: 1150 }}
           pagination={{
             current: page,
             pageSize,
             total,
             showSizeChanger: true,
-            pageSizeOptions: [10, 20, 50],
-            showTotal: (count, range) => `${range[0]}-${range[1]} / 共 ${count} 条`,
+            showTotal: (count) => `共 ${count} 条`,
             onChange: (nextPage, nextPageSize) => {
               if (nextPageSize !== pageSize) {
                 setPageSize(nextPageSize);
@@ -832,32 +772,29 @@ export default function InstancesPage() {
             },
           }}
         />
-      </Card>
+      </Panel>
       <Drawer
         width="min(1120px, 96vw)"
         open={!!currentInstanceId}
         onClose={closeDrawer}
         title={currentInstanceId ? `实例 ${currentInstanceId}` : '实例详情'}
       >
-        {currentInstanceId && <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          {parentInstanceId && <Space wrap size={8}>
-            <Button onClick={backToParent}>返回父实例</Button>
-            <Typography.Text type="secondary">父实例 ID：<MonoText value={parentInstanceId} /></Typography.Text>
-          </Space>}
+        {currentInstanceId && <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+          {parentInstanceId && <div className="flex flex-row flex-wrap gap-2">
+            <Button variant="secondary" onClick={backToParent}>返回父实例</Button>
+            <span className="text-muted">父实例 ID：<MonoText value={parentInstanceId} /></span>
+          </div>}
 
-          {detailLoading && <Card size="small" loading />}
-          {detailError && <Alert
-            type="error" showIcon message="实例详情加载失败" description={detailError}
-            action={<Button size="small" onClick={() => setDetailVersion((version) => version + 1)}>重试</Button>}
-          />}
+          {detailLoading && <Panel><Spinner label="加载实例详情" /></Panel>}
+          {detailError && <Hint tone="danger"><p className="font-medium">实例详情加载失败</p><p className="mt-0.5 text-[11.5px] leading-5">{detailError}</p><Button size="sm" onClick={() => setDetailVersion((version) => version + 1)}>重试</Button></Hint>}
           {detail && <>
-            <Descriptions column={2} size="small" bordered>
-              <Descriptions.Item label="流程">{detail.process_key} v{detail.definition_version}</Descriptions.Item>
-              <Descriptions.Item label="状态">{statusTag(detail.status, STATUS)}</Descriptions.Item>
-              <Descriptions.Item label="业务键">{detail.business_key ?? '-'}</Descriptions.Item>
-              <Descriptions.Item label="revision">{detail.revision}</Descriptions.Item>
-            </Descriptions>
-            <Card size="small" title="实例管控" extra={<Typography.Text type="secondary">状态只读展示；变更仅通过受控操作</Typography.Text>}>
+            <DescriptionList columns={2}>
+              <Description label="流程">{detail.process_key} v{detail.definition_version}</Description>
+              <Description label="状态">{statusTag(detail.status, STATUS)}</Description>
+              <Description label="业务键">{detail.business_key ?? '-'}</Description>
+              <Description label="revision">{detail.revision}</Description>
+            </DescriptionList>
+            <Panel title="实例管控" actions={<span className="text-muted">状态只读展示；变更仅通过受控操作</span>}>
               <InstanceAdminActions
                 instanceId={detail.id}
                 status={detail.status}
@@ -874,15 +811,15 @@ export default function InstancesPage() {
                   }
                 }}
               />
-            </Card>
-            <Card size="small" title="命令记录" extra={<Typography.Text type="secondary">按实例查询；点击“查看”检查 actor、请求、结果与错误</Typography.Text>}>
+            </Panel>
+            <Panel title="命令记录" actions={<span className="text-muted">按实例查询；点击“查看”检查 actor、请求、结果与错误</span>}>
               <CommandHistoryPanel
                 appCode={appCode}
                 instanceId={detail.id}
                 pageSize={8}
                 refreshToken={auditVersion}
               />
-            </Card>
+            </Panel>
             <InstanceRuntimePanel appCode={appCode} detail={detail} historyRefreshToken={auditVersion} />
             <InstanceMigration
               appCode={appCode}
@@ -892,71 +829,61 @@ export default function InstancesPage() {
             />
           </>}
 
-          <Card
-            size="small"
-            title="补偿作业"
-            extra={<Space wrap size={8}>
-              <Typography.Text type="secondary">只读追踪；人工操作必须填写原因</Typography.Text>
+          <Panel title="补偿作业" actions={<div className="flex flex-row flex-wrap items-center gap-2">
+              <span className="text-muted">只读追踪；人工操作必须填写原因</span>
               <PermButton
                 data-testid="compensation-create"
                 perm={PERM.compensationCreate}
                 danger
-                size="small"
+                size="sm"
                 loading={busyKey === COMPENSATION_CREATE_BUSY_KEY}
                 disabled={compensationCreateDisabled(busyKey, currentInstanceId)}
                 onClick={createCompensations}
               >生成补偿</PermButton>
-            </Space>}
-          >
-            <Space direction="vertical" size={8} style={{ width: '100%' }}>
-              {compensationsError && <Alert
-                type="error" showIcon message="补偿作业加载失败" description={compensationsError}
-                action={<Button size="small" onClick={() => void loadCompensations(currentInstanceId)}>重试</Button>}
-              />}
-              <Table
+            </div>}>
+            <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+              {compensationsError && <Hint tone="danger"><p className="font-medium">补偿作业加载失败</p><p className="mt-0.5 text-[11.5px] leading-5">{compensationsError}</p><Button size="sm" onClick={() => void loadCompensations(currentInstanceId)}>重试</Button></Hint>}
+              <SpecTable<CompensationJob>
+                pageKey="smw-instance-compensations"
                 rowKey="id"
-                size="small"
                 columns={compensationColumns}
                 dataSource={compensations}
                 loading={compensationsLoading}
                 pagination={false}
-                scroll={{ x: 1080 }}
+                minWidth={1080}
                 locale={{ emptyText: compensationsLoading ? '正在加载补偿作业…' : '暂无补偿作业' }}
               />
-            </Space>
-          </Card>
+            </div>
+          </Panel>
 
-          <Card size="small" title="父子流程" extra={<Typography.Text type="secondary">关联与生命周期均为只读</Typography.Text>}>
-            <Space direction="vertical" size={8} style={{ width: '100%' }}>
-              {linksError && <Alert
-                type="error" showIcon message="父子流程加载失败" description={linksError}
-                action={<Button size="small" onClick={() => void loadLinks(currentInstanceId)}>重试</Button>}
-              />}
-              <Table
+          <Panel title="父子流程" actions={<span className="text-muted">关联与生命周期均为只读</span>}>
+            <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+              {linksError && <Hint tone="danger"><p className="font-medium">父子流程加载失败</p><p className="mt-0.5 text-[11.5px] leading-5">{linksError}</p><Button size="sm" onClick={() => void loadLinks(currentInstanceId)}>重试</Button></Hint>}
+              <SpecTable<InstanceLink>
+                pageKey="smw-instance-links"
                 rowKey="id"
-                size="small"
                 columns={linkColumns}
                 dataSource={links}
                 loading={linksLoading}
                 pagination={false}
-                scroll={{ x: 1240 }}
+                minWidth={1240}
                 locale={{ emptyText: linksLoading ? '正在加载父子流程…' : '暂无子流程关联' }}
               />
-            </Space>
-          </Card>
+            </div>
+          </Panel>
 
           {detail && <>
-            <Card size="small" title="实例变量"><pre className="smw-json-view">{JSON.stringify(detail.variables, null, 2)}</pre></Card>
-            <Card size="small" title="发送事件">
+            <Panel title="实例变量"><pre className="smw-json-view">{JSON.stringify(detail.variables, null, 2)}</pre></Panel>
+            <Panel title="发送事件">
               <Form form={eventForm} layout="vertical" preserve={false} initialValues={{ payload: '{}' }}>
-                <Form.Item name="event" label="事件名" rules={[{ required: true }]}><Input placeholder="例如 approve / finish" /></Form.Item>
-                <Form.Item name="payload" label="事件载荷 JSON"><Input.TextArea rows={5} /></Form.Item>
-                <PermButton type="primary" icon={<SendOutlined />} perm={PERM.instanceEvent} loading={submitting} onClick={() => void sendEvent()}>发送事件</PermButton>
+                <Form.Item name="event" label="事件名" rules={[{ required: true }]}><Input placeholder="例如 approve / finish"/></Form.Item>
+                <Form.Item name="payload" label="事件载荷 JSON"><Textarea rows={5}/></Form.Item>
+                <PermButton type="primary" icon={<Send className="size-3.5" aria-hidden />} perm={PERM.instanceEvent} loading={submitting} onClick={() => void sendEvent()}>发送事件</PermButton>
               </Form>
-            </Card>
-            {command && <Alert type={command.finished ? 'success' : 'info'} showIcon message={`最近命令：${command.status}，revision ${command.revision}`} description={command.replayed ? '该命令为幂等重放' : `command_id=${command.command_id}`} />}
+            </Panel>
+            {command && <Hint tone="info"><p className="font-medium">{`最近命令：${command.status}，revision ${command.revision}`}</p><p className="mt-0.5 text-[11.5px] leading-5">{command.replayed ? '该命令为幂等重放' : `command_id=${command.command_id}`}</p></Hint>}
           </>}
-        </Space>}
+        </div>}
       </Drawer>
       <CompensationJobModal
         appCode={appCode}
@@ -966,6 +893,6 @@ export default function InstancesPage() {
           : undefined}
         onClose={() => setCompensationDetail(undefined)}
       />
-    </Space>
+    </div>
   );
 }

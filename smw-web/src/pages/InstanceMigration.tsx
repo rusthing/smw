@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { App, Space, Tag, Typography } from 'antd';
 import { workflowApi, type MigrationMappings } from '../api/workflow';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
 
-import { Hint, NumberInput, Panel, Textarea } from '@/components/ui/primitives';
+import { Badge, Hint, NumberInput, Panel, Textarea } from '@/components/ui/primitives';
+
+import { useToast } from '@/components/ui/overlay';
 
 interface DryRunReport {
   compatible: boolean;
@@ -20,7 +21,7 @@ export default function InstanceMigration({ appCode, instanceId, currentVersion,
   currentVersion: number;
   onMigrated?: () => void;
 }) {
-  const { message } = App.useApp();
+  const toast = useToast();
   const [targetVersion, setTargetVersion] = useState<number>();
   const [reason, setReason] = useState('');
   const [mappingText, setMappingText] = useState('{}');
@@ -38,17 +39,17 @@ export default function InstanceMigration({ appCode, instanceId, currentVersion,
   };
 
   const dryRun = async () => {
-    if (!targetVersion) { message.warning('请输入目标版本'); return; }
+    if (!targetVersion) { toast.info('请输入目标版本'); return; }
     setChecking(true);
     setReport(undefined);
     try {
       const mappings = parseMappings();
       const result = await workflowApi.migrationDryRun(appCode, instanceId, targetVersion, mappings) as DryRunReport;
       setReport(result);
-      if (result.compatible) message.success('预检通过，请确认原因后执行迁移');
-      else message.warning('预检发现不兼容项，不能执行迁移');
+      if (result.compatible) toast.success('预检通过，请确认原因后执行迁移');
+      else toast.info('预检发现不兼容项，不能执行迁移');
     } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setChecking(false);
     }
@@ -65,26 +66,29 @@ export default function InstanceMigration({ appCode, instanceId, currentVersion,
         command_id: globalThis.crypto?.randomUUID?.() ?? `migration-${Date.now()}`,
         mappings,
       });
-      message.success('实例版本迁移完成');
+      toast.success('实例版本迁移完成');
       setReport(undefined);
       onMigrated?.();
     } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setMigrating(false);
     }
   };
 
-  return <Panel title="版本迁移" actions={<Typography.Text type="secondary">当前 v{currentVersion}；先 dry-run，再确认执行</Typography.Text>}>
+  return <Panel title="版本迁移" actions={<span className="text-muted">当前 v{currentVersion}；先 dry-run，再确认执行</span>}>
     <div className="flex flex-col gap-2" style={ { width: '100%' } }>
       <div className="flex flex-row flex-wrap gap-2">
         <NumberInput min={1} value={targetVersion} placeholder="目标版本" onChange={(value) => { setTargetVersion(value ?? undefined); setReport(undefined); }}/>
         <PermButton size="small" perm={PERM.migrationDryRun} loading={checking} onClick={() => void dryRun()}>迁移预检</PermButton>
       </div>
-      {report && <Hint tone="info"><p className="font-medium">{report.compatible ? '预检兼容' : `发现 ${report.issues.length} 个不兼容项`}</p><p className="mt-0.5 text-[11.5px] leading-5">{<Space direction="vertical" size={4} style={{ width: '100%' }}>
-          <Typography.Text>活动状态：{(report.active_states ?? []).join(', ') || '-'}；任务 {report.task_count ?? 0}，计时器 {report.timer_count ?? 0}</Typography.Text>
-          {report.issues.map((issue, index) => <Tag color="warning" key={index}>{typeof issue === 'string' ? issue : JSON.stringify(issue)}</Tag>)}
-        </Space>}</p></Hint>}
+      {report && <Hint tone={report.compatible ? 'info' : 'warn'}>
+        <p className="font-medium">{report.compatible ? '预检兼容' : `发现 ${report.issues.length} 个不兼容项`}</p>
+        <p className="mt-0.5 text-[11.5px] leading-5">活动状态：{(report.active_states ?? []).join(', ') || '-'}；任务 {report.task_count ?? 0}，计时器 {report.timer_count ?? 0}</p>
+        {report.issues.length > 0 && <div className="mt-1 flex flex-row flex-wrap gap-1">
+          {report.issues.map((issue, index) => <Badge tone="warn" key={index}>{typeof issue === 'string' ? issue : JSON.stringify(issue)}</Badge>)}
+        </div>}
+      </Hint>}
       <Textarea rows={3} value={mappingText} placeholder={'可选映射 JSON：{"active_states":{"old":"new"},"tasks":{},"timers":{}}'} onChange={(event) => { setMappingText(event.target.value); setReport(undefined); }}/>
       <span className="text-muted smw-compact-time">
         仅在预检提示缺失或父级/区域不兼容时填写；执行与预检使用同一份映射，历史转移不改写。

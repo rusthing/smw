@@ -1,59 +1,54 @@
-/* 联邦窗口铺满宿主内容区；暗色由 Ant Design darkAlgorithm 与少量领域样式共同覆盖。 */
+/*
+ * 联邦模式的暗色令牌。
+ *
+ * smw 独立站只有亮色；嵌进 uiam 后宿主会传 theme，这里只在联邦根节点上
+ * 覆盖 @theme 的变量，不影响独立站。与其它端同一份写法，改一处必须同步全端。
+ */
 .smw-federated {
+  /* 宿主给的是固定高度的窗口内容区：根节点必须给出确定高度，
+     否则外壳的 h-full 落不到窗口上，侧栏会按视口高度铺开。 */
   height: 100%;
   min-height: 100%;
-  position: relative;
-  isolation: isolate;
-  background: #f5f7fa;
-  color: rgba(0, 0, 0, 0.88);
+  background: var(--color-canvas);
+  color: var(--color-ink);
 }
 
 .smw-federated[data-theme='dark'] {
-  background: #141414;
-  color: rgba(255, 255, 255, 0.88);
+  --color-canvas: #17191c;
+  --color-surface: #212429;
+  --color-sunken: #1c1f23;
+  --color-line: #343a41;
+  --color-line-strong: #4a525c;
+  --color-row-hover: #2b323d;
+
+  --color-ink: #eef0f2;
+  --color-ink-soft: #c3c9d0;
+  --color-muted: #9aa3ad;
+
+  --color-accent: #5fd0b0;
+  --color-accent-strong: #9ae6cf;
+  --color-accent-soft: #173b32;
+  --color-on-accent: #0c2a24;
+
+  --color-success: #5ad39a;
+  --color-success-soft: #17392a;
+  --color-danger: #ff8e82;
+  --color-danger-soft: #43211e;
+  --color-on-danger: #2a1210;
+  --color-warn: #e8b45a;
+  --color-warn-soft: #3d2f16;
+  --color-stage: #f0b45f;
+  --color-stage-soft: #49361b;
+  --color-info: #8db0ff;
+  --color-info-soft: #1d2b4a;
+  --color-violet: #b39cff;
+  --color-violet-soft: #2c2447;
+  --color-scrim: rgb(0 0 0 / 58%);
+
+  --shadow-panel: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px -16px rgb(0 0 0 / 60%);
+  --shadow-float: 0 2px 6px rgb(0 0 0 / 40%), 0 24px 48px -24px rgb(0 0 0 / 70%);
   color-scheme: dark;
 }
 
-.smw-federated[data-theme='dark'] .smw-shell,
-.smw-federated[data-theme='dark'] .smw-sider,
-.smw-federated[data-theme='dark'] .smw-header {
-  background: #1f1f1f;
-  border-color: #303030;
-}
-
-.smw-federated[data-theme='dark'] .smw-brand {
-  color: #e6e6e6;
-  border-bottom-color: #303030;
-}
-
-.smw-federated[data-theme='dark'] .smw-page-heading p,
-.smw-federated[data-theme='dark'] .smw-muted,
-.smw-federated[data-theme='dark'] .smw-json-empty {
-  color: #a6a6a6;
-}
-
-.smw-federated[data-theme='dark'] .smw-json-empty,
-.smw-federated[data-theme='dark'] .smw-detail-section,
-.smw-federated[data-theme='dark'] .smw-trace-event {
-  background: #1a1a1a;
-  border-color: #303030;
-}
-
-.smw-federated[data-theme='dark'] .smw-history-row-selected:hover > td {
-  background: #2b2111 !important;
-}
-
-.smw-federated[data-theme='dark'] .smw-designer-canvas {
-  background-color: #141414;
-  background-image: radial-gradient(#3a3a3a 1px, transparent 1px);
-}
-
-.smw-federated .smw-shell {
-  min-height: 100%;
-}
-
-@media (max-width: 760px) {
-  .smw-federated .smw-content {
-    padding: 12px;
-  }
-}
+/* 联邦窗口下用户信息与登出统一由 uiam 宿主顶栏承载，隐藏子应用自己的账号入口 */
+.smw-federated [data-federated-hide-user] { display: none !important; }

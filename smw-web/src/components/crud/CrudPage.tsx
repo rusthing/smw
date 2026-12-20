@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { SpecTable } from "@/components/SpecTable";
 import type { SpecColumn } from "@/components/SpecTable";
 import { Button, EmptyState, ErrorBlock, Field, Input, PageHeader, ResetFiltersButton, SearchInput, Select, Switch, Textarea } from "@/components/ui/primitives";
+import { TabBar } from "@/components/ui/tabs";
 import { Modal, useToast } from "@/components/ui/overlay";
 import { OptionButtons } from "@/components/ui/OptionButtons";
 import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
@@ -122,6 +123,8 @@ export interface CrudTabOption {
  * 顶部 tab 栏。与左侧分组栏（scope）互斥使用：菜单按应用、组织/用户按领域。
  * 选择状态由页面持有，收窄条件由页面折进 `extraQuery`，CrudPage 只负责渲染与切换回调。
  */
+const ALL_TAB = "__all__";
+
 export interface CrudTabsDef {
   ariaLabel: string;
   options: CrudTabOption[];
@@ -1346,46 +1349,16 @@ export function CrudPage<T extends { id: string }>({
       )}
 
       {tabs && tabs.options.length > 0 && (
-        <div
-          role="tablist"
-          aria-label={tabs.ariaLabel}
-          className="mb-4 flex flex-wrap items-center gap-1 border-b border-line"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tabs.selected === null}
-            onClick={() => tabs.onSelect(null)}
-            className={cn(
-              "-mb-px inline-flex items-center border-b-2 px-3 py-2 text-[12.5px] font-medium transition-colors",
-              tabs.selected === null
-                ? "border-accent text-accent-strong"
-                : "border-transparent text-muted hover:text-ink",
-            )}
-          >
-            全部
-          </button>
-          {tabs.options.map((option) => {
-            const active = tabs.selected === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => tabs.onSelect(option.value)}
-                className={cn(
-                  "-mb-px inline-flex items-center border-b-2 px-3 py-2 text-[12.5px] font-medium transition-colors",
-                  active
-                    ? "border-accent text-accent-strong"
-                    : "border-transparent text-muted hover:text-ink",
-                )}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
+        <TabBar
+          ariaLabel={tabs.ariaLabel}
+          className="mb-4"
+          items={[
+            { key: ALL_TAB, label: "全部" },
+            ...tabs.options.map((option) => ({ key: option.value, label: option.label })),
+          ]}
+          value={tabs.selected ?? ALL_TAB}
+          onChange={(value) => tabs.onSelect(value === ALL_TAB ? null : value)}
+        />
       )}
 
       <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-4", (showScope || Boolean(sidePanel)) && "lg:flex-row")}>

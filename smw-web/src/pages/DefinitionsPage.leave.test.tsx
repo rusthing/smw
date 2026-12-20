@@ -2,9 +2,9 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { App as AntdApp, ConfigProvider } from 'antd';
 import DefinitionsPage from './DefinitionsPage';
 import { PermissionProvider } from '../auth/PermissionContext';
+import { KitTestProviders } from '../test/kit-providers';
 
 const mocks = vi.hoisted(() => ({
   definitions: vi.fn(),
@@ -32,13 +32,11 @@ beforeEach(() => {
 describe('DefinitionsPage 请假示例入口', () => {
   it('点击后载入同一份可编辑 JSON', async () => {
     render(
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <AntdApp>
+      <KitTestProviders>
           <PermissionProvider initialPermUrns={[]}>
             <DefinitionsPage />
           </PermissionProvider>
-        </AntdApp>
-      </ConfigProvider>,
+        </KitTestProviders>,
     );
 
     fireEvent.click(await screen.findByRole('button', { name: '请假示例' }));

@@ -1,12 +1,17 @@
 import { useState } from 'react';
-import { Alert, App, Form, Input, Space, Table, Tag, Typography } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
 import { workflowApi } from '../api/workflow';
 import type { TrialResult } from '../api/types';
 import { errorText, JsonSnapshot } from './consoleShared';
+import { SpecTable, type SpecColumn } from '../components/SpecTable';
 import { parseJsonObjectInput } from './instanceQueryModel';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
+
+import { Badge, Hint, Input, Textarea } from "@/components/ui/primitives";
+
+import { useToast } from "@/components/ui/overlay";
+
+import { Form } from "@/components/ui/form";
 
 interface TrialFormValues {
   event: string;
@@ -22,7 +27,7 @@ export interface DefinitionTrialPanelProps {
 }
 
 export default function DefinitionTrialPanel({ buildDefinition, readOnly }: DefinitionTrialPanelProps) {
-  const { message } = App.useApp();
+  const toast = useToast();
   const [form] = Form.useForm<TrialFormValues>();
   const [result, setResult] = useState<TrialResult>();
   const [loading, setLoading] = useState(false);
@@ -31,7 +36,7 @@ export default function DefinitionTrialPanel({ buildDefinition, readOnly }: Defi
   const runTrial = async () => {
     const values = form.getFieldsValue();
     if (!values.event?.trim()) {
-      message.warning('请输入要试跑的事件名');
+      toast.info('请输入要试跑的事件名');
       return;
     }
     setLoading(true);
@@ -58,40 +63,37 @@ export default function DefinitionTrialPanel({ buildDefinition, readOnly }: Defi
     }
   };
 
-  const columns: ColumnsType<NonNullable<TrialResult['steps']>[number]> = [
-    { title: '选中转移', dataIndex: 'transition_id', width: 180 },
-    { title: '源', dataIndex: 'source', width: 130 },
-    { title: '目标', dataIndex: 'target', width: 130 },
+  const columns: SpecColumn<NonNullable<TrialResult['steps']>[number]>[] = [
+    { key: 'transition_id', title: '选中转移', dataIndex: 'transition_id', width: 180 },
+    { key: 'source', title: '源', dataIndex: 'source', width: 130 },
+    { key: 'target', title: '目标', dataIndex: 'target', width: 130 },
     {
+      key: 'states',
       title: '进入 / 退出',
       width: 230,
-      render: (_, step) => <Space direction="vertical" size={0}>
-        <Typography.Text type="success">+ {(step.entered ?? []).join(', ') || '-'}</Typography.Text>
-        <Typography.Text type="secondary">− {(step.exited ?? []).join(', ') || '-'}</Typography.Text>
-      </Space>,
+      render: (_, step) => <div className="flex flex-col gap-2">
+        <span className="text-success">+ {(step.entered ?? []).join(', ') || '-'}</span>
+        <span className="text-muted">− {(step.exited ?? []).join(', ') || '-'}</span>
+      </div>,
     },
     {
+      key: 'guards',
       title: '守卫轨迹',
-      render: (_, step) => <Typography.Text className="smw-break-all">
+      render: (_, step) => <span className="smw-break-all">
         {(step.guard_results ?? []).map((trace, index) => (
-          <Tag key={`${trace.path ?? trace.op ?? index}`} color={trace.matched ? 'success' : 'default'}>
+          <Badge tone="neutral" key={`${trace.path ?? trace.op ?? index}`}>
             {trace.path || trace.op || `guard-${index}`}: {String(trace.matched)}
-          </Tag>
+          </Badge>
         ))}
         {(step.guard_results ?? []).length === 0 ? '-' : null}
-      </Typography.Text>,
+      </span>,
     },
   ];
 
-  return <Space direction="vertical" size={10} style={{ width: '100%' }}>
-    <Alert
-      type="info"
-      showIcon
-      message="只读试跑：不写数据库、不生成实例/命令/任务/作业，也不执行外部动作"
-      description={readOnly
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    <Hint tone="info"><p className="font-medium">只读试跑：不写数据库、不生成实例/命令/任务/作业，也不执行外部动作</p><p className="mt-0.5 text-[11.5px] leading-5">{readOnly
         ? '当前查看的是历史只读版本；试跑同样只在内存中进行。'
-        : '使用当前编辑器内容，无需先保存或发布；主体只取可信登录上下文，忽略请求中的 roles/actor_subjects。'}
-    />
+        : '使用当前编辑器内容，无需先保存或发布；主体只取可信登录上下文，忽略请求中的 roles/actor_subjects。'}</p></Hint>
     <Form
       form={form}
       layout="inline"
@@ -99,16 +101,16 @@ export default function DefinitionTrialPanel({ buildDefinition, readOnly }: Defi
       initialValues={{ variables: '{}', event_payload: '{}' }}
     >
       <Form.Item name="event" label="事件" rules={[{ required: true }]}>
-        <Input allowClear placeholder="例如 finish" style={{ width: 150 }} />
+        <Input placeholder="例如 finish" style={ { width: 150 } }/>
       </Form.Item>
       <Form.Item name="active_states" label="活动状态" tooltip="逗号分隔；留空则从初始状态启动后试跑">
-        <Input allowClear placeholder="waiting, approval" style={{ width: 210 }} />
+        <Input placeholder="waiting, approval" style={ { width: 210 } }/>
       </Form.Item>
       <Form.Item name="variables" label="变量 JSON">
-        <Input.TextArea rows={2} style={{ width: 230 }} />
+        <Textarea rows={2} style={ { width: 230 } }/>
       </Form.Item>
       <Form.Item name="event_payload" label="载荷 JSON">
-        <Input.TextArea rows={2} style={{ width: 230 }} />
+        <Textarea rows={2} style={ { width: 230 } }/>
       </Form.Item>
       <Form.Item>
         <PermButton type="primary" perm={PERM.definitionTrial} loading={loading} onClick={() => void runTrial()}>
@@ -116,34 +118,34 @@ export default function DefinitionTrialPanel({ buildDefinition, readOnly }: Defi
         </PermButton>
       </Form.Item>
     </Form>
-    {error && <Alert type="error" showIcon message="试跑失败" description={error} />}
+    {error && <Hint tone="danger"><p className="font-medium">试跑失败</p><p className="mt-0.5 text-[11.5px] leading-5">{error}</p></Hint>}
     {result && <>
-      <Space wrap size={8}>
-        <Tag color={result.matched ? 'success' : result.ignored ? 'default' : 'warning'}>
+      <div className="flex flex-row flex-wrap gap-2">
+        <Badge tone="neutral">
           {result.matched ? '已匹配转移' : result.ignored ? '事件被忽略' : '未匹配'}
-        </Tag>
-        <Tag color={result.finished ? 'success' : 'processing'}>{result.finished ? '到达完成' : '未结束'}</Tag>
-        <Typography.Text>活动状态：{result.active_states.join(', ') || '-'}</Typography.Text>
-      </Space>
-      <Table
+        </Badge>
+        <Badge tone="neutral">{result.finished ? '到达完成' : '未结束'}</Badge>
+        <span>活动状态：{result.active_states.join(', ') || '-'}</span>
+      </div>
+      <SpecTable<NonNullable<TrialResult['steps']>[number]>
+        pageKey="smw-definition-trial"
         rowKey={(step) => `${step.transition_id}-${step.source}-${step.target}`}
-        size="small"
         columns={columns}
         dataSource={result.steps}
         pagination={false}
+        minWidth={900}
         locale={{ emptyText: '本次没有选中转移' }}
-        scroll={{ x: 900 }}
       />
-      <Space align="start" size={16} wrap style={{ width: '100%' }}>
+      <div className="flex flex-row flex-wrap gap-2 items-start" style={ { width: '100%' } }>
         <div style={{ flex: '1 1 360px', minWidth: 300 }}>
-          <Typography.Text strong>变量预览（已脱敏）</Typography.Text>
+          <span className="font-medium text-ink">变量预览（已脱敏）</span>
           <JsonSnapshot value={result.variable_preview} emptyText="没有变量变化" />
         </div>
         <div style={{ flex: '1 1 360px', minWidth: 300 }}>
-          <Typography.Text strong>计划效果（不会执行）</Typography.Text>
+          <span className="font-medium text-ink">计划效果（不会执行）</span>
           <JsonSnapshot value={result.planned_effects} emptyText="没有计划效果" />
         </div>
-      </Space>
+      </div>
     </>}
-  </Space>;
+  </div>;
 }

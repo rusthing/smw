@@ -38,8 +38,9 @@ export interface DateRangePreset {
 }
 
 export interface DateRangePickerProps {
-  value: DateRangeValue;
-  onChange: (next: DateRangeValue) => void;
+  /** 表单内嵌时可省略：`Form.Item` 会把值注入进来。 */
+  value?: DateRangeValue;
+  onChange?: (next: DateRangeValue) => void;
   /** `date` 选到天（生日、生效日）；`datetime` 选到分（毫秒时间戳，如登录时间）。 */
   precision?: TimePrecision;
   /** 业务名，用于触发器与面板的无障碍标签，例如「登录时间」。 */
@@ -71,8 +72,8 @@ const sameRange = (a: DateRangeValue, b: DateRangeValue) =>
   (a.start ?? "") === (b.start ?? "") && (a.end ?? "") === (b.end ?? "");
 
 export function DateRangePicker({
-  value,
-  onChange,
+  value: valueProp,
+  onChange: onChangeProp,
   precision = "date",
   label,
   disabled = false,
@@ -91,6 +92,8 @@ export function DateRangePicker({
 
   const datetime = precision === "datetime";
   const inputType = datetime ? "datetime-local" : "date";
+  const value = valueProp ?? {};
+  const onChange = onChangeProp ?? (() => undefined);
   const text = formatRangeText(value, precision);
   const active = !rangeIsEmpty(value);
 

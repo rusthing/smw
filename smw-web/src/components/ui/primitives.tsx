@@ -3,6 +3,7 @@ import {
   type ButtonHTMLAttributes,
   type CSSProperties,
   type InputHTMLAttributes,
+  type KeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -141,14 +142,31 @@ export function CopyButton({ value, label = "复制", className }: { value: stri
 
 /* ---------------------------------------------------------------- Inputs */
 
-const INPUT_CLASS =
+/** 原生输入框的统一描边与尺寸；自研输入类组件（日期、数字等）复用同一份。 */
+export const INPUT_CLASS =
   "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] text-ink transition-colors placeholder:text-muted/80 hover:border-line-strong focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:bg-sunken disabled:text-muted";
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
-  function Input({ className, ...rest }, ref) {
-    return <input ref={ref} className={cn(INPUT_CLASS, className)} {...rest} />;
-  },
-);
+export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+  /** 回车提交（表单里的即时查询与「输入即提交」场景共用） */
+  onPressEnter?: (event: KeyboardEvent<HTMLInputElement>) => void;
+}
+
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
+  { className, onPressEnter, onKeyDown, ...rest },
+  ref,
+) {
+  return (
+    <input
+      ref={ref}
+      className={cn(INPUT_CLASS, className)}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (event.key === "Enter") onPressEnter?.(event);
+      }}
+      {...rest}
+    />
+  );
+});
 
 export interface NumberInputProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "min" | "max" | "step"> {
@@ -209,22 +227,30 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   },
 );
 
-export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(
-  function Select({ className, children, ...rest }, ref) {
-    return (
-      <select
-        ref={ref}
-        className={cn(
-          "h-8 w-full appearance-none rounded-md border border-line bg-surface bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237c828d' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")] bg-[right_8px_center] bg-no-repeat px-2.5 pr-7 text-[13px] text-ink transition-colors hover:border-line-strong focus:border-accent focus:outline-none disabled:bg-sunken disabled:text-muted",
-          className,
-        )}
-        {...rest}
-      >
-        {children}
-      </select>
-    );
-  },
-);
+export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
+  /** 空值占位：渲染为首个空选项（选中即「未选择 / 全部」），与 antd 的 placeholder 语义对齐 */
+  placeholder?: string;
+}
+
+export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
+  { className, children, placeholder, value, ...rest },
+  ref,
+) {
+  return (
+    <select
+      ref={ref}
+      value={value}
+      className={cn(
+        "h-8 w-full appearance-none rounded-md border border-line bg-surface bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237c828d' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")] bg-[right_8px_center] bg-no-repeat px-2.5 pr-7 text-[13px] text-ink transition-colors hover:border-line-strong focus:border-accent focus:outline-none disabled:bg-sunken disabled:text-muted",
+        className,
+      )}
+      {...rest}
+    >
+      {placeholder ? <option value="">{placeholder}</option> : null}
+      {children}
+    </select>
+  );
+});
 
 /**
  * 关键字搜索框：带放大镜与 × 清除（非受控空值时不出 ×）。
@@ -457,6 +483,7 @@ const TONES: Record<Tone, string> = {
 
 export function Badge({
   tone = "neutral",
+  style,
   children,
   className,
   dot,
@@ -475,6 +502,7 @@ export function Badge({
   mono?: boolean;
   /** 规范聚集三色等固定语义色：合法 CSS 色值时内联覆盖 tone，非法则忽略。 */
   color?: string;
+  style?: CSSProperties;
 }) {
   const safeColor = color && /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : undefined;
   return (
@@ -487,8 +515,8 @@ export function Badge({
       )}
       style={
         safeColor
-          ? { color: safeColor, borderColor: `${safeColor}55`, background: `${safeColor}1a` }
-          : undefined
+          ? { color: safeColor, borderColor: `${safeColor}55`, background: `${safeColor}1a`, ...style }
+          : style
       }
     >
       {dot ? (
@@ -547,12 +575,14 @@ export function Panel({
   fill,
   fullscreen,
   children,
+  style,
 }: {
   title?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   className?: string;
   bodyClassName?: string;
+  style?: CSSProperties;
   /** 列表页主卡片：吃掉 main 的剩余高度，表格区在卡片内部滚动。 */
   fill?: boolean;
   /** 表格工具条上的「全屏」：卡片铺满视口，退出后回到原位。 */
@@ -562,6 +592,7 @@ export function Panel({
   const framed = Boolean(title || description || actions);
   return (
     <section
+      style={style}
       className={cn(
         "rounded-[var(--radius-panel)] border border-line bg-surface shadow-[var(--shadow-panel)]",
         (fill || fullscreen) && "flex min-h-0 flex-1 flex-col",

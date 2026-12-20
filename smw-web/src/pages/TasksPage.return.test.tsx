@@ -3,10 +3,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App as AntdApp, ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import TasksPage from './TasksPage';
 import { PermissionProvider } from '../auth/PermissionContext';
+import { KitTestProviders } from '../test/kit-providers';
 import { PERM } from '../auth/permissions';
 import type { TaskDetail, TaskPage, TaskSummary } from '../api/types';
 
@@ -63,15 +63,13 @@ const detail: TaskDetail = {
 
 function renderPage(permUrns: string[]) {
   return render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <AntdApp>
+    <KitTestProviders>
         <MemoryRouter initialEntries={[`/tasks?app=${APP_CODE}`]}>
           <PermissionProvider initialPermUrns={permUrns}>
             <TasksPage />
           </PermissionProvider>
         </MemoryRouter>
-      </AntdApp>
-    </ConfigProvider>,
+      </KitTestProviders>,
   );
 }
 

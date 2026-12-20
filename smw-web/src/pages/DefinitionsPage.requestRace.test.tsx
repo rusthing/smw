@@ -2,9 +2,9 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { App as AntdApp, ConfigProvider } from 'antd';
 import DefinitionsPage from './DefinitionsPage';
 import { PermissionProvider } from '../auth/PermissionContext';
+import { KitTestProviders } from '../test/kit-providers';
 
 const mocks = vi.hoisted(() => ({ definitions: vi.fn(), saveDraft: vi.fn(), versions: vi.fn() }));
 
@@ -34,13 +34,11 @@ function deferred<T>(): Deferred<T> {
 
 function renderPage() {
   return render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <AntdApp>
+    <KitTestProviders>
         <PermissionProvider initialPermUrns={['POST:/smw/definition/draft', 'POST:/smw/definition/publish']}>
           <DefinitionsPage />
         </PermissionProvider>
-      </AntdApp>
-    </ConfigProvider>,
+      </KitTestProviders>,
   );
 }
 

@@ -3,9 +3,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { App as AntdApp, ConfigProvider } from 'antd';
 import TasksPage from './TasksPage';
 import { PermissionProvider } from '../auth/PermissionContext';
+import { KitTestProviders } from '../test/kit-providers';
 import { PERM } from '../auth/permissions';
 import { SmwApiError } from '../api/client';
 import leave from '../examples/leave-request.json';
@@ -66,15 +66,13 @@ function page(items: TaskSummary[]): TaskPage {
 
 function renderPage() {
   return render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <AntdApp>
+    <KitTestProviders>
         <PermissionProvider initialPermUrns={Object.values(PERM)}>
           <MemoryRouter>
             <TasksPage />
           </MemoryRouter>
         </PermissionProvider>
-      </AntdApp>
-    </ConfigProvider>,
+      </KitTestProviders>,
   );
 }
 
@@ -154,15 +152,13 @@ describe('任务办理表单', () => {
 
   it('从桌面待办深链进来时直接打开该任务的详情，不用等列表命中', async () => {
     render(
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <AntdApp>
+      <KitTestProviders>
           <PermissionProvider initialPermUrns={Object.values(PERM)}>
             <MemoryRouter initialEntries={[`/tasks?app=${APP_CODE}&task=${TASK_ID}`]}>
               <TasksPage />
             </MemoryRouter>
           </PermissionProvider>
-        </AntdApp>
-      </ConfigProvider>,
+        </KitTestProviders>,
     );
     await waitFor(() => expect(mocks.api.detail).toHaveBeenCalledWith(APP_CODE, TASK_ID));
     // 列表也切到了深链指定的应用域，不需要用户再手输一次

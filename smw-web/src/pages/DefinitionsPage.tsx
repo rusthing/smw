@@ -1,13 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Alert, App, Button, Card, Input, Modal, Segmented, Select, Space, Table, Tag, Typography,
-} from 'antd';
-import {
-  CheckCircleOutlined, CloudUploadOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined,
-  PlayCircleOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined, StopOutlined,
-  UploadOutlined,
-} from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+  CloudUpload, Copy, Download, PlayCircle, Plus, RefreshCw, ShieldCheck, Square, Trash2, Upload,
+} from 'lucide-react';
 import { workflowApi } from '../api/workflow';
 import type { DefinitionSummary, DefinitionVersion, ValidationIssue, ValidationResult } from '../api/types';
 import { ProcessDesigner, type ProcessDesignerHandle, type ProcessDefinition } from '../designer';
@@ -20,11 +14,16 @@ import { PermRegion } from '../auth/PagePerm';
 import { PERM } from '../auth/permissions';
 import { AuditPasswordInput } from '../auth/AuditPasswordInput';
 import { verifyAuditPassword } from '../auth/auditPassword';
-import { inferColumnMeta, useSmwTablePrefs } from '../components/table/useSmwTablePrefs';
-import { SmwTableTools } from '../components/table/SmwTableTools';
+import { SpecTable, type SpecColumn } from '../components/SpecTable';
 import expenseRequestExample from '../examples/expense-request.json';
 import leaveRequestExample from '../examples/leave-request.json';
 import purchaseRequestExample from '../examples/purchase-request.json';
+
+import { Badge, Button, Hint, Input, Panel, SearchInput, Select, Textarea } from "@/components/ui/primitives";
+
+import { Modal, useConfirm, useToast } from "@/components/ui/overlay";
+
+import { OptionButtons } from "@/components/ui/OptionButtons";
 
 const APP_CODE_KEY = 'smw.definitions.appCode';
 
@@ -49,7 +48,8 @@ function commandId(): string {
 }
 
 export default function DefinitionsPage() {
-  const { message, modal } = App.useApp();
+  const toast = useToast();
+  const confirm = useConfirm();
   const [appCode, setAppCodeState] = useState(() => readAppCode(APP_CODE_KEY));
   const appCodeRef = useRef(appCode);
   const definitionsRequest = useRef(0);
@@ -221,14 +221,15 @@ export default function DefinitionsPage() {
       return;
     }
     if (!result?.valid) {
-      message.warning('请先校验通过再发布');
+      toast.info('请先校验通过再发布');
       return;
     }
     if (viewingVersion) {
-      modal.confirm({
+      void confirm({
         title: `以 v${viewingVersion.version_no} 的内容发布新版本？`,
-        content: '历史版本不会被修改；本次操作会生成一个新的已发布版本。',
-        onOk: () => doPublish(value),
+        description: '历史版本不会被修改；本次操作会生成一个新的已发布版本。',
+        confirmText: '发布',
+        onConfirm: () => doPublish(value),
       });
       return;
     }
@@ -245,14 +246,14 @@ export default function DefinitionsPage() {
       setDraftDirty(false);
       setViewingVersion(undefined);
       setSavedDraftVersionNo(undefined);
-      message.success('发布成功');
+      toast.success('发布成功');
       await refreshDefinitions();
       if (appCodeRef.current.trim() !== publishAppCode) return;
       if (selectedDefinition?.id === response.definition_id && selectedDefinition.app_code === publishAppCode) {
         await refreshVersions(selectedDefinition, 1);
       }
     } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setBusy(false);
     }
@@ -273,7 +274,7 @@ export default function DefinitionsPage() {
       setSavedDraftVersionNo(response.version_no);
       setDraftDirty(false);
       setViewingVersion(undefined);
-      message.success(`草稿已保存为 v${response.version_no}；不会影响已发布版本`);
+      toast.success(`草稿已保存为 v${response.version_no}；不会影响已发布版本`);
       const list = await refreshDefinitions();
       if (appCodeRef.current.trim() !== saveAppCode) return;
       const row = list?.items.find((item) => item.id === response.definition_id && item.app_code === saveAppCode)
@@ -285,7 +286,7 @@ export default function DefinitionsPage() {
         setVersionTotal(0);
       }
     } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setBusy(false);
     }
@@ -300,9 +301,9 @@ export default function DefinitionsPage() {
         if (appCodeRef.current.trim() !== row.app_code) return;
         showVersion(detail.definition, latest);
       }
-      message.info(`已载入 ${row.process_key} 的 v${latest?.version_no ?? '-'}；修改后可另存草稿或发布新版本`);
+      toast.info(`已载入 ${row.process_key} 的 v${latest?.version_no ?? '-'}；修改后可另存草稿或发布新版本`);
     } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
@@ -312,23 +313,29 @@ export default function DefinitionsPage() {
       const detail = await workflowApi.versionDetail(selectedDefinition.app_code, version.id);
       if (appCodeRef.current.trim() !== selectedDefinition.app_code) return;
       showVersion(detail.definition, version);
-      message.success(`正在查看 v${version.version_no}；画布与属性只读，可复制后编辑或以该内容发布新版本`);
+      toast.success(`正在查看 v${version.version_no}；画布与属性只读，可复制后编辑或以该内容发布新版本`);
     } catch (cause) {
-      message.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
   const toggleEnabled = (row: DefinitionSummary) => {
     let reason = '';
-    modal.confirm({
+    void confirm({
       title: row.enabled ? `停用 ${row.process_key}？` : `启用 ${row.process_key}？`,
-      content: <Input.TextArea rows={3} placeholder="请填写操作原因（必填）"
-        onChange={(event) => { reason = event.target.value; }} />,
-      onOk: async () => {
-        if (!reason.trim()) { message.warning('必须填写原因'); throw new Error('reason required'); }
-        await workflowApi.setDefinitionEnabled(row.app_code, row.id, !row.enabled, reason.trim());
-        message.success('操作已记录审计');
-        await refreshDefinitions();
+      description: '操作原因必填并写入审计。',
+      content: <Textarea rows={3} placeholder="请填写操作原因（必填）" onChange={(event) => { reason = event.target.value; }}/>,
+      confirmText: row.enabled ? '停用' : '启用',
+      tone: row.enabled ? 'danger' : 'primary',
+      onConfirm: async () => {
+        if (!reason.trim()) { toast.error('必须填写原因'); return; }
+        try {
+          await workflowApi.setDefinitionEnabled(row.app_code, row.id, !row.enabled, reason.trim());
+          toast.success('操作已记录审计');
+          await refreshDefinitions();
+        } catch (cause) {
+          toast.error(errorText(cause));
+        }
       },
     });
   };
@@ -360,7 +367,7 @@ export default function DefinitionsPage() {
       await verifyAuditPassword(deletePassword);
       verified = true;
       await workflowApi.deleteDefinition(deleteTarget.app_code, deleteTarget.id, deleteReason.trim());
-      message.success('定义已删除');
+      toast.success('定义已删除');
       setDeleteTarget(undefined);
       setDeletePassword('');
       setDeleting(false);
@@ -368,7 +375,7 @@ export default function DefinitionsPage() {
     } catch (cause) {
       const text = cause instanceof Error ? cause.message : String(cause);
       if (!verified) setDeleteError(text);
-      else message.error(text);
+      else toast.error(text);
     } finally {
       setDeleting(false);
     }
@@ -384,7 +391,7 @@ export default function DefinitionsPage() {
     setViewingVersion(undefined);
     setDraftDirty(true);
     setSavedDraftVersionNo(undefined);
-    message.info('已复制为新的工作草稿；保存草稿或校验发布均不会修改历史版本');
+    toast.info('已复制为新的工作草稿；保存草稿或校验发布均不会修改历史版本');
   };
 
   const copyDefinition = () => {
@@ -394,7 +401,7 @@ export default function DefinitionsPage() {
     next.app_code = appCode || next.app_code;
     applyDefinition(next);
     setMode('visual');
-    message.info('已复制为新 process_key；校验发布后生成独立流程');
+    toast.info('已复制为新 process_key；校验发布后生成独立流程');
   };
 
   const exportDefinition = () => {
@@ -411,109 +418,112 @@ export default function DefinitionsPage() {
     try {
       const value = JSON.parse(await file.text()) as unknown;
       applyDefinition(value);
-      message.success(`已导入 ${file.name}，请先校验`);
+      toast.success(`已导入 ${file.name}，请先校验`);
     } catch (cause) {
-      message.error(`导入失败：${cause instanceof Error ? cause.message : String(cause)}`);
+      toast.error(`导入失败：${cause instanceof Error ? cause.message : String(cause)}`);
     }
   };
 
-  const definitionColumns: ColumnsType<DefinitionSummary> = [
-    { key: 'name', title: '流程', dataIndex: 'name', render: (name: string, row) => <Button type="link" size="small" onClick={() => void openDefinition(row)}>{name}</Button> },
+  const definitionColumns: SpecColumn<DefinitionSummary>[] = [
+    { key: 'name', title: '流程', dataIndex: 'name', render: (name: string, row) => <Button variant="ghost" size="sm" onClick={() => void openDefinition(row)} className="text-accent">{name}</Button> },
     { key: 'processKey', title: 'process_key', dataIndex: 'process_key', ellipsis: true },
     { key: 'category', title: '分类', dataIndex: 'category', width: 110 },
-    { key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80, render: (enabled: boolean) => <Tag color={enabled ? 'green' : 'default'}>{enabled ? '启用' : '停用'}</Tag> },
-    { key: 'actions', title: '操作', width: 190, fixed: 'right', render: (_, row) => <Space size={2}>
-      <Button size="small" type="link" onClick={() => void openDefinition(row)}>版本</Button>
+    { key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80, render: (enabled: boolean) => <Badge tone="neutral">{enabled ? '启用' : '停用'}</Badge> },
+    { key: 'actions', title: '操作', width: 190, fixed: 'right', render: (_, row) => <div className="flex flex-row gap-2">
+      <Button variant="ghost" size="sm" onClick={() => void openDefinition(row)} className="text-accent">版本</Button>
       <PermButton
-        size="small" type="text" perm={PERM.definitionEnabled}
-        icon={row.enabled ? <StopOutlined /> : <PlayCircleOutlined />}
+        size="sm" type="text" perm={PERM.definitionEnabled}
+        icon={row.enabled ? <Square className="size-3.5" aria-hidden /> : <PlayCircle className="size-3.5" aria-hidden />}
         aria-label={row.enabled ? '停用流程定义' : '启用流程定义'}
         title={row.enabled ? '停用流程定义' : '启用流程定义'}
         onClick={() => toggleEnabled(row)}
       />
       <PermButton
-        size="small" type="text" danger perm={PERM.definitionDelete}
-        icon={<DeleteOutlined />} aria-label="删除流程定义" title="删除流程定义"
+        size="sm" type="text" danger perm={PERM.definitionDelete}
+        icon={<Trash2 className="size-3.5" aria-hidden />} aria-label="删除流程定义" title="删除流程定义"
         onClick={() => remove(row)}
       />
-    </Space> },
+    </div> },
   ];
-  const tablePrefs = useSmwTablePrefs<DefinitionSummary>(
-    'smw.definitions', definitionColumns, inferColumnMeta(definitionColumns),
-  );
-
   const issues: ValidationIssue[] = [...(result?.errors ?? []), ...(result?.warnings ?? [])];
 
   return <>
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-    {definitionsError && <Alert
-      type="error" showIcon message="流程定义查询失败" description={definitionsError}
-      action={<Button size="small" onClick={() => void refreshDefinitions()}>重试</Button>}
-    />}
-    <Card size="small" className={tablePrefs.tableClassName} title="流程定义" extra={<Space wrap>
-      <Input size="small" value={appCode} aria-label="定义查询应用域 app_code" addonBefore="app_code" style={{ width: 230 }} onChange={(e) => { setAppCode(e.target.value); setPage(1); }} />
-      <Input.Search size="small" allowClear placeholder="process_key" style={{ width: 180 }} onSearch={(value) => { setProcessKeyFilter(value); setPage(1); }} />
-      <Select size="small" allowClear placeholder="全部状态" style={{ width: 110 }} value={enabledFilter}
-        options={[{ value: true, label: '启用' }, { value: false, label: '停用' }]}
-        onChange={(value) => { setEnabledFilter(value); setPage(1); }} />
+    <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    {definitionsError && <Hint tone="danger"><p className="font-medium">流程定义查询失败</p><p className="mt-0.5 text-[11.5px] leading-5">{definitionsError}</p><Button size="sm" onClick={() => void refreshDefinitions()}>重试</Button></Hint>}
+    <Panel title="流程定义" actions={<div className="flex flex-row flex-wrap items-center gap-2">
+      <div className="flex flex-row items-center gap-1.5">
+        <span className="text-muted">app_code</span>
+        <Input value={appCode} aria-label="定义查询应用域 app_code" className="w-[150px]" onChange={(e) => { setAppCode(e.target.value); setPage(1); }} />
+      </div>
+      <SearchInput
+        value={processKeyFilter ?? ''}
+        onChange={(value) => { setProcessKeyFilter(value); setPage(1); }}
+        onEnter={() => setPage(1)}
+        placeholder="process_key"
+        className="w-[180px]"
+        ariaLabel="按 process_key 搜索"
+      />
+      <Select aria-label="按状态筛选" placeholder="全部状态" className="w-[110px]" value={enabledFilter === undefined ? '' : String(enabledFilter)}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setEnabledFilter(raw === '' ? undefined : raw === 'true');
+          setPage(1);
+        }}>
+        <option value="">全部状态</option>
+        <option value="true">启用</option>
+        <option value="false">停用</option>
+      </Select>
       <Button
-        size="small" icon={<ReloadOutlined />}
+        icon={<RefreshCw className="size-3.5" aria-hidden />}
         aria-label="刷新流程定义" title="刷新流程定义"
         onClick={() => void refreshDefinitions()}
       />
-      <Button size="small" icon={<PlusOutlined />} onClick={() => applyDefinition(EXAMPLE)}>新建示例</Button>
-      <Button size="small" onClick={() => applyDefinition(leaveRequestExample)}>请假示例</Button>
-      <Button size="small" onClick={() => applyDefinition(expenseRequestExample)}>报销示例</Button>
-      <Button size="small" onClick={() => applyDefinition(purchaseRequestExample)}>采购示例</Button>
-      <SmwTableTools
-        columns={tablePrefs.toolColumns}
-        prefs={tablePrefs.prefs}
-        onChange={tablePrefs.changePrefs}
-        onDensity={tablePrefs.changeDensity}
-        onReset={tablePrefs.resetColumns}
-        onRefresh={() => void refreshDefinitions()}
-        refreshing={definitionsLoading}
-        fullscreen={tablePrefs.fullscreen}
-        onFullscreen={tablePrefs.setFullscreen}
-      />
-    </Space>}>
-      <Table
+      <Button icon={<Plus className="size-3.5" aria-hidden />} onClick={() => applyDefinition(EXAMPLE)}>新建示例</Button>
+      <Button onClick={() => applyDefinition(leaveRequestExample)}>请假示例</Button>
+      <Button onClick={() => applyDefinition(expenseRequestExample)}>报销示例</Button>
+      <Button onClick={() => applyDefinition(purchaseRequestExample)}>采购示例</Button>
+    </div>}>
+      <SpecTable<DefinitionSummary>
+        pageKey="smw-definitions"
         rowKey="id"
-        size={tablePrefs.prefs.density === 'compact' ? 'small' : tablePrefs.prefs.density === 'middle' ? 'middle' : 'large'}
         dataSource={definitions}
-        columns={tablePrefs.visibleColumns}
+        columns={definitionColumns}
         loading={definitionsLoading}
+        minWidth={1080}
+        onReload={() => void refreshDefinitions()}
         locale={{ emptyText: definitionsError ? '查询失败，请重试' : '当前条件下暂无流程定义' }}
         pagination={{
           current: page, pageSize, total: definitionTotal, showSizeChanger: true,
-          pageSizeOptions: [8, 20, 50], showTotal: (total) => `共 ${total} 个流程`,
+          showTotal: (total) => `共 ${total} 个流程`,
           onChange: (nextPage, nextSize) => {
-            if (nextSize !== pageSize) { setPageSize(nextSize); setPage(1); } else setPage(nextPage);
+            if (nextSize && nextSize !== pageSize) { setPageSize(nextSize); setPage(1); } else setPage(nextPage);
           },
         }}
       />
       {versions.length > 0 && <div style={{ marginTop: 10 }}>
-        <Space wrap>
-          <Typography.Text strong>{selectedDefinition?.process_key} 版本（共 {versionTotal}）：</Typography.Text>
-          {versions.map((version) => <Button key={version.id} size="small" type={viewingVersion?.id === version.id ? 'primary' : 'default'}
-            onClick={() => void openVersion(version)}>v{version.version_no} · {version.version_status === 1 ? '已发布' : '草稿'}</Button>)}
-        </Space>
-        {versionTotal > 20 && <Space style={{ marginTop: 8 }}>
-          <Button size="small" disabled={versionPage <= 1} onClick={() => selectedDefinition && void refreshVersions(selectedDefinition, versionPage - 1)}>上一页版本</Button>
-          <Typography.Text type="secondary">第 {versionPage} 页</Typography.Text>
-          <Button size="small" disabled={versionPage * 20 >= versionTotal} onClick={() => selectedDefinition && void refreshVersions(selectedDefinition, versionPage + 1)}>下一页版本</Button>
-        </Space>}
+        <div className="flex flex-row flex-wrap gap-2">
+          <span className="font-medium text-ink">{selectedDefinition?.process_key} 版本（共 {versionTotal}）：</span>
+          {versions.map((version) => <Button variant="secondary" size="sm" key={version.id} onClick={() => void openVersion(version)}>v{version.version_no} · {version.version_status === 1 ? '已发布' : '草稿'}</Button>)}
+        </div>
+        {versionTotal > 20 && <div className="flex flex-row gap-2" style={ { marginTop: 8 } }>
+          <Button variant="secondary" size="sm" disabled={versionPage <= 1} onClick={() => selectedDefinition && void refreshVersions(selectedDefinition, versionPage - 1)}>上一页版本</Button>
+          <span className="text-muted">第 {versionPage} 页</span>
+          <Button variant="secondary" size="sm" disabled={versionPage * 20 >= versionTotal} onClick={() => selectedDefinition && void refreshVersions(selectedDefinition, versionPage + 1)}>下一页版本</Button>
+        </div>}
       </div>}
-    </Card>
+    </Panel>
 
-    <Card
-      title={<Space>流程定义编辑器{viewingVersion && <Tag color="orange">正在只读查看 v{viewingVersion.version_no}{viewingVersion.version_status === 0 ? '（草稿）' : ''}</Tag>}{draftDirty && <Tag color="blue">有未保存修改</Tag>}{!draftDirty && savedDraftVersionNo && <Tag color="green">草稿 v{savedDraftVersionNo} 已保存</Tag>}</Space>}
-      extra={<Space wrap>
-        <Segmented value={mode} onChange={(value) => switchMode(value as 'visual' | 'json')} options={[{ value: 'visual', label: '可视化' }, { value: 'json', label: 'JSON' }]} />
-        {viewingVersion && <Button size="small" type="dashed" onClick={editAsNewVersion}>基于此版本编辑</Button>}
-        <Button size="small" icon={<CopyOutlined />} onClick={copyDefinition}>复制</Button>
-        <Button size="small" icon={<DownloadOutlined />} onClick={exportDefinition}>导出</Button>
-        <Button size="small" icon={<UploadOutlined />} onClick={() => fileRef.current?.click()}>导入</Button>
+    <Panel title={<div className="flex flex-row flex-wrap items-center gap-2">流程定义编辑器{viewingVersion && <Badge tone="warn">正在只读查看 v{viewingVersion.version_no}{viewingVersion.version_status === 0 ? '（草稿）' : ''}</Badge>}{draftDirty && <Badge tone="info">有未保存修改</Badge>}{!draftDirty && savedDraftVersionNo && <Badge tone="success">草稿 v{savedDraftVersionNo} 已保存</Badge>}</div>} actions={<div className="flex flex-row flex-wrap items-center gap-2">
+        <OptionButtons<'visual' | 'json'>
+          ariaLabel="编辑器模式"
+          value={mode}
+          onChange={(value) => switchMode(value)}
+          options={[{ value: 'visual', label: '可视化' }, { value: 'json', label: 'JSON' }]}
+        />
+        {viewingVersion && <Button variant="secondary" onClick={editAsNewVersion}>基于此版本编辑</Button>}
+        <Button icon={<Copy className="size-3.5" aria-hidden />} onClick={copyDefinition}>复制</Button>
+        <Button icon={<Download className="size-3.5" aria-hidden />} onClick={exportDefinition}>导出</Button>
+        <Button icon={<Upload className="size-3.5" aria-hidden />} onClick={() => fileRef.current?.click()}>导入</Button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) void importDefinition(file);
@@ -522,10 +532,9 @@ export default function DefinitionsPage() {
         <PermButton loading={busy} perm={PERM.definitionDraft} disabled={!!viewingVersion}
           title={viewingVersion ? '历史版本只读；请先点击“基于此版本编辑”' : undefined}
           onClick={() => void saveDraft()}>保存草稿</PermButton>
-        <PermButton icon={<SafetyCertificateOutlined />} loading={busy} perm={PERM.definitionValidate} onClick={() => void validate()}>校验</PermButton>
-        <PermButton type="primary" icon={<CloudUploadOutlined />} loading={busy} perm={PERM.definitionPublish} disabled={!result?.valid} onClick={() => void publish()}>{viewingVersion ? '以此内容发布新版本' : '发布'}</PermButton>
-      </Space>}
-    >
+        <PermButton icon={<ShieldCheck className="size-3.5" aria-hidden />} loading={busy} perm={PERM.definitionValidate} onClick={() => void validate()}>校验</PermButton>
+        <PermButton type="primary" icon={<CloudUpload className="size-3.5" aria-hidden />} loading={busy} perm={PERM.definitionPublish} disabled={!result?.valid} onClick={() => void publish()}>{viewingVersion ? '以此内容发布新版本' : '发布'}</PermButton>
+      </div>}>
       {mode === 'json' ? <textarea
         className="smw-definition-editor"
         spellCheck={false}
@@ -539,41 +548,36 @@ export default function DefinitionsPage() {
         readOnly={!!viewingVersion}
         onChange={(next) => applyDefinition(next)}
       />}
-    </Card>
-    {error && <Alert type="error" showIcon message="请求或 JSON 解析失败" description={error} />}
-    {result && <Alert
-      type={result.valid ? 'success' : 'error'}
-      showIcon
-      icon={result.valid ? <CheckCircleOutlined /> : undefined}
-      message={result.valid ? '定义校验通过' : `发现 ${result.errors.length} 个错误`}
-      description={result.digest ? `规范化摘要：${result.digest}` : undefined}
-    />}
-    {issues.length > 0 && <Card title="校验问题" size="small">
-      <Table
+    </Panel>
+    {error && <Hint tone="danger"><p className="font-medium">请求或 JSON 解析失败</p><p className="mt-0.5 text-[11.5px] leading-5">{error}</p></Hint>}
+    {result && <Hint tone="info"><p className="font-medium">{result.valid ? '定义校验通过' : `发现 ${result.errors.length} 个错误`}</p><p className="mt-0.5 text-[11.5px] leading-5">{result.digest ? `规范化摘要：${result.digest}` : undefined}</p></Hint>}
+    {issues.length > 0 && <Panel title="校验问题">
+      <SpecTable<ValidationIssue>
+        pageKey="smw-definition-issues"
         rowKey={(issue) => `${issue.code}-${issue.path}-${issue.message}`}
         dataSource={issues}
         pagination={false}
-        size="small"
+        minWidth={760}
         columns={[
-          { title: '级别', dataIndex: 'severity', width: 90, render: (severity: string) => <Tag color={severity === 'error' ? 'error' : 'warning'}>{severity}</Tag> },
-          { title: '错误码', dataIndex: 'code', width: 210 },
-          { title: '路径', dataIndex: 'path', width: 260, ellipsis: true },
-          { title: '说明', dataIndex: 'message' },
+          { key: 'severity', title: '级别', dataIndex: 'severity', width: 90, render: (severity: string) => <Badge tone="neutral">{severity}</Badge> },
+          { key: 'code', title: '错误码', dataIndex: 'code', width: 210 },
+          { key: 'path', title: '路径', dataIndex: 'path', width: 260, ellipsis: true },
+          { key: 'message', title: '说明', dataIndex: 'message' },
           {
-            title: '定位', width: 80, render: (_, issue: ValidationIssue) => <Button size="small" type="link" onClick={() => {
+            key: 'locate', title: '定位', width: 80, render: (_, issue: ValidationIssue) => <Button variant="ghost" size="sm" onClick={() => {
               setMode('visual');
               globalThis.setTimeout(() => {
-                if (!designerRef.current?.selectIssue(issue)) message.info('该问题没有可定位节点，请按 JSON 路径检查');
+                if (!designerRef.current?.selectIssue(issue)) toast.info('该问题没有可定位节点，请按 JSON 路径检查');
               }, 0);
-            }}>定位</Button>,
+            }} className="text-accent">定位</Button>,
           },
         ]}
       />
-    </Card>}
-    <Card size="small" title="定义试跑" extra={<Typography.Text type="secondary">内核求值 · 不保存、不发布、无真实副作用</Typography.Text>}>
+    </Panel>}
+    <Panel title="定义试跑" actions={<span className="text-muted">内核求值 · 不保存、不发布、无真实副作用</span>}>
       <DefinitionTrialPanel buildDefinition={parse} readOnly={!!viewingVersion} />
-    </Card>
-    {published && <Alert type="success" showIcon message={`已发布：${published}`} />}
+    </Panel>
+    {published && <Hint tone="success"><p className="font-medium">{`已发布：${published}`}</p></Hint>}
     {selectedDefinition && versions.length > 1 && <DefinitionVersionDiff
       appCode={selectedDefinition.app_code}
       definitionId={selectedDefinition.id}
@@ -582,37 +586,28 @@ export default function DefinitionsPage() {
     <PermRegion perm={PERM.endpointPage}>
       <EndpointSettings appCode={appCode} />
     </PermRegion>
-    </Space>
+    </div>
     <Modal
       open={!!deleteTarget}
       title={`删除 ${deleteTarget?.process_key ?? ''}？`}
-      okText="确认删除"
-      cancelText="取消"
-      okButtonProps={{ danger: true }}
-      confirmLoading={deleting}
-      cancelButtonProps={{ disabled: deleting }}
-      closable={!deleting}
-      mask={{ closable: !deleting }}
-      keyboard={!deleting}
-      onOk={() => void confirmRemove()}
-      onCancel={cancelRemove}
-      destroyOnHidden
+      onClose={cancelRemove}
+      dismissable={!deleting}
+      width="max-w-[560px]"
+      footer={<>
+        <Button variant="secondary" onClick={cancelRemove} disabled={deleting}>取消</Button>
+        <Button variant="danger" loading={deleting} onClick={() => void confirmRemove()}>确认删除</Button>
+      </>}
     >
-      <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        <Typography.Text type="warning">有实例或子流程引用时服务会拒绝删除；建议停用。</Typography.Text>
-        <Input.TextArea
-          rows={3}
-          value={deleteReason}
-          placeholder="删除原因（必填）"
-          onChange={(event) => { setDeleteReason(event.target.value); setDeleteError(undefined); }}
-        />
+      <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+        <span className="text-warn">有实例或子流程引用时服务会拒绝删除；建议停用。</span>
+        <Textarea rows={3} value={deleteReason} placeholder="删除原因（必填）" onChange={(event) => { setDeleteReason(event.target.value); setDeleteError(undefined); }}/>
         <AuditPasswordInput
           value={deletePassword}
           onChange={(value) => { setDeletePassword(value); setDeleteError(undefined); }}
           disabled={deleting}
         />
-        {deleteError && <Alert type="error" showIcon message={deleteError} />}
-      </Space>
+        {deleteError && <Hint tone="danger"><p className="font-medium">{deleteError}</p></Hint>}
+      </div>
     </Modal>
   </>;
 }

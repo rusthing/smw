@@ -8,6 +8,7 @@ import { PermissionProvider } from "@/auth/PermissionContext";
 import { useScopedAppMenus } from "@/components/layout/use-shell-apps";
 import { ConfirmProvider, ToastProvider } from "@/components/ui/overlay";
 import { markFederated } from "@/lib/shell";
+import { titleOfPath } from "./title";
 import "@/styles.css";
 import "./federation.css";
 
@@ -30,7 +31,7 @@ function RouteReporter({ onRoute }: { onRoute?: SmwFederatedProps["onRoute"] }) 
   const { pathname } = useLocation();
   const { authz } = useAuth();
   const { menus: scopedMenus } = useScopedAppMenus(authz?.menus, authz?.ephemeral === true);
-  const title = scopedMenus.find((menu) => menu.path && pathname.startsWith(menu.path))?.name ?? "状态机工作流";
+  const title = titleOfPath(pathname, scopedMenus);
   useEffect(() => {
     if (pathname !== "/login") onRoute?.(pathname, title);
   }, [pathname, title, onRoute]);

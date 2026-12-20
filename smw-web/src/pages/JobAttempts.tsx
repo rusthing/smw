@@ -1,6 +1,7 @@
-import { Collapse } from 'antd';
 import type { JobAttempt } from '../api/ops';
 import { formatMs, formatDuration, JsonSnapshot, MonoText } from './consoleShared';
+
+import { Accordion } from '@/components/ui/accordion';
 
 import { Badge } from '@/components/ui/primitives';
 
@@ -51,10 +52,11 @@ export default function JobAttempts({ attempts, loading = false }: {
       {loading ? '正在加载执行尝试…' : '暂无执行尝试记录'}
     </span>;
   }
-  return <Collapse
+  return <Accordion
+    mode="multiple"
     items={attempts.map((attempt) => ({
       key: attempt.id,
-      label: <div className="flex flex-row flex-wrap gap-2">
+      title: <div className="flex flex-row flex-wrap items-center gap-2">
         <span className="font-medium text-ink">第 {attempt.attempt_no} 次</span>
         {attemptStatusTag(attempt.status)}
         <span className="text-muted">{formatDuration(attempt.duration_ms)}</span>

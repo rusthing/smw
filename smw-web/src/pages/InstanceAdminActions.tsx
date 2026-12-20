@@ -1,6 +1,4 @@
 import { useRef, useState } from 'react';
-import { Alert, App, Form, Input, Modal, Space, Typography } from 'antd';
-import { SafetyCertificateOutlined } from '@ant-design/icons';
 import { workflowApi } from '../api/workflow';
 import type { InstanceAdminResult } from '../api/types';
 import { errorText } from './consoleShared';
@@ -10,6 +8,12 @@ import {
 import type { InstanceAdminAction } from '../api/types';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
+
+import { Button, Hint, Textarea } from "@/components/ui/primitives";
+
+import { Modal, useToast } from "@/components/ui/overlay";
+
+import { Form } from "@/components/ui/form";
 
 const ADMIN_PERM: Record<InstanceAdminAction, string> = {
   suspend: PERM.instanceSuspend, resume: PERM.instanceResume,
@@ -32,7 +36,7 @@ export default function InstanceAdminActions({ instanceId, status, revision, onS
   revision: number;
   onSuccess: (result: InstanceAdminResult) => void | Promise<void>;
 }) {
-  const { message } = App.useApp();
+  const toast = useToast();
   const [form] = Form.useForm<ReasonValues>();
   const [target, setTarget] = useState<AdminTarget>();
   const [submitting, setSubmitting] = useState(false);
@@ -68,12 +72,12 @@ export default function InstanceAdminActions({ instanceId, status, revision, onS
         expected_revision: target.expectedRevision,
       });
       const meta = INSTANCE_ADMIN_META[target.action];
-      message.success(result.replayed ? `${meta.label}命令已处理（幂等重放）` : `${meta.label}操作已完成`);
+      toast.success(result.replayed ? `${meta.label}命令已处理（幂等重放）` : `${meta.label}操作已完成`);
       setTarget(undefined);
       form.resetFields();
       await onSuccess(result);
     } catch (cause) {
-      message.error(errorText(cause));
+      toast.error(errorText(cause));
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -83,8 +87,8 @@ export default function InstanceAdminActions({ instanceId, status, revision, onS
   const meta = target ? INSTANCE_ADMIN_META[target.action] : undefined;
 
   return <>
-    <Space direction="vertical" size={10} style={{ width: '100%' }}>
-      <Space wrap>
+    <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+      <div className="flex flex-row flex-wrap gap-2">
         {actions.map((action) => {
           const item = INSTANCE_ADMIN_META[action];
           return <PermButton
@@ -96,37 +100,26 @@ export default function InstanceAdminActions({ instanceId, status, revision, onS
             onClick={() => open(action)}
           >{item.label}</PermButton>;
         })}
-        {!actions.length && <Typography.Text type="secondary">当前状态没有可用的管控动作</Typography.Text>}
-      </Space>
-      <Typography.Text type="secondary">
+        {!actions.length && <span className="text-muted">当前状态没有可用的管控动作</span>}
+      </div>
+      <span className="text-muted">
         操作按当前实例 revision 做并发校验；原因必填并写入审计。无 URN 权限的入口禁用，网关与服务端仍会独立鉴权。
-      </Typography.Text>
-    </Space>
+      </span>
+    </div>
 
     <Modal
       open={!!target}
       title={meta ? `${meta.title}？` : '实例管控'}
-      okText={meta?.okText}
-      cancelText="取消"
-      okButtonProps={{ danger: meta?.danger }}
-      confirmLoading={submitting}
-      cancelButtonProps={{ disabled: submitting }}
-      closable={!submitting}
-      maskClosable={!submitting}
-      keyboard={!submitting}
-      onOk={() => void submit()}
-      onCancel={close}
-      destroyOnHidden
-      width={520}
+      onClose={close}
+      dismissable={!submitting}
+      width="max-w-[520px]"
+      footer={<>
+        <Button variant="secondary" onClick={close} disabled={submitting}>取消</Button>
+        <Button variant={meta?.danger ? 'danger' : 'primary'} loading={submitting} onClick={() => void submit()}>{meta?.okText ?? '确定'}</Button>
+      </>}
     >
-      {target && meta && <Space direction="vertical" size={12} style={{ width: '100%', paddingTop: 12 }}>
-        <Alert
-          type={meta.danger ? 'error' : 'warning'}
-          showIcon
-          icon={<SafetyCertificateOutlined />}
-          message={meta.description}
-          description={`实例 ID：${instanceId} · 期望 revision：${target.expectedRevision}`}
-        />
+      {target && meta && <div className="flex flex-col gap-2" style={ { width: '100%', paddingTop: 12 } }>
+        <Hint tone="info"><p className="font-medium">{meta.description}</p><p className="mt-0.5 text-[11.5px] leading-5">{`实例 ID：${instanceId} · 期望 revision：${target.expectedRevision}`}</p></Hint>
         <Form form={form} layout="vertical" preserve={false}>
           <Form.Item
             name="reason"
@@ -136,20 +129,13 @@ export default function InstanceAdminActions({ instanceId, status, revision, onS
               { max: 500, message: '原因不能超过 500 字' },
             ]}
           >
-            <Input.TextArea
-              rows={4}
-              maxLength={500}
-              showCount
-              autoFocus
-              disabled={submitting}
-              placeholder="请说明排障结论、业务影响或终止依据；原因将写入审计日志"
-            />
+            <Textarea rows={4} maxLength={500} autoFocus disabled={submitting} placeholder="请说明排障结论、业务影响或终止依据；原因将写入审计日志"/>
           </Form.Item>
         </Form>
-        <Typography.Text type="secondary" className="smw-break-all">
+        <span className="text-muted smw-break-all">
           幂等命令 ID：{target.commandId}
-        </Typography.Text>
-      </Space>}
+        </span>
+      </div>}
     </Modal>
   </>;
 }

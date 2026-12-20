@@ -1,8 +1,5 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef } from 'react';
-import { Button, Card, Input, InputNumber, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
-import {
-  DeleteOutlined, RedoOutlined, ZoomInOutlined, ZoomOutOutlined, UndoOutlined,
-} from '@ant-design/icons';
+import { Redo2, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { ProcessDefinition, StateKind, StateNode, Transition } from './types';
 import {
   addState, connect, containerAt, createState, removeSelection, stateCenter, stateSize, transitionPath,
@@ -12,6 +9,9 @@ import ConditionEditor from './ConditionEditor';
 import { selectionForIssue } from './conditionModel';
 import { graphBounds, minimapLayout, minimapPoint, organizeLayout } from './layoutModel';
 import './designer.css';
+
+import { Badge, Button, Input, NumberInput, Panel, Select, Switch, Textarea } from "@/components/ui/primitives";
+import { SegmentTabs } from "@/components/ui/tabs";
 
 export interface ProcessDesignerProps {
   value: ProcessDefinition;
@@ -60,6 +60,7 @@ const ProcessDesigner = forwardRef<ProcessDesignerHandle, ProcessDesignerProps>(
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState<Point>({ x: 20, y: 20 });
   const [selection, setSelection] = useState<Selection>();
+  const [transitionTab, setTransitionTab] = useState<'guard' | 'json'>('guard');
   const [drag, setDrag] = useState<DragState>();
   const [connecting, setConnecting] = useState<Connecting>();
   const [canvasPan, setCanvasPan] = useState<{ startX: number; startY: number; originPan: Point }>();
@@ -231,25 +232,25 @@ const ProcessDesigner = forwardRef<ProcessDesignerHandle, ProcessDesignerProps>(
   return (
     <div className={`smw-designer ${readOnly ? 'smw-designer-readonly' : ''}`} style={{ height }}>
       <div className="smw-designer-palette">
-        <Typography.Text strong>节点</Typography.Text>
-        {PALETTE.map((item) => <Button key={item.kind} size="small" disabled={readOnly} onClick={() => add(item.kind)}>{item.label}</Button>)}
-        <Typography.Text type="secondary" className="smw-designer-hint">选中节点后点击右侧“连线目标”，再点目标节点完成连接。</Typography.Text>
+        <span className="font-medium text-ink">节点</span>
+        {PALETTE.map((item) => <Button variant="secondary" size="sm" key={item.kind} disabled={readOnly} onClick={() => add(item.kind)}>{item.label}</Button>)}
+        <span className="text-muted smw-designer-hint">选中节点后点击右侧“连线目标”，再点目标节点完成连接。</span>
       </div>
       <div className="smw-designer-main">
         <div className="smw-designer-toolbar">
-          <Space>
-            <Button size="small" title="撤销 (Ctrl/Cmd+Z)" data-testid="designer-undo" icon={<UndoOutlined />} disabled={readOnly || !past.length} onClick={() => {
+          <div className="flex flex-row gap-2">
+            <Button variant="secondary" size="sm" title="撤销 (Ctrl/Cmd+Z)" data-testid="designer-undo" icon={<Undo2 className="size-3.5" aria-hidden />} disabled={readOnly || !past.length} onClick={() => {
               const previous = past[past.length - 1];
               setPast((items) => items.slice(0, -1)); setFuture((items) => [value, ...items]); onChange(previous);
-            }} />
-            <Button size="small" title="重做 (Ctrl/Cmd+Shift+Z)" data-testid="designer-redo" icon={<RedoOutlined />} disabled={readOnly || !future.length} onClick={() => {
+            }}/>
+            <Button variant="secondary" size="sm" title="重做 (Ctrl/Cmd+Shift+Z)" data-testid="designer-redo" icon={<Redo2 className="size-3.5" aria-hidden />} disabled={readOnly || !future.length} onClick={() => {
               const next = future[0];
               setFuture((items) => items.slice(1)); setPast((items) => [...items, value]); onChange(next);
-            }} />
-            <Button size="small" title="缩小" data-testid="designer-zoom-out" icon={<ZoomOutOutlined />} onClick={() => setScale((value) => Math.max(0.4, value - 0.1))} />
-            <Tag>{Math.round(scale * 100)}%</Tag>
-            <Button size="small" title="放大" data-testid="designer-zoom-in" icon={<ZoomInOutlined />} onClick={() => setScale((value) => Math.min(2, value + 0.1))} />
-            <Button size="small" title="适应画布" onClick={() => {
+            }}/>
+            <Button variant="secondary" size="sm" title="缩小" data-testid="designer-zoom-out" icon={<ZoomOut className="size-3.5" aria-hidden />} onClick={() => setScale((value) => Math.max(0.4, value - 0.1))}/>
+            <Badge tone="neutral">{Math.round(scale * 100)}%</Badge>
+            <Button variant="secondary" size="sm" title="放大" data-testid="designer-zoom-in" icon={<ZoomIn className="size-3.5" aria-hidden />} onClick={() => setScale((value) => Math.min(2, value + 0.1))}/>
+            <Button variant="secondary" size="sm" title="适应画布" onClick={() => {
               const bounds = graphBounds(value);
               const rect = canvasRef.current?.getBoundingClientRect();
               if (!bounds || !rect) { setScale(1); setPan({ x: 20, y: 20 }); return; }
@@ -261,15 +262,15 @@ const ProcessDesigner = forwardRef<ProcessDesignerHandle, ProcessDesignerProps>(
                 y: Math.max(20, (rect.height - bounds.height * nextScale) / 2 - bounds.minY * nextScale),
               });
             }}>适应画布</Button>
-            <Button size="small" title="一键整理" data-testid="designer-organize" onClick={() => {
+            <Button variant="secondary" size="sm" title="一键整理" data-testid="designer-organize" onClick={() => {
               const organized = organizeLayout(value);
               commit(organized);
               setSelection(undefined);
               setPan({ x: 40, y: 40 });
               setScale(1);
             }} disabled={readOnly || value.states.length < 2}>一键整理</Button>
-          </Space>
-          <Button danger size="small" icon={<DeleteOutlined />} disabled={readOnly || !selection} onClick={() => {
+          </div>
+          <Button variant="danger" size="sm" icon={<Trash2 className="size-3.5" aria-hidden />} disabled={readOnly || !selection} onClick={() => {
             commit(removeSelection(value, selection)); setSelection(undefined);
           }}>删除</Button>
         </div>
@@ -411,7 +412,7 @@ const ProcessDesigner = forwardRef<ProcessDesignerHandle, ProcessDesignerProps>(
           </svg>}
         </div>
       </div>
-      <Card className="smw-designer-props" size="small" title={<Space size={6}>属性{readOnly && <Tag color="orange">只读版本</Tag>}</Space>} bordered={false}>
+      <Panel title={<div className="flex flex-row items-center gap-2">属性{readOnly && <Badge tone="warn">只读版本</Badge>}</div>} className="smw-designer-props">
         <fieldset disabled={readOnly} className="smw-designer-readonly-fields">
         {selectedState && <StateResources
           definition={value}
@@ -419,37 +420,40 @@ const ProcessDesigner = forwardRef<ProcessDesignerHandle, ProcessDesignerProps>(
           onChange={commit}
           onStateChange={(patch) => commit(updateState(value, selectedState.id, patch))}
         />}
-        {selectedState && <Tabs size="small" items={[{
-          key: 'actions', label: '动作与补偿', children: <ActionCompensationProps definition={value} onChange={commit} />,
-        }]} />}
+        {selectedState && <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+          <span className="font-medium text-ink">动作与补偿</span>
+          <ActionCompensationProps definition={value} onChange={commit} />
+        </div>}
         {selectedTransition && <TransitionProps transition={selectedTransition} onChange={(patch) => commit(updateTransition(value, selectedTransition.id, patch))} />}
-        {selectedTransition && <Tabs
-          size="small"
-          items={[
-            {
-              key: 'guard', label: '事件与守卫', children: <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                <Typography.Text strong>守卫条件</Typography.Text>
-                <ConditionEditor
-                  value={selectedTransition.guard}
-                  onChange={(guard) => commit(updateTransition(value, selectedTransition.id, { guard }))}
-                />
-                <Typography.Text type="secondary" className="smw-designer-hint">
-                  可组合 AND/OR/NOT；未知扩展字段会保留。高级编辑可直接修改转移 JSON。
-                </Typography.Text>
-              </Space>,
-            },
-            {
-              key: 'json', label: '转移 JSON', children: <TransitionJsonEditor
-                key={selectedTransition.id}
-                transition={selectedTransition}
-                onApply={(next) => commit(updateTransition(value, selectedTransition.id, next))}
-              />,
-            },
-          ]}
-        />}
-        {!selectedState && !selectedTransition && <Typography.Text type="secondary">选择节点或连线查看属性。</Typography.Text>}
+        {selectedTransition && <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+          <SegmentTabs
+            ariaLabel="转移属性视图"
+            size="sm"
+            value={transitionTab}
+            onChange={(next) => setTransitionTab(next as 'guard' | 'json')}
+            tabs={[
+              { key: 'guard', label: '事件与守卫' },
+              { key: 'json', label: '转移 JSON' },
+            ]}
+          />
+          {transitionTab === 'guard' ? <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+            <span className="font-medium text-ink">守卫条件</span>
+            <ConditionEditor
+              value={selectedTransition.guard}
+              onChange={(guard) => commit(updateTransition(value, selectedTransition.id, { guard }))}
+            />
+            <span className="text-muted smw-designer-hint">
+              可组合 AND/OR/NOT；未知扩展字段会保留。高级编辑可直接修改转移 JSON。
+            </span>
+          </div> : <TransitionJsonEditor
+            key={selectedTransition.id}
+            transition={selectedTransition}
+            onApply={(next) => commit(updateTransition(value, selectedTransition.id, next))}
+          />}
+        </div>}
+        {!selectedState && !selectedTransition && <span className="text-muted">选择节点或连线查看属性。</span>}
         </fieldset>
-      </Card>
+      </Panel>
     </div>
   );
 });
@@ -457,13 +461,13 @@ const ProcessDesigner = forwardRef<ProcessDesignerHandle, ProcessDesignerProps>(
 export default ProcessDesigner;
 
 function StateProps({ state, onChange }: { state: StateNode; onChange: (patch: Partial<StateNode>) => void; onCommit: () => void }) {
-  return <Space direction="vertical" size={10} style={{ width: '100%' }}>
-    <Input value={state.name} onChange={(event) => onChange({ name: event.target.value })} addonBefore="名称" />
-    <Input value={state.id} disabled addonBefore="ID" />
-    <Select value={state.kind} style={{ width: '100%' }} options={PALETTE.map((item) => ({ value: item.kind, label: item.label }))} onChange={(kind) => onChange({ kind: kind as StateKind })} />
-    <Input value={state.parent_id} placeholder="父状态 ID（可选）" onChange={(event) => onChange({ parent_id: event.target.value || undefined })} addonBefore="父级" />
-    <div className="smw-state-xy"><InputNumber value={state.x} onChange={(x) => onChange({ x: x ?? 0 })} addonBefore="X" /><InputNumber value={state.y} onChange={(y) => onChange({ y: y ?? 0 })} addonBefore="Y" /></div>
-  </Space>;
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    <Input value={state.name} onChange={(event) => onChange({ name: event.target.value })}/>
+    <Input value={state.id} disabled/>
+    <Select value={state.kind} onChange={(selectEvent) => { const kind = selectEvent.target.value; return onChange({ kind: kind as StateKind }); }} style={ { width: '100%' } }>{(PALETTE.map((item) => ({ value: item.kind, label: item.label }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
+    <Input value={state.parent_id} placeholder="父状态 ID（可选）" onChange={(event) => onChange({ parent_id: event.target.value || undefined })}/>
+    <div className="smw-state-xy"><NumberInput value={state.x} onChange={(x) => onChange({ x: x ?? 0 })}/><NumberInput value={state.y} onChange={(y) => onChange({ y: y ?? 0 })}/></div>
+  </div>;
 }
 
 function StateResources({ definition, state, onChange, onStateChange }: {
@@ -478,41 +482,32 @@ function StateResources({ definition, state, onChange, onStateChange }: {
   const timers = (definition.timers ?? []).filter((timer) => timer.state_id === state.id);
   const task = tasks.find((item) => item.id === selectedTaskId) ?? tasks[0];
   const timer = timers.find((item) => item.id === selectedTimerId) ?? timers[0];
-  return <Space direction="vertical" size={10} style={{ width: '100%' }}>
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
     <StateProps state={state} onChange={onStateChange} onCommit={() => undefined} />
-    <Input value={(state.entry_actions ?? []).join(',')} addonBefore="进入动作"
-      placeholder="逗号分隔 action id"
-      onChange={(event) => onStateChange({ entry_actions: splitIds(event.target.value) })} />
-    <Input value={(state.exit_actions ?? []).join(',')} addonBefore="退出动作"
-      placeholder="逗号分隔 action id"
-      onChange={(event) => onStateChange({ exit_actions: splitIds(event.target.value) })} />
+    <Input value={(state.entry_actions ?? []).join(',')} placeholder="逗号分隔 action id" onChange={(event) => onStateChange({ entry_actions: splitIds(event.target.value) })}/>
+    <Input value={(state.exit_actions ?? []).join(',')} placeholder="逗号分隔 action id" onChange={(event) => onStateChange({ exit_actions: splitIds(event.target.value) })}/>
     {tasks.length > 0 && <>
-      <Typography.Text strong>人工任务</Typography.Text>
-      <Select size="small" value={task?.id} style={{ width: '100%' }}
-        options={tasks.map((item) => ({ value: item.id, label: item.name || item.id }))}
-        onChange={setSelectedTaskId} />
+      <span className="font-medium text-ink">人工任务</span>
+      <Select value={task?.id} onChange={(selectEvent) => setSelectedTaskId(selectEvent.target.value)} style={ { width: '100%' } }>{(tasks.map((item) => ({ value: item.id, label: item.name || item.id }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
       {task && <TaskFields task={task} onChange={(patch) => {
         onChange(updateDefinitionResource(definition, 'tasks', task.id, patch));
       }} />}
       {task && <label className="smw-switch-row">
         <span>申请人环节</span>
-        <Switch size="small" checked={definition.initiator_task === task.id}
-          onChange={(checked) => onChange({
+        <Switch size="sm" checked={definition.initiator_task === task.id} onChange={(checked) => onChange({
             ...definition,
             initiator_task: checked ? task.id : undefined,
-          })} />
+          })}/>
       </label>}
     </>}
     {timers.length > 0 && <>
-      <Typography.Text strong>计时器</Typography.Text>
-      <Select size="small" value={timer?.id} style={{ width: '100%' }}
-        options={timers.map((item) => ({ value: item.id, label: item.id }))}
-        onChange={setSelectedTimerId} />
+      <span className="font-medium text-ink">计时器</span>
+      <Select value={timer?.id} onChange={(selectEvent) => setSelectedTimerId(selectEvent.target.value)} style={ { width: '100%' } }>{(timers.map((item) => ({ value: item.id, label: item.id }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
       {timer && <TimerFields timer={timer} onChange={(patch) => {
         onChange(updateDefinitionResource(definition, 'timers', timer.id, patch));
       }} />}
     </>}
-  </Space>;
+  </div>;
 }
 
 function splitIds(value: string): string[] {
@@ -523,35 +518,35 @@ function TaskFields({ task, onChange }: {
   task: import('./types').TaskDefinition;
   onChange: (patch: Record<string, unknown>) => void;
 }) {
-  return <Space direction="vertical" size={6} style={{ width: '100%' }}>
-    <Input size="small" value={task.name} addonBefore="任务名" onChange={(e) => onChange({ name: e.target.value })} />
-    <Input size="small" value={task.complete_event ?? ''} addonBefore="通过事件" onChange={(e) => onChange({ complete_event: e.target.value || undefined })} />
-    <Input size="small" value={task.reject_event ?? ''} addonBefore="驳回事件" onChange={(e) => onChange({ reject_event: e.target.value || undefined })} />
-    <InputNumber size="small" value={task.due_ms} addonBefore="截止 ms" onChange={(v) => onChange({ due_ms: v ?? undefined })} />
-    <InputNumber size="small" value={task.reminder_ms} addonBefore="提醒 ms" onChange={(v) => onChange({ reminder_ms: v ?? undefined })} />
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    <Input value={task.name} onChange={(e) => onChange({ name: e.target.value })}/>
+    <Input value={task.complete_event ?? ''} onChange={(e) => onChange({ complete_event: e.target.value || undefined })}/>
+    <Input value={task.reject_event ?? ''} onChange={(e) => onChange({ reject_event: e.target.value || undefined })}/>
+    <NumberInput value={task.due_ms} onChange={(v) => onChange({ due_ms: v ?? undefined })}/>
+    <NumberInput value={task.reminder_ms} onChange={(v) => onChange({ reminder_ms: v ?? undefined })}/>
     {([
       ['claim_required', '必须签收'], ['allow_reassign', '允许转办'],
       ['allow_delegate', '允许委派'], ['allow_add_sign', '允许加减签'],
     ] as const).map(([key, label]) => <label key={key} className="smw-switch-row">
       <span>{label}</span>
-      <Switch size="small" checked={!!task[key]} onChange={(checked) => onChange({ [key]: checked })} />
+      <Switch size="sm" checked={!!task[key]} onChange={(checked) => onChange({ [key]: checked })}/>
     </label>)}
-  </Space>;
+  </div>;
 }
 
 function TimerFields({ timer, onChange }: {
   timer: import('./types').TimerDefinition;
   onChange: (patch: Record<string, unknown>) => void;
 }) {
-  return <Space direction="vertical" size={6} style={{ width: '100%' }}>
-    <Select size="small" value={timer.kind} style={{ width: '100%' }} options={[
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    <Select value={timer.kind} onChange={(selectEvent) => { const kind = selectEvent.target.value; return onChange({ kind }); }} style={ { width: '100%' } }>{([
       { value: 'state_timeout', label: '状态超时' }, { value: 'task_due', label: '任务到期' },
       { value: 'delay_event', label: '延迟事件' }, { value: 'absolute', label: '绝对时间' },
-    ]} onChange={(kind) => onChange({ kind })} />
-    <InputNumber size="small" value={timer.delay_ms} addonBefore="延迟 ms" onChange={(v) => onChange({ delay_ms: v ?? undefined })} />
-    <Input size="small" value={timer.event ?? ''} addonBefore="事件" onChange={(e) => onChange({ event: e.target.value || undefined })} />
-    <InputNumber size="small" value={timer.max_attempts} addonBefore="最大尝试" onChange={(v) => onChange({ max_attempts: v ?? undefined })} />
-  </Space>;
+    ]).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
+    <NumberInput value={timer.delay_ms} onChange={(v) => onChange({ delay_ms: v ?? undefined })}/>
+    <Input value={timer.event ?? ''} onChange={(e) => onChange({ event: e.target.value || undefined })}/>
+    <NumberInput value={timer.max_attempts} onChange={(v) => onChange({ max_attempts: v ?? undefined })}/>
+  </div>;
 }
 
 function ActionCompensationProps({ definition, onChange }: {
@@ -565,38 +560,34 @@ function ActionCompensationProps({ definition, onChange }: {
     if (!action) return;
     onChange(updateDefinitionResource(definition, 'actions', action.id, patch));
   };
-  return <Space direction="vertical" size={8} style={{ width: '100%' }}>
-    {actions.length === 0 && <Typography.Text type="secondary">当前定义没有动作；可在完整 JSON 中添加 actions。</Typography.Text>}
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    {actions.length === 0 && <span className="text-muted">当前定义没有动作；可在完整 JSON 中添加 actions。</span>}
     {actions.length > 0 && <>
-      <Select size="small" value={action?.id} style={{ width: '100%' }}
-        options={actions.map((item) => ({ value: item.id, label: item.name || item.id }))} onChange={setActionId} />
+      <Select value={action?.id} onChange={(selectEvent) => setActionId(selectEvent.target.value)} style={ { width: '100%' } }>{(actions.map((item) => ({ value: item.id, label: item.name || item.id }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
       {action && <>
-        <Input size="small" value={action.name} addonBefore="名称" onChange={(e) => patchAction({ name: e.target.value })} />
-        <Input size="small" value={action.handler_code ?? ''} addonBefore="Handler" onChange={(e) => patchAction({ handler_code: e.target.value || undefined })} />
-        <Input size="small" value={action.endpoint_id ?? ''} addonBefore="Endpoint" onChange={(e) => patchAction({ endpoint_id: e.target.value || undefined })} />
-        <Input size="small" value={action.path ?? ''} addonBefore="路径" onChange={(e) => patchAction({ path: e.target.value || undefined })} />
-        <Input size="small" value={action.event_subject ?? ''} addonBefore="事件主题" onChange={(e) => patchAction({ event_subject: e.target.value || undefined })} />
-        <InputNumber size="small" value={action.timeout_ms} addonBefore="超时 ms" onChange={(v) => patchAction({ timeout_ms: v ?? 10000 })} />
-        <Select size="small" value={action.failure_policy ?? 'retry'} style={{ width: '100%' }} options={[
+        <Input value={action.name} onChange={(e) => patchAction({ name: e.target.value })}/>
+        <Input value={action.handler_code ?? ''} onChange={(e) => patchAction({ handler_code: e.target.value || undefined })}/>
+        <Input value={action.endpoint_id ?? ''} onChange={(e) => patchAction({ endpoint_id: e.target.value || undefined })}/>
+        <Input value={action.path ?? ''} onChange={(e) => patchAction({ path: e.target.value || undefined })}/>
+        <Input value={action.event_subject ?? ''} onChange={(e) => patchAction({ event_subject: e.target.value || undefined })}/>
+        <NumberInput value={action.timeout_ms} onChange={(v) => patchAction({ timeout_ms: v ?? 10000 })}/>
+        <Select value={action.failure_policy ?? 'retry'} onChange={(selectEvent) => { const failure_policy = selectEvent.target.value; return patchAction({ failure_policy }); }} style={ { width: '100%' } }>{([
           { value: 'retry', label: '重试' }, { value: 'fail_state', label: '转失败状态' },
           { value: 'suspend', label: '挂起人工处理' }, { value: 'compensate', label: '触发补偿' },
           { value: 'ignore', label: '忽略错误' },
-        ]} onChange={(failure_policy) => patchAction({ failure_policy })} />
-        <label className="smw-switch-row"><span>等待结果</span><Switch size="small" checked={!!action.wait_for_result} onChange={(wait_for_result) => patchAction({ wait_for_result })} /></label>
-        <Input size="small" value={action.result_event ?? ''} addonBefore="成功事件" onChange={(e) => patchAction({ result_event: e.target.value || undefined })} />
-        <Input size="small" value={action.failure_event ?? ''} addonBefore="失败事件" onChange={(e) => patchAction({ failure_event: e.target.value || undefined })} />
+        ]).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
+        <label className="smw-switch-row"><span>等待结果</span><Switch size="sm" checked={!!action.wait_for_result} onChange={(wait_for_result) => patchAction({ wait_for_result })}/></label>
+        <Input value={action.result_event ?? ''} onChange={(e) => patchAction({ result_event: e.target.value || undefined })}/>
+        <Input value={action.failure_event ?? ''} onChange={(e) => patchAction({ failure_event: e.target.value || undefined })}/>
       </>}
     </>}
     {(definition.compensations ?? []).map((compensation) => <div key={compensation.id} className="smw-condition-node">
-      <Typography.Text strong>{compensation.id}</Typography.Text>
-      <Input size="small" value={compensation.action_id} addonBefore="正向动作" style={{ marginTop: 6 }}
-        onChange={(e) => onChange(updateDefinitionResource<import('./types').CompensationDefinition>(definition, 'compensations', compensation.id, { action_id: e.target.value }))} />
-      <Input size="small" value={compensation.compensation_action_id} addonBefore="补偿动作" style={{ marginTop: 6 }}
-        onChange={(e) => onChange(updateDefinitionResource<import('./types').CompensationDefinition>(definition, 'compensations', compensation.id, { compensation_action_id: e.target.value }))} />
-      <Input size="small" value={compensation.scope ?? ''} addonBefore="范围" style={{ marginTop: 6 }}
-        onChange={(e) => onChange(updateDefinitionResource<import('./types').CompensationDefinition>(definition, 'compensations', compensation.id, { scope: e.target.value || undefined }))} />
+      <span className="font-medium text-ink">{compensation.id}</span>
+      <Input value={compensation.action_id} onChange={(e) => onChange(updateDefinitionResource<import('./types').CompensationDefinition>(definition, 'compensations', compensation.id, { action_id: e.target.value }))} style={ { marginTop: 6 } }/>
+      <Input value={compensation.compensation_action_id} onChange={(e) => onChange(updateDefinitionResource<import('./types').CompensationDefinition>(definition, 'compensations', compensation.id, { compensation_action_id: e.target.value }))} style={ { marginTop: 6 } }/>
+      <Input value={compensation.scope ?? ''} onChange={(e) => onChange(updateDefinitionResource<import('./types').CompensationDefinition>(definition, 'compensations', compensation.id, { scope: e.target.value || undefined }))} style={ { marginTop: 6 } }/>
     </div>)}
-  </Space>;
+  </div>;
 }
 
 function TransitionJsonEditor({ transition, onApply }: {
@@ -607,12 +598,8 @@ function TransitionJsonEditor({ transition, onApply }: {
   const [text, setText] = useState(formatted);
   const [invalid, setInvalid] = useState(false);
   useEffect(() => { setText(formatted); setInvalid(false); }, [formatted]);
-  return <Space direction="vertical" size={6} style={{ width: '100%' }}>
-    <Input.TextArea
-      rows={16}
-      value={text}
-      status={invalid ? 'error' : undefined}
-      onChange={(event) => {
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    <Textarea rows={16} value={text} onChange={(event) => {
         const nextText = event.target.value;
         setText(nextText);
         try {
@@ -626,19 +613,18 @@ function TransitionJsonEditor({ transition, onApply }: {
         } catch {
           setInvalid(true);
         }
-      }}
-    />
-    {invalid && <Typography.Text type="danger" className="smw-designer-hint">
+      }}/>
+    {invalid && <span className="text-danger smw-designer-hint">
       JSON 尚未应用：请保持合法，并保留原转移 id/source/target。
-    </Typography.Text>}
-  </Space>;
+    </span>}
+  </div>;
 }
 
 function TransitionProps({ transition, onChange }: { transition: Transition; onChange: (patch: Partial<Transition>) => void }) {
-  return <Space direction="vertical" size={10} style={{ width: '100%' }}>
-    <Input value={transition.name} placeholder="转移名称" onChange={(event) => onChange({ name: event.target.value })} addonBefore="名称" />
-    <Input value={transition.trigger?.event} placeholder="事件名" onChange={(event) => onChange({ trigger: { ...transition.trigger, kind: 'event', event: event.target.value } })} addonBefore="事件" />
-    <InputNumber value={transition.priority} onChange={(priority) => onChange({ priority: priority ?? 100 })} addonBefore="优先级" />
-    <Typography.Text type="secondary">{transition.source} → {transition.target}</Typography.Text>
-  </Space>;
+  return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
+    <Input value={transition.name} placeholder="转移名称" onChange={(event) => onChange({ name: event.target.value })}/>
+    <Input value={transition.trigger?.event} placeholder="事件名" onChange={(event) => onChange({ trigger: { ...transition.trigger, kind: 'event', event: event.target.value } })}/>
+    <NumberInput value={transition.priority} onChange={(priority) => onChange({ priority: priority ?? 100 })}/>
+    <span className="text-muted">{transition.source} → {transition.target}</span>
+  </div>;
 }
