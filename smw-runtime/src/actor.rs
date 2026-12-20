@@ -29,6 +29,14 @@ impl ActorContext {
             .iter()
             .any(|candidate| self.subjects.contains(candidate))
     }
+
+    /// 审计用的行为人主体：永远是 `user:<id>` 本人。
+    ///
+    /// `subjects` 是授权令牌集合（用户、角色、组织、委派），按字典序取第一个
+    /// 会取到 `org:`/`role:`，把"谁做的"记成组织或角色；行为主体只能是本人。
+    pub fn primary_subject(&self) -> String {
+        format!("user:{}", self.user_id)
+    }
 }
 
 #[async_trait]

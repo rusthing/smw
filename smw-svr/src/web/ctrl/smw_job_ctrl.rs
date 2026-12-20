@@ -159,7 +159,7 @@ async fn operate(
             "SKIP_JOB".into()
         }),
         actor_id: sea_orm::ActiveValue::Set(user_id as i64),
-        actor_subject: sea_orm::ActiveValue::Set(actor.subjects.iter().next().cloned()),
+        actor_subject: sea_orm::ActiveValue::Set(Some(actor.primary_subject())),
         source: sea_orm::ActiveValue::Set("job_admin".into()),
         reason: sea_orm::ActiveValue::Set(dto.reason.clone()),
         before_json: sea_orm::ActiveValue::Set(Some(before)),

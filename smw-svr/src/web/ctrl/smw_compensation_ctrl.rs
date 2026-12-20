@@ -229,13 +229,7 @@ pub async fn create_compensations(
         .map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
     let ids = IdWorkerGenerator;
     let audit_id = ids.next_id().map_err(http_error)? as i64;
-    let actor_subject = actor.subjects.iter().next().cloned().unwrap_or_else(|| {
-        if actor.user_id == 0 {
-            "user:0".into()
-        } else {
-            format!("user:{}", actor.user_id)
-        }
-    });
+    let actor_subject = actor.primary_subject();
     let result = create_for_instance_manual(
         &tx,
         &dto.app_code,

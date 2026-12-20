@@ -48,7 +48,7 @@ pub async fn save_draft_definition(
         .await
         .map_err(http_error)?;
     let user_id = actor.user_id;
-    let actor_subject = actor.subjects.iter().next().cloned();
+    let actor_subject = Some(actor.primary_subject());
     let definition = parse_definition(dto.definition)?;
     let db =
         robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
@@ -89,7 +89,7 @@ pub async fn publish_definition(
         .await
         .map_err(http_error)?;
     let user_id = actor.user_id;
-    let actor_subject = actor.subjects.iter().next().cloned();
+    let actor_subject = Some(actor.primary_subject());
     let definition = parse_definition(dto.definition)?;
     let db =
         robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;

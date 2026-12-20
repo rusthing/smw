@@ -1563,7 +1563,7 @@ pub async fn execute_migration_with_mappings<
         audit_category: sea_orm::ActiveValue::Set(6),
         audit_action: sea_orm::ActiveValue::Set("MIGRATE_VERSION".into()),
         actor_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
-        actor_subject: sea_orm::ActiveValue::Set(actor.subjects.iter().next().cloned()),
+        actor_subject: sea_orm::ActiveValue::Set(Some(actor.primary_subject())),
         source: sea_orm::ActiveValue::Set("version_migration".into()),
         reason: sea_orm::ActiveValue::Set(Some("实例版本迁移确认执行".into())),
         before_json: sea_orm::ActiveValue::Set(Some(json!({

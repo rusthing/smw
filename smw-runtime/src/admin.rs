@@ -222,7 +222,7 @@ pub async fn execute_instance_admin<C: Clock, I: IdGenerator, DB: sea_orm::Conne
         audit_category: sea_orm::ActiveValue::Set(2),
         audit_action: sea_orm::ActiveValue::Set(action.code().into()),
         actor_id: sea_orm::ActiveValue::Set(actor.user_id as i64),
-        actor_subject: sea_orm::ActiveValue::Set(actor.subjects.iter().next().cloned()),
+        actor_subject: sea_orm::ActiveValue::Set(Some(actor.primary_subject())),
         source: sea_orm::ActiveValue::Set("instance_admin".into()),
         reason: sea_orm::ActiveValue::Set(Some(command.reason.clone())),
         before_json: sea_orm::ActiveValue::Set(Some(json!({
