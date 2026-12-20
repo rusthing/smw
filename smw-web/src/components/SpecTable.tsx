@@ -20,20 +20,26 @@
  * 2. **自适应宽度**：`.spec-table{width:100%}`，容器比 `minWidth` 宽时按列宽比例撑满，
  *    不在右侧留一块空白；容器更窄时才出现横向滚动 + 固定列。
  * 3. **工具栏**：搜索/筛选条与表格工具同一行，条件靠左可横向滚动，工具靠右常驻。
- *    工具一律图标按钮 + `aria-label`，不再用下拉（密度三档是图标分段按钮）。
+ *    工具一律图标按钮 + `aria-label`；有多档取值的（密度三档）用「一个图标 + 下拉菜单」，
+ *    不平铺成一排按钮，也不留原生 `<select>`。
+ * 3b. **条件行末尾固定一颗「重置」**：图标用 `FilterX`（过滤 + 叉）并带文案，不能用回转箭头
+ *    ——那和工具栏的刷新撞脸；无条件时置灰而不是消失，位置固定才不用找。
  * 4. **树表展开/收缩**放在右侧工具栏的**左部**，与列排序条件、列设置同一组。
  * 5. **列过滤优先**：能在表头列筛选里表达的条件，就不要再在搜索行重复给一个控件
  *    ——`CrudPage` 会自动跳过同名字段（见 `barFilters`）。
  * 6. **操作列**：主操作（`rowActions`，直接按钮）→ 编辑 → 删除 →「更多」
  *    （`rowMore`，`RowActionsMenu`）。「更多」永远是最后一颗，页面不得把它塞进
  *    `rowActions`。
+ * 6b. **结构列宽度固定**：启用列（开关）固定 `TOGGLE_COLUMN_WIDTH`，操作列按内容实测后夹到
+ *    `[ACTION_MIN_WIDTH, ACTION_MAX_WIDTH]` 并对齐 8px 网格——各页宽度看起来是一套的，
+ *    不会因为多两个字就宽出一截；列太多时先收进「更多」菜单。
  * 7. **左右 / 上下结构**中间要有可拖动隔离栏，见 `ui/split-pane`：尺寸持久化、
  *    双击复位、聚焦后方向键微调。
  */
 import {
   Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode,
 } from "react";
-import { AlignJustify, ChevronDown, ChevronRight, Columns3, List, Maximize2, Minimize2, RefreshCw, Rows3 } from "lucide-react";
+import { AlignJustify, Check, ChevronDown, ChevronRight, Columns3, List, Maximize2, Minimize2, RefreshCw, Rows3 } from "lucide-react";
 import { Button, EmptyState, LoadingBlock } from "@/components/ui/primitives";
 import type { ColumnType, TablePaginationConfig, TableProps } from "./table-types";
 import {
@@ -49,6 +55,9 @@ const SEQ_WIDTH = 56;
 const SELECT_WIDTH = 44;
 const EXPAND_WIDTH = 34;
 const ROW_DRAG_WIDTH = 44;
+/** 操作列宽度区间：按下限起步，最宽不超过上限，超出交给「更多」菜单。 */
+const ACTION_MIN_WIDTH = 88;
+const ACTION_MAX_WIDTH = 240;
 export const MIN_WIDTH = 72;
 export const MAX_WIDTH = 720;
 
@@ -229,11 +238,16 @@ export function SpecTable<T extends object>({
   const [localDensity, setLocalDensity] = useState<Density>(() => readJson<Density>(`${pageKey}.density`, "small"));
   const [fullscreen, setFullscreen] = useState(false);
   const [columnMenu, setColumnMenu] = useState(false);
+  const [densityMenu, setDensityMenu] = useState(false);
   const [localWidths, setLocalWidths] = useState<Record<string, number>>(() => readJson(`${pageKey}.table.widths`, {}));
   const [localHidden, setLocalHidden] = useState<string[]>(() => readJson(`${pageKey}.table.hidden`, []));
   const [localOrder, setLocalOrder] = useState<string[]>(() => readJson(`${pageKey}.table.order`, []));
   const rowDragWidth = ROW_DRAG_WIDTH;
   const density = prefs?.density ?? localDensity;
+  /** 当前密度对应的图标与文案：触发按钮显示「现在是什么」，菜单里再选。 */
+  const densityItem = DENSITY_ITEMS.find((item) => item.value === density) ?? DENSITY_ITEMS[0];
+  const densityLabel = densityItem.label;
+  const DensityIcon = densityItem.icon;
   const widths = prefs?.widths ?? localWidths;
   const hidden = prefs?.hidden ?? localHidden;
   const order = prefs?.order ?? localOrder;
@@ -267,6 +281,8 @@ export function SpecTable<T extends object>({
   const columnTriggerRef = useRef<HTMLButtonElement>(null);
   const columnPanelRef = useRef<HTMLDivElement>(null);
   const columnPanelId = `${pageKey}-columns`;
+  const densityTriggerRef = useRef<HTMLButtonElement>(null);
+  const densityPanelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!columnMenu) return;
@@ -291,6 +307,26 @@ export function SpecTable<T extends object>({
       document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [columnMenu]);
+
+  useEffect(() => {
+    if (!densityMenu) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (densityPanelRef.current?.contains(target) || densityTriggerRef.current?.contains(target)) return;
+      setDensityMenu(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setDensityMenu(false);
+      densityTriggerRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [densityMenu]);
 
   useEffect(() => {
     const move = (event: PointerEvent) => {
@@ -399,7 +435,10 @@ export function SpecTable<T extends object>({
       widest = Math.max(widest, child.offsetWidth);
     }
     if (widest <= 0) return;
-    const next = Math.ceil(widest + 2);
+    // 实测后夹到 [88, 240] 并对齐 8px 网格：既不会把按钮挤成两行，也不会因为
+    // 某个页面多写两个字就宽出一大截，各页的操作列宽度看起来是一套的。
+    const raw = Math.ceil(widest + 2);
+    const next = Math.min(ACTION_MAX_WIDTH, Math.max(ACTION_MIN_WIDTH, Math.ceil(raw / 8) * 8));
     setActionFit((prev) => (prev === next ? prev : next));
   }, [actionKey, rows, density]);
 
@@ -571,24 +610,50 @@ export function SpecTable<T extends object>({
             </div>
           )}
           {tools.includes("density") && (
-            // 密度三档用图标分段按钮：下拉要多两次点击，且字形宽度随系统字体漂移。
-            <div role="group" aria-label="表格密度" className="flex items-center rounded-md border border-line">
-              {DENSITY_ITEMS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  aria-label={`表格密度：${item.label}`}
-                  aria-pressed={density === item.value}
-                  title={`表格密度：${item.label}`}
-                  onClick={() => applyDensity(item.value)}
-                  className={cn(
-                    "inline-flex size-7 items-center justify-center text-muted transition-colors first:rounded-l-md last:rounded-r-md hover:text-ink",
-                    density === item.value ? "bg-accent-soft text-accent-strong" : "hover:bg-sunken",
-                  )}
+            // 密度是「一个图标 + 下拉」：平铺三颗按钮会占掉工具栏位置，也和列设置/全屏的图标语言不一致。
+            <div className="relative">
+              <button
+                ref={densityTriggerRef}
+                type="button"
+                aria-label={`表格密度：${densityLabel}`}
+                aria-haspopup="menu"
+                aria-expanded={densityMenu}
+                title={`表格密度：${densityLabel}`}
+                onClick={() => setDensityMenu((open) => !open)}
+                className="inline-flex h-7 items-center gap-0.5 rounded-md border border-transparent px-1 text-ink-soft transition-colors hover:bg-sunken"
+              >
+                <DensityIcon size={14} />
+                <ChevronDown size={10} className="opacity-55" />
+              </button>
+              {densityMenu && (
+                <div
+                  ref={densityPanelRef}
+                  role="menu"
+                  aria-label="表格密度"
+                  className="absolute right-0 top-8 z-30 w-28 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-float"
                 >
-                  <item.icon size={13} />
-                </button>
-              ))}
+                  {DENSITY_ITEMS.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={density === item.value}
+                      onClick={() => {
+                        applyDensity(item.value);
+                        setDensityMenu(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[12px] transition-colors hover:bg-sunken",
+                        density === item.value ? "text-accent-strong" : "text-ink-soft",
+                      )}
+                    >
+                      <item.icon size={13} />
+                      <span className="flex-1">{item.label}</span>
+                      {density === item.value && <Check size={12} />}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {tools.includes("fullscreen") && (

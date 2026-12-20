@@ -109,7 +109,7 @@ export interface CrudColumn<T> {
 }
 
 /** 右固定列宽度：开关列按声明顺序叠在操作列左侧，偏移由这两个常量推算。 */
-const TOGGLE_COLUMN_WIDTH = 104;
+const TOGGLE_COLUMN_WIDTH = 92;
 
 /**
  * 顶部 tab 的一个选项（领域 / 应用）。`value` 为具体 id；「全部」由组件固定渲染，不在 options 里。
@@ -1483,15 +1483,14 @@ export function CrudPage<T extends { id: string }>({
                 </button>
               ))}
 
-              {hasActiveFilters && (
-                // 重置紧跟在条件后，只保留惯用的回转箭头图标 + hint（与页面级重置共用同一颗组件）。
-                <ResetFiltersButton
-                  onReset={() => {
-                    clearKeyword();
-                    clearFilters();
-                  }}
-                />
-              )}
+              {/* 重置常驻在条件行末尾：位置固定，才不用每次去找；没有条件时置灰。 */}
+              <ResetFiltersButton
+                disabled={!hasActiveFilters}
+                onReset={() => {
+                  clearKeyword();
+                  clearFilters();
+                }}
+              />
             </div>
 
             <div className="flex shrink-0 items-center gap-2.5 border-l border-line/70 pl-3">

@@ -15,7 +15,7 @@ import {
   ChevronRight,
   Copy,
   Loader2,
-  RotateCcw,
+  FilterX,
   Search,
   X,
 } from "lucide-react";
@@ -797,11 +797,13 @@ export function ResetFiltersButton({
       aria-label={label}
       title={label}
       className={cn(
-        "inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-transparent text-muted transition-colors hover:bg-sunken hover:text-ink disabled:cursor-default disabled:text-muted/35 disabled:hover:bg-transparent",
+        // 图标 + 文案：只用回转箭头会和工具栏的「刷新」撞脸，这里用「过滤 + 叉」并写明「重置」。
+        "inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-line bg-surface px-2 text-[11.5px] text-muted transition-colors hover:border-accent hover:text-accent-strong disabled:cursor-default disabled:border-line/60 disabled:text-muted/40 disabled:hover:border-line/60 disabled:hover:text-muted/40",
         className,
       )}
     >
-      <RotateCcw className="size-4" />
+      <FilterX className="size-3.5" />
+      <span>重置</span>
     </button>
   );
 }
