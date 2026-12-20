@@ -4,14 +4,13 @@ use axum::Json;
 use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
+use robotech::dao::{SearchParams, build_search_condition};
 use robotech::web::CtrlError;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Value, json};
-use smw_api::dto::{
-    AppGrantPageQuery, RevokeGrantDto, SaveAppGrantDto, SaveSubprocessGrantDto,
-    SubprocessGrantPageQuery,
-};
+use std::collections::HashMap;
+use smw_api::dto::{RevokeGrantDto, SaveAppGrantDto, SaveSubprocessGrantDto};
 use smw_api::mo::{smw_app_grant, smw_subprocess_grant};
 use smw_runtime::clock::{Clock, IdGenerator, IdWorkerGenerator, SystemClock};
 
@@ -19,24 +18,38 @@ use crate::error::http_error;
 
 const MAX_LIMIT: u64 = 200;
 
-#[utoipa::path(get, path = "/smw/authz/app/page", params(AppGrantPageQuery), responses((status = OK, body = Ro<Value>)))]
+/// # 应用域授权分页
+///
+/// 条件、`_keyword`、`_orderBy`、`_page` / `_size` 一律按 Bean Searcher 口径解析，
+/// 与框架 `/{crud}/search/page` 一致：表头列筛选直接拼 `字段-op` / `字段-0…`。
+/// 以前的 `app_code` / `subject` / `limit` / `offset` 业务参数不再受理 —— 它们只是
+/// 这几个列筛选条件的另一种写法，两套并存会让「筛了但没筛」这种问题重新长出来。
+#[utoipa::path(get, path = "/smw/authz/app/page", responses((status = OK, body = Ro<Value>)))]
 pub async fn app_grant_page(
-    Query(query): Query<AppGrantPageQuery>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Ro<Value>>, CtrlError> {
     let db = db()?;
-    let limit = query.limit.clamp(1, MAX_LIMIT);
-    let mut select = smw_app_grant::Entity::find();
-    if let Some(app_code) = query.app_code.filter(|v| !v.trim().is_empty()) {
-        select = select.filter(smw_app_grant::Column::AppCode.eq(app_code));
-    }
-    if let Some(subject) = query.subject.filter(|v| !v.trim().is_empty()) {
-        select = select.filter(smw_app_grant::Column::Subject.eq(subject));
-    }
-    let total = select.clone().count(db.as_ref()).await.map_err(http_db)?;
-    let rows = select
+    let params = SearchParams::from_query(&query);
+    let cond = build_search_condition(
+        &params,
+        &[
+            smw_app_grant::Column::AppCode,
+            smw_app_grant::Column::Subject,
+            smw_app_grant::Column::Reason,
+        ],
+    );
+    let page = params.page().value().max(1);
+    let size = params.size().value().clamp(1, MAX_LIMIT);
+    let total = smw_app_grant::Entity::find()
+        .filter(cond.clone())
+        .count(db.as_ref())
+        .await
+        .map_err(http_db)?;
+    let rows = params
+        .apply_order_by::<smw_app_grant::Column, _>(smw_app_grant::Entity::find().filter(cond))
         .order_by_desc(smw_app_grant::Column::UpdateMs)
-        .limit(limit)
-        .offset(query.offset)
+        .limit(size)
+        .offset((page - 1) * size)
         .all(db.as_ref())
         .await
         .map_err(http_db)?;
@@ -52,7 +65,7 @@ pub async fn app_grant_page(
         })
         .collect::<Vec<_>>();
     Ok(Json(Ro::success("应用域授权".into()).extra(Some(json!({
-        "items": items, "total": total, "limit": limit, "offset": query.offset,
+        "items": items, "total": total, "page": page, "size": size,
     })))))
 }
 
@@ -148,27 +161,37 @@ pub async fn revoke_app_grant(
     ))))
 }
 
-#[utoipa::path(get, path = "/smw/authz/subprocess/page", params(SubprocessGrantPageQuery), responses((status = OK, body = Ro<Value>)))]
+#[utoipa::path(get, path = "/smw/authz/subprocess/page", responses((status = OK, body = Ro<Value>)))]
 pub async fn subprocess_grant_page(
-    Query(query): Query<SubprocessGrantPageQuery>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Ro<Value>>, CtrlError> {
     let db = db()?;
-    let limit = query.limit.clamp(1, MAX_LIMIT);
-    let mut select = smw_subprocess_grant::Entity::find();
-    if let Some(value) = query.source_app_code.filter(|v| !v.trim().is_empty()) {
-        select = select.filter(smw_subprocess_grant::Column::SourceAppCode.eq(value));
-    }
-    if let Some(value) = query.target_app_code.filter(|v| !v.trim().is_empty()) {
-        select = select.filter(smw_subprocess_grant::Column::TargetAppCode.eq(value));
-    }
-    if let Some(value) = query.caller_subject.filter(|v| !v.trim().is_empty()) {
-        select = select.filter(smw_subprocess_grant::Column::CallerSubject.eq(value));
-    }
-    let total = select.clone().count(db.as_ref()).await.map_err(http_db)?;
-    let rows = select
+    let params = SearchParams::from_query(&query);
+    let cond = build_search_condition(
+        &params,
+        &[
+            smw_subprocess_grant::Column::SourceAppCode,
+            smw_subprocess_grant::Column::TargetAppCode,
+            smw_subprocess_grant::Column::CallerSubject,
+            smw_subprocess_grant::Column::SourceProcessKey,
+            smw_subprocess_grant::Column::TargetProcessKey,
+            smw_subprocess_grant::Column::Reason,
+        ],
+    );
+    let page = params.page().value().max(1);
+    let size = params.size().value().clamp(1, MAX_LIMIT);
+    let total = smw_subprocess_grant::Entity::find()
+        .filter(cond.clone())
+        .count(db.as_ref())
+        .await
+        .map_err(http_db)?;
+    let rows = params
+        .apply_order_by::<smw_subprocess_grant::Column, _>(
+            smw_subprocess_grant::Entity::find().filter(cond),
+        )
         .order_by_desc(smw_subprocess_grant::Column::UpdateMs)
-        .limit(limit)
-        .offset(query.offset)
+        .limit(size)
+        .offset((page - 1) * size)
         .all(db.as_ref())
         .await
         .map_err(http_db)?;
@@ -181,7 +204,7 @@ pub async fn subprocess_grant_page(
         "update_ms": row.update_ms,
     })).collect::<Vec<_>>();
     Ok(Json(Ro::success("子流程授权".into()).extra(Some(json!({
-        "items": items, "total": total, "limit": limit, "offset": query.offset,
+        "items": items, "total": total, "page": page, "size": size,
     })))))
 }
 

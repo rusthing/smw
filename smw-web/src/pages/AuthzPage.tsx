@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { authzApi } from '../api/authz';
 import type {
-  AppGrant, AppGrantKind, AppGrantPageQuery, GrantPage,
-  SubprocessGrant, SubprocessGrantPageQuery,
+  AppGrant, AppGrantKind, GrantPage, PageQuery, SubprocessGrant,
 } from '../api/authz';
 import { errorText, formatMs, MonoText } from './consoleShared';
 import {
-  appCodeError, crossAppError, nextOffsetCanLoadMore,
-  processKeyError, reasonError, subjectError,
+  appCodeError, crossAppError, processKeyError, reasonError, subjectError,
 } from './authzModel';
 import PermButton from '../auth/PermButton';
 import { PermRegion } from '../auth/PagePerm';
@@ -16,9 +14,9 @@ import { usePermission } from '../auth/PermissionContext';
 import { PERM } from '../auth/permissions';
 import { AuditPasswordInput } from '../auth/AuditPasswordInput';
 import { verifyAuditPassword } from '../auth/auditPassword';
-import { useLiveQuery } from '../components/query/useLiveQuery';
 
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
 import { Badge, Button, Hint, Input, Panel, Select, Textarea } from "@/components/ui/primitives";
 import { Form, useForm } from "@/components/ui/form";
 import { Modal, useToast } from "@/components/ui/overlay";
@@ -28,32 +26,51 @@ import { DateTimeInput } from "@/components/ui/date-time-input";
 const PAGE_SIZE = 20;
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
-interface PageQuery {
-  limit?: number;
-  offset?: number;
+interface GrantListState<T> {
+  rows: T[];
+  pageInfo?: GrantPage<T>;
+  loading: boolean;
+  error?: string;
+  load: () => Promise<void>;
+  changePage: (page: number, size: number) => void;
 }
 
-function useGrantList<T, Q extends object>(
-  loader: (query: Q & PageQuery) => Promise<GrantPage<T>>,
-  initialFilters: Q,
-) {
-  const [filters, setFilters] = useState<Q>(initialFilters);
+/**
+ * 授权列表：分页与列筛选都按 `search/page` 口径发（`_page` / `_size` / `字段-op`）。
+ *
+ * `filters` 由页面用 `specColumnFilterParams` 拼好传进来（放进 state，不要把新对象
+ * 每渲染传一次：那会让 effect 认成「条件变了」而反复重查）。条件一变回到第 1 页 ——
+ * 停在旧页码上筛出来的「空页」不是筛子的问题。
+ */
+function useGrantList<T>(
+  loader: (query: PageQuery) => Promise<GrantPage<T>>,
+  filters: PageQuery,
+): GrantListState<T> {
+  const [pageNum, setPageNum] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [rows, setRows] = useState<T[]>([]);
   const [pageInfo, setPageInfo] = useState<GrantPage<T>>();
-  const [offset, setOffset] = useState(0);
-  const [limit, setLimit] = useState(PAGE_SIZE);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const requestId = useRef(0);
+
+  useEffect(() => {
+    setPageNum(1);
+  }, [filters]);
+
+  const params = useMemo(
+    () => ({ ...filters, _page: pageNum, _size: pageSize }),
+    [filters, pageNum, pageSize],
+  );
 
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
     setLoading(true);
     setError(undefined);
     try {
-      const result = await loader({ ...filters, limit, offset });
+      const result = await loader(params);
       if (currentRequest !== requestId.current) return;
-      setRows(result.items);
+      setRows(result.items ?? []);
       setPageInfo(result);
     } catch (cause) {
       if (currentRequest !== requestId.current) return;
@@ -63,7 +80,7 @@ function useGrantList<T, Q extends object>(
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [filters, limit, loader, offset]);
+  }, [loader, params]);
 
   useEffect(() => {
     void load();
@@ -73,20 +90,18 @@ function useGrantList<T, Q extends object>(
     requestId.current += 1;
   }, []);
 
-  const search = (next: Q) => {
-    setFilters(next);
-    setOffset(0);
+  const changePage = (page: number, size: number) => {
+    setPageSize(size);
+    setPageNum(page);
   };
 
-  const changePage = (nextOffset: number, nextLimit: number) => {
-    setLimit(nextLimit);
-    setOffset(nextOffset);
-  };
+  return { rows, pageInfo, loading, error, load, changePage };
+}
 
-  return {
-    filters, rows, pageInfo, offset, limit, loading, error,
-    load, search, changePage, setOffset,
-  };
+/** 列筛选里某个文本框的当前值：新增记录时拿它当默认值，省一次手抄。 */
+function filterText(filters: ColumnFilterValues, key: string): string {
+  const value = filters[key];
+  return value?.kind === 'text' ? value.text.trim() : '';
 }
 
 function GrantStatus({ enabled, expiresMs }: { enabled: boolean; expiresMs?: number | null }) {
@@ -132,47 +147,6 @@ function ErrorAlert({ error, onRetry }: { error?: string; onRetry: () => void })
   return <Hint tone="danger"><p className="font-medium">授权查询失败</p><p className="mt-0.5 text-[11.5px] leading-5">{error}</p><Button size="sm" onClick={onRetry}>重试</Button></Hint>;
 }
 
-/**
- * 服务端分页：有 total 时交给 SpecTable 的分页条；后端不返回 total 时只能用
- * 偏移量翻页（`nextOffsetCanLoadMore` 判断还有没有下一页）。
- */
-function OffsetPager({ offset, limit, itemCount, canMore, loading, onChange }: {
-  offset: number;
-  limit: number;
-  itemCount: number;
-  canMore: boolean;
-  loading: boolean;
-  onChange: (offset: number, limit: number) => void;
-}) {
-  return <div className="smw-pagination-bar">
-    <div className="flex flex-row flex-wrap items-center gap-2">
-      <span className="text-muted">
-        偏移 {offset} · 本页 {itemCount} 条 · 后端未返回 total，不显示总数
-      </span>
-      <Select
-        aria-label="每页条数"
-        value={String(limit)}
-        disabled={loading}
-        className="w-[120px]"
-        onChange={(event) => onChange(0, Number(event.target.value))}
-      >
-        {PAGE_SIZE_OPTIONS.map((value) => <option key={value} value={String(value)}>{value} 条/页</option>)}
-      </Select>
-      <Button variant="secondary" disabled={loading || offset === 0} onClick={() => onChange(Math.max(0, offset - limit), limit)}>
-        上一页
-      </Button>
-      <Button variant="secondary" disabled={loading || !canMore} onClick={() => onChange(offset + limit, limit)}>
-        下一页
-      </Button>
-    </div>
-  </div>;
-}
-
-interface AppFilterValues {
-  app_code?: string;
-  subject?: string;
-}
-
 interface AppEditorValues {
   app_code: string;
   subject: string;
@@ -183,19 +157,12 @@ interface AppEditorValues {
 
 function AppGrantPanel() {
   const toast = useToast();
-  const [filterForm] = useForm<AppFilterValues>();
   const [editorForm] = useForm<AppEditorValues>();
   const [revokeForm] = useForm<{ reason: string; auditPassword: string }>();
-  const list = useGrantList<AppGrant, AppGrantPageQuery>(authzApi.appPage, {});
-  // 条件即时生效：值变动 350ms 后自动查询，回车立即查询
-  const liveQuery = useLiveQuery(() => {
-    filterForm.validateFields()
-      .then((values) => list.search({
-        app_code: values.app_code?.trim() || undefined,
-        subject: values.subject?.trim() || undefined,
-      }))
-      .catch(() => undefined);
-  });
+  // 条件全部走表头列筛选：筛选行里再放一次 app_code / subject 就是同一条件的两种写法
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const [columnParams, setColumnParams] = useState<PageQuery>({});
+  const list = useGrantList<AppGrant>(authzApi.appPage, columnParams);
   const [editor, setEditor] = useState<{ row?: AppGrant }>();
   const [saving, setSaving] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<AppGrant>();
@@ -210,8 +177,8 @@ function AppGrantPanel() {
       reason: row.reason,
       expires_at: row.expires_ms ?? null,
     } : {
-      app_code: list.filters.app_code,
-      subject: list.filters.subject,
+      app_code: filterText(columnFilters, 'appCode'),
+      subject: filterText(columnFilters, 'subject'),
       grant_kind: '1',
       reason: '',
       expires_at: null,
@@ -237,8 +204,7 @@ function AppGrantPanel() {
       });
       toast.success(listEditorSuccess(editor?.row));
       setEditor(undefined);
-      if (list.offset === 0) await list.load();
-      else list.setOffset(0);
+      await list.load();
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
@@ -300,6 +266,8 @@ function AppGrantPanel() {
     },
     {
       key: 'statusExpiry', title: '状态 / 到期时间', width: 205,
+      // 这一列画的是「启用 + 到期」两件事，漏斗只筛启用位（到期是派生判断）
+      filter: { field: 'enabled', type: 'boolean', required: true },
       render: (_, row) => <div className="flex flex-col gap-2">
         <GrantStatus enabled={row.enabled} expiresMs={row.expires_ms} />
         <ExpiryTime value={row.expires_ms} />
@@ -333,43 +301,12 @@ function AppGrantPanel() {
 
   return <div className="flex smw-console-stack flex-col gap-2">
     <Hint tone="info"><p className="font-medium">应用授权只决定能否进入 app_code 数据域；功能 URN 仍由网关独立授权</p><p className="mt-0.5 text-[11.5px] leading-5">无记录、已停用或已过期均拒绝。主体示例：user:0、role:code、org:id、service:code，另支持 delegation:id；本页只登记标识，不验证主体可信度。不要在此填写任何明文密钥或令牌。</p></Hint>
-    <Panel className="smw-query-card">
-      <Form
-        form={filterForm} layout="inline" className="smw-query-form"
-        onFinish={() => liveQuery.flush()} onValuesChange={liveQuery.schedule}
-      >
-        <Form.Item name="app_code" label="app_code">
-          <Input placeholder="精确匹配，可选" autoComplete="off" className="smw-id-input"/>
-        </Form.Item>
-        <Form.Item
-          name="subject" label="subject"
-          rules={[{ validator: (_, value?: string) => {
-            if (!value?.trim()) return Promise.resolve();
-            const error = subjectError(value);
-            return error ? Promise.reject(new Error(error)) : Promise.resolve();
-          } }]}
-        >
-          <Input placeholder="完整主体，精确匹配" autoComplete="off" className="smw-id-input"/>
-        </Form.Item>
-        <Form.Item>
-          {/* 条件改动即查；重置只看惯用的回转箭头图标 + hint，紧跟条件之后 */}
-          <Button variant="secondary" aria-label="重置关键字与筛选条件" title="重置关键字与筛选条件" icon={<Undo2 className="size-3.5" aria-hidden />} onClick={() => {
-              filterForm.resetFields();
-              list.search({});
-            }}/>
-        </Form.Item>
-      </Form>
-      <span className="text-muted smw-console-note">
-        查询参数均为可选并精确匹配；分页使用服务端 limit / offset。
-      </span>
-    </Panel>
-
     <ErrorAlert error={list.error} onRetry={() => void list.load()} />
 
     <Panel
       title="应用域授权列表"
       actions={<div className="flex flex-row flex-wrap items-center gap-2">
-        <span className="text-muted">偏移 {list.offset} · 每页 {list.limit} 条</span>
+        <span className="text-muted">共 {list.pageInfo?.total ?? 0} 条</span>
         <PermButton type="primary" icon={<Plus className="size-3.5" aria-hidden />} perm={PERM.appGrantSave} onClick={() => openEditor()}>新增授权</PermButton>
       </div>}
     >
@@ -382,25 +319,21 @@ function AppGrantPanel() {
         minWidth={1480}
         onReload={() => void list.load()}
         locale={{ emptyText: list.error ? '查询失败，请重试' : '当前条件下暂无应用域授权' }}
-        pagination={list.pageInfo?.total === undefined ? false : {
-          current: Math.floor(list.offset / list.limit) + 1,
-          pageSize: list.limit,
-          total: list.pageInfo.total,
+        columnFilters={columnFilters}
+        onColumnFiltersChange={(next) => {
+          setColumnFilters(next);
+          setColumnParams(specColumnFilterParams(columns, next));
+        }}
+        pagination={{
+          current: list.pageInfo?.page ?? 1,
+          pageSize: list.pageInfo?.size ?? PAGE_SIZE,
+          total: list.pageInfo?.total ?? 0,
           showSizeChanger: true,
+          pageSizeOptions: PAGE_SIZE_OPTIONS.map(String),
           showTotal: (total) => `共 ${total} 条`,
-          onChange: (page, size) => list.changePage((page - 1) * size, size),
+          onChange: (page, size) => list.changePage(page, size),
         }}
       />
-      {list.pageInfo?.total === undefined && (
-        <OffsetPager
-          offset={list.offset}
-          limit={list.limit}
-          itemCount={list.rows.length}
-          canMore={nextOffsetCanLoadMore(undefined, list.offset, list.limit, list.rows.length)}
-          loading={list.loading}
-          onChange={list.changePage}
-        />
-      )}
     </Panel>
 
     <Modal
@@ -498,12 +431,6 @@ function AppGrantPanel() {
   </div>;
 }
 
-interface SubprocessFilterValues {
-  source_app_code?: string;
-  target_app_code?: string;
-  caller_subject?: string;
-}
-
 interface SubprocessEditorValues {
   caller_subject: string;
   source_app_code: string;
@@ -516,20 +443,12 @@ interface SubprocessEditorValues {
 
 function SubprocessGrantPanel() {
   const toast = useToast();
-  const [filterForm] = useForm<SubprocessFilterValues>();
   const [editorForm] = useForm<SubprocessEditorValues>();
   const [revokeForm] = useForm<{ reason: string; auditPassword: string }>();
-  const list = useGrantList<SubprocessGrant, SubprocessGrantPageQuery>(authzApi.subprocessPage, {});
-  // 条件即时生效：值变动 350ms 后自动查询，回车立即查询
-  const liveQuery = useLiveQuery(() => {
-    filterForm.validateFields()
-      .then((values) => list.search({
-        source_app_code: values.source_app_code?.trim() || undefined,
-        target_app_code: values.target_app_code?.trim() || undefined,
-        caller_subject: values.caller_subject?.trim() || undefined,
-      }))
-      .catch(() => undefined);
-  });
+  // 条件全部走表头列筛选（源/目标应用列筛的是各自的 app_code）
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const [columnParams, setColumnParams] = useState<PageQuery>({});
+  const list = useGrantList<SubprocessGrant>(authzApi.subprocessPage, columnParams);
   const [editor, setEditor] = useState<{ row?: SubprocessGrant }>();
   const [saving, setSaving] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<SubprocessGrant>();
@@ -546,10 +465,10 @@ function SubprocessGrantPanel() {
       reason: row.reason,
       expires_at: row.expires_ms ?? null,
     } : {
-      caller_subject: list.filters.caller_subject,
-      source_app_code: list.filters.source_app_code,
+      caller_subject: filterText(columnFilters, 'callerSubject'),
+      source_app_code: filterText(columnFilters, 'sourceProcess'),
       source_process_key: '',
-      target_app_code: list.filters.target_app_code,
+      target_app_code: filterText(columnFilters, 'targetProcess'),
       target_process_key: '',
       reason: '',
       expires_at: null,
@@ -582,8 +501,7 @@ function SubprocessGrantPanel() {
       });
       toast.success(listEditorSuccess(editor?.row));
       setEditor(undefined);
-      if (list.offset === 0) await list.load();
-      else list.setOffset(0);
+      await list.load();
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
@@ -633,6 +551,7 @@ function SubprocessGrantPanel() {
     },
     {
       key: 'sourceProcess', title: '源应用 / 源流程', width: 245,
+      filter: { field: 'source_app_code', exact: true, placeholder: '源 app_code' },
       render: (_, row) => <div className="flex flex-col gap-2">
         <MonoText value={row.source_app_code} />
         <ProcessKey value={row.source_process_key} />
@@ -640,6 +559,7 @@ function SubprocessGrantPanel() {
     },
     {
       key: 'targetProcess', title: '目标应用 / 目标流程', width: 245,
+      filter: { field: 'target_app_code', exact: true, placeholder: '目标 app_code' },
       render: (_, row) => <div className="flex flex-col gap-2">
         <MonoText value={row.target_app_code} />
         <ProcessKey value={row.target_process_key} />
@@ -647,6 +567,8 @@ function SubprocessGrantPanel() {
     },
     {
       key: 'statusExpiry', title: '状态 / 到期时间', width: 205,
+      // 这一列画的是「启用 + 到期」两件事，漏斗只筛启用位（到期是派生判断）
+      filter: { field: 'enabled', type: 'boolean', required: true },
       render: (_, row) => <div className="flex flex-col gap-2">
         <GrantStatus enabled={row.enabled} expiresMs={row.expires_ms} />
         <ExpiryTime value={row.expires_ms} />
@@ -680,46 +602,12 @@ function SubprocessGrantPanel() {
 
   return <div className="flex smw-console-stack flex-col gap-2">
     <Hint tone="info"><p className="font-medium">跨应用子流程默认拒绝；同应用调用无需此白名单</p><p className="mt-0.5 text-[11.5px] leading-5">授权精确限定 caller_subject、源应用/流程与目标应用/流程。process_key 仅支持精确值或单独的 *（表示该应用下全部流程），不做其他通配符匹配。不要填写明文密钥或令牌。</p></Hint>
-    <Panel className="smw-query-card">
-      <Form
-        form={filterForm} layout="inline" className="smw-query-form"
-        onFinish={() => liveQuery.flush()} onValuesChange={liveQuery.schedule}
-      >
-        <Form.Item name="source_app_code" label="源 app_code">
-          <Input placeholder="精确匹配，可选" autoComplete="off" className="smw-id-input"/>
-        </Form.Item>
-        <Form.Item name="target_app_code" label="目标 app_code">
-          <Input placeholder="精确匹配，可选" autoComplete="off" className="smw-id-input"/>
-        </Form.Item>
-        <Form.Item
-          name="caller_subject" label="caller_subject"
-          rules={[{ validator: (_, value?: string) => {
-            if (!value?.trim()) return Promise.resolve();
-            const error = subjectError(value);
-            return error ? Promise.reject(new Error(error)) : Promise.resolve();
-          } }]}
-        >
-          <Input placeholder="完整调用主体，精确匹配" autoComplete="off" className="smw-id-input"/>
-        </Form.Item>
-        <Form.Item>
-          {/* 条件改动即查；重置只看惯用的回转箭头图标 + hint，紧跟条件之后 */}
-          <Button variant="secondary" aria-label="重置关键字与筛选条件" title="重置关键字与筛选条件" icon={<Undo2 className="size-3.5" aria-hidden />} onClick={() => {
-              filterForm.resetFields();
-              list.search({});
-            }}/>
-        </Form.Item>
-      </Form>
-      <span className="text-muted smw-console-note">
-        三个筛选条件均可选并精确匹配；分页使用服务端 limit / offset。
-      </span>
-    </Panel>
-
     <ErrorAlert error={list.error} onRetry={() => void list.load()} />
 
     <Panel
       title="跨应用子流程授权列表"
       actions={<div className="flex flex-row flex-wrap items-center gap-2">
-        <span className="text-muted">偏移 {list.offset} · 每页 {list.limit} 条</span>
+        <span className="text-muted">共 {list.pageInfo?.total ?? 0} 条</span>
         <PermButton type="primary" icon={<Plus className="size-3.5" aria-hidden />} perm={PERM.subprocessGrantSave} onClick={() => openEditor()}>新增授权</PermButton>
       </div>}
     >
@@ -729,28 +617,24 @@ function SubprocessGrantPanel() {
         columns={columns}
         dataSource={list.rows}
         loading={list.loading}
-        minWidth={1660}
+        minWidth={1480}
         onReload={() => void list.load()}
-        locale={{ emptyText: list.error ? '查询失败，请重试' : '当前条件下暂无跨应用子流程授权' }}
-        pagination={list.pageInfo?.total === undefined ? false : {
-          current: Math.floor(list.offset / list.limit) + 1,
-          pageSize: list.limit,
-          total: list.pageInfo.total,
+        locale={{ emptyText: list.error ? '查询失败，请重试' : '当前条件下暂无子流程授权' }}
+        columnFilters={columnFilters}
+        onColumnFiltersChange={(next) => {
+          setColumnFilters(next);
+          setColumnParams(specColumnFilterParams(columns, next));
+        }}
+        pagination={{
+          current: list.pageInfo?.page ?? 1,
+          pageSize: list.pageInfo?.size ?? PAGE_SIZE,
+          total: list.pageInfo?.total ?? 0,
           showSizeChanger: true,
+          pageSizeOptions: PAGE_SIZE_OPTIONS.map(String),
           showTotal: (total) => `共 ${total} 条`,
-          onChange: (page, size) => list.changePage((page - 1) * size, size),
+          onChange: (page, size) => list.changePage(page, size),
         }}
       />
-      {list.pageInfo?.total === undefined && (
-        <OffsetPager
-          offset={list.offset}
-          limit={list.limit}
-          itemCount={list.rows.length}
-          canMore={nextOffsetCanLoadMore(undefined, list.offset, list.limit, list.rows.length)}
-          loading={list.loading}
-          onChange={list.changePage}
-        />
-      )}
     </Panel>
 
     <Modal
