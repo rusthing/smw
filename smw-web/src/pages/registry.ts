@@ -21,7 +21,7 @@ export const PAGE_PERMS: Record<string, string> = {
   tasks: 'GET:/smw/task/page',
   instances: 'GET:/smw/instance/page',
   definitions: 'GET:/smw/definition/page',
-  audit: 'GET:/smw/audit/page',
+  audit: 'GET:/smw/audit/search/page',
 };
 
 /** 多资源页：任一主查询 URN 即可进入，各区域再按自己的 URN 门控。 */

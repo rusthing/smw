@@ -7,10 +7,12 @@ import type {
 import {
   errorText, formatMs, JsonSnapshot, MonoText, readAppCode, rememberAppCode,
 } from './consoleShared';
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
+import type { PageQuery } from '../lib/api-types';
 import { useLiveQuery } from '../components/query/useLiveQuery';
 
-import { Badge, Button, Hint, Input, Panel, Select } from "@/components/ui/primitives";
+import { Badge, Button, Hint, Input, Panel } from "@/components/ui/primitives";
 
 import { Description, DescriptionList } from "@/components/ui/description-list";
 
@@ -38,23 +40,12 @@ const CATEGORIES: Record<number, { text: string; color: string }> = {
 
 interface QueryValues {
   app_code: string;
-  instance_id?: string;
-  task_id?: string;
-  job_id?: string;
-  category?: number;
-  action?: string;
-  actor?: string;
   /** `datetime-local` 字符串；提交时转成毫秒游标。 */
   before_ms?: string;
 }
 
 interface AuditFilters {
   app_code: string;
-  instance_id?: string;
-  task_id?: string;
-  job_id?: string;
-  category?: number;
-  action?: string;
 }
 
 type AuditView = 'all' | 'retention';
@@ -75,10 +66,6 @@ function deletionSummary(report?: RetentionCleanupReport): string {
   ].join(' · ');
 }
 
-function optionalId(value?: string): string | undefined {
-  return value?.trim() || undefined;
-}
-
 function categoryTag(category: number) {
   const meta = CATEGORIES[category];
   return <Badge tone="neutral">{meta?.text ?? `分类 ${category}`}</Badge>;
@@ -90,7 +77,9 @@ export default function AuditPage() {
   const [initialAppCode] = useState(() => readAppCode(APP_CODE_KEY));
   const [filters, setFilters] = useState<AuditFilters>({ app_code: initialAppCode });
   const [view, setView] = useState<AuditView>('all');
-  const [actorKeyword, setActorKeyword] = useState<string>();
+  // 表头列筛选：列定义在组件后半段，这里只存值，参数由 `onColumnFiltersChange` 现算
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const columnParamsRef = useRef<PageQuery>({});
   const [rows, setRows] = useState<AuditRecord[]>([]);
   const [pageInfo, setPageInfo] = useState<AuditPageResult>();
   const [cursor, setCursor] = useState<{ beforeMs?: number; beforeId?: string }>();
@@ -105,19 +94,19 @@ export default function AuditPage() {
     beforeMs?: number,
     targetView: AuditView = view,
     beforeId?: string,
+    params: PageQuery = columnParamsRef.current,
   ): Promise<AuditPageResult | undefined> => {
     const currentRequest = ++requestId.current;
     setLoading(true);
     setError(undefined);
     try {
-      const retentionView = targetView === 'retention';
+      // 保留清理视图固定分类 9 与 RETENTION_CLEANUP；其余条件全部来自表头列筛选
+      const scoped = targetView === 'retention'
+        ? { ...params, audit_category: 9, audit_action: RETENTION_CLEANUP_ACTION }
+        : params;
       const result = await auditApi.page({
-        ...target,
-        instance_id: retentionView ? undefined : target.instance_id,
-        task_id: retentionView ? undefined : target.task_id,
-        job_id: retentionView ? undefined : target.job_id,
-        category: retentionView ? 9 : target.category,
-        action: retentionView ? RETENTION_CLEANUP_ACTION : target.action,
+        app_code: target.app_code,
+        ...scoped,
         before_ms: beforeMs,
         before_id: beforeId,
         limit: PAGE_SIZE,
@@ -155,17 +144,9 @@ export default function AuditPage() {
     } catch {
       return;
     }
-    const next: AuditFilters = {
-      app_code: values.app_code.trim(),
-      instance_id: optionalId(values.instance_id),
-      task_id: optionalId(values.task_id),
-      job_id: optionalId(values.job_id),
-      category: values.category,
-      action: values.action?.trim() || undefined,
-    };
+    const next: AuditFilters = { app_code: values.app_code.trim() };
     const firstCursor = values.before_ms ? new Date(values.before_ms).getTime() : undefined;
     setFilters(next);
-    setActorKeyword(values.actor?.trim() || undefined);
     const first = firstCursor === undefined ? undefined : { beforeMs: firstCursor };
     setCursor(first);
     setCursorStack([]);
@@ -218,16 +199,12 @@ export default function AuditPage() {
     }
   };
 
-  const keyword = actorKeyword?.toLocaleLowerCase();
-  const visibleRows = keyword
-    ? rows.filter((row) => [row.actor_id, row.actor_subject]
-      .some((value) => value?.toLocaleLowerCase().includes(keyword)))
-    : rows;
   const canNext = !!pageInfo?.has_more && pageInfo.next_before_ms !== undefined && pageInfo.next_before_ms !== null;
 
   const retentionColumns: SpecColumn<AuditRecord>[] = [
     {
       key: 'occurred_ms', title: '发生时间', dataIndex: 'occurred_ms', width: 190, fixed: 'left',
+      filter: { field: 'occurred_ms', type: 'datetime', precision: 'datetime' },
       render: (value: number, record) => <div className="flex flex-col gap-2">
         <span>{formatMs(value)}</span>
         <a onClick={() => setSelected(record)} className="smw-id text-accent hover:underline">#{record.id}</a>
@@ -235,6 +212,7 @@ export default function AuditPage() {
     },
     {
       key: 'app_code', title: '应用域', dataIndex: 'app_code', width: 160,
+      filter: { field: 'app_code', type: 'text', exact: true, placeholder: '应用域' },
       render: (value?: string | null) => <MonoText value={value || filters.app_code} />,
     },
     {
@@ -251,10 +229,12 @@ export default function AuditPage() {
     },
     {
       key: 'source', title: '来源', dataIndex: 'source', width: 150,
+      filter: { field: 'source', type: 'text', exact: true, placeholder: '来源' },
       render: (value: string) => <Badge tone="neutral">{value || '-'}</Badge>,
     },
     {
       key: 'actor_id', title: '操作人', dataIndex: 'actor_id', width: 120,
+      filter: { field: 'actor_id', type: 'id', required: true, placeholder: '操作人 ID' },
       render: (value: string) => <MonoText value={value} />,
     },
     {
@@ -266,41 +246,65 @@ export default function AuditPage() {
   const columns: SpecColumn<AuditRecord>[] = [
     {
       key: 'occurred_ms', title: '发生时间', dataIndex: 'occurred_ms', width: 178, fixed: 'left',
+      filter: { field: 'occurred_ms', type: 'datetime', precision: 'datetime' },
       render: (value: number, record) => <div className="flex flex-col gap-2">
         <span>{formatMs(value)}</span>
         <a onClick={() => setSelected(record)} className="smw-id text-accent hover:underline">#{record.id}</a>
       </div>,
     },
     {
-      key: 'categoryAction', title: '分类 / 动作', width: 190,
-      render: (_, record) => <div className="flex flex-col gap-2">
-        {categoryTag(record.category)}
-        <span className="smw-audit-action">{record.action}</span>
-      </div>,
+      key: 'category', title: '分类', dataIndex: 'category', width: 110,
+      // 列名是 `audit_category`
+      filter: {
+        field: 'audit_category', type: 'number', required: true,
+        options: Object.entries(CATEGORIES).map(([value, meta]) => ({ value, label: meta.text })),
+      },
+      render: (category: number) => categoryTag(category),
     },
     {
-      key: 'actor', title: '操作人', width: 175,
-      render: (_, record) => <div className="flex flex-col gap-2">
-        <MonoText value={record.actor_id} />
-        <span className="text-muted">{record.actor_subject || '未提供主体名'}</span>
-      </div>,
+      key: 'action', title: '动作', dataIndex: 'action', width: 190,
+      // 列名是 `audit_action`
+      filter: { field: 'audit_action', type: 'text', required: true, placeholder: '动作，如 RETRY_JOB' },
+      render: (action: string) => <span className="smw-audit-action">{action}</span>,
     },
     {
-      key: 'resource', title: '关联资源', width: 210,
-      render: (_, record) => <div className="flex flex-col gap-2">
-        {record.instance_id && <span className="smw-id">实例 {record.instance_id}</span>}
-        {record.task_id && <span className="text-muted smw-id">任务 {record.task_id}</span>}
-        {record.job_id && <span className="text-muted smw-id">作业 {record.job_id}</span>}
-        {!record.instance_id && !record.task_id && !record.job_id && <span className="text-muted">-</span>}
-      </div>,
+      key: 'actor_id', title: '操作人 ID', dataIndex: 'actor_id', width: 130,
+      filter: { field: 'actor_id', type: 'id', required: true, placeholder: '操作人 ID' },
+      render: (value: string) => <MonoText value={value} />,
     },
-    { title: '来源', dataIndex: 'source', width: 120, render: (value: string) => <Badge tone="neutral">{value || '-'}</Badge> },
+    {
+      key: 'actor_subject', title: '操作人主体', dataIndex: 'actor_subject', width: 150,
+      filter: { field: 'actor_subject', type: 'text', placeholder: '主体名' },
+      render: (value?: string | null) => (value ? value : <span className="text-muted">未提供主体名</span>),
+    },
+    {
+      key: 'instance_id', title: '实例', dataIndex: 'instance_id', width: 110,
+      filter: { field: 'instance_id', type: 'id', placeholder: '实例 ID' },
+      render: (value?: string | null) => (value ? <span className="smw-id">实例 {value}</span> : <span className="text-muted">-</span>),
+    },
+    {
+      key: 'task_id', title: '任务', dataIndex: 'task_id', width: 110,
+      filter: { field: 'task_id', type: 'id', placeholder: '任务 ID' },
+      render: (value?: string | null) => (value ? <span className="smw-id">任务 {value}</span> : <span className="text-muted">-</span>),
+    },
+    {
+      key: 'job_id', title: '作业', dataIndex: 'job_id', width: 110,
+      filter: { field: 'job_id', type: 'id', placeholder: '作业 ID' },
+      render: (value?: string | null) => (value ? <span className="smw-id">作业 {value}</span> : <span className="text-muted">-</span>),
+    },
+    {
+      title: '来源', dataIndex: 'source', width: 120,
+      filter: { field: 'source', type: 'text', required: true, exact: true, placeholder: '来源' },
+      render: (value: string) => <Badge tone="neutral">{value || '-'}</Badge>,
+    },
     {
       key: 'reason', title: '原因', dataIndex: 'reason', ellipsis: true,
+      filter: { field: 'reason', type: 'text', placeholder: '原因' },
       render: (value?: string | null) => value || <span className="text-muted">-</span>,
     },
     {
       key: 'trace_id', title: 'Trace ID', dataIndex: 'trace_id', width: 180, ellipsis: true,
+      filter: { field: 'trace_id', type: 'text', exact: true, placeholder: 'Trace ID' },
       render: (value?: string | null) => <MonoText value={value} />,
     },
     {
@@ -310,6 +314,16 @@ export default function AuditPage() {
   ];
 
   const sourceColumns = view === 'retention' ? retentionColumns : columns;
+
+  // 列筛选变化即回到本次首页重查；参数现算，避免把 columns 放进 effect 依赖
+  const onColumnFiltersChange = (next: ColumnFilterValues) => {
+    setColumnFilters(next);
+    const params = specColumnFilterParams(sourceColumns, next);
+    columnParamsRef.current = params;
+    setCursor(undefined);
+    setCursorStack([]);
+    void loadPage(filters, undefined, view, undefined, params);
+  };
 
   return (
     <div className="flex smw-console-stack flex-col gap-2">
@@ -335,52 +349,19 @@ export default function AuditPage() {
           >
             <Input placeholder="demo" maxLength={64}/>
           </Form.Item>
-          <Form.Item
-            name="instance_id" label="实例 ID"
-            rules={[{ pattern: /^\d+$/, message: '必须为纯数字字符串' }]}
-          >
-            <Input placeholder="精确匹配" className="smw-id-input"/>
-          </Form.Item>
-          <Form.Item
-            name="task_id" label="任务 ID"
-            rules={[{ pattern: /^\d+$/, message: '必须为纯数字字符串' }]}
-          >
-            <Input placeholder="可选" className="smw-id-input"/>
-          </Form.Item>
-          <Form.Item
-            name="job_id" label="作业 ID"
-            rules={[{ pattern: /^\d+$/, message: '必须为纯数字字符串' }]}
-          >
-            <Input placeholder="可选" className="smw-id-input"/>
-          </Form.Item>
-          <Form.Item name="category" label="分类">
-            <Select placeholder="全部分类" className="smw-category-select">{(Object.entries(CATEGORIES).map(([value, meta]) => ({
-                value: Number(value), label: meta.text,
-              }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
-          </Form.Item>
-          <Form.Item name="action" label="动作">
-            <Input placeholder="精确匹配，如 RETRY_JOB" className="smw-action-input"/>
-          </Form.Item>
-          <Form.Item
-            name="actor" label="操作人"
-            tooltip="当前后端不支持 actor 服务端查询；这里仅过滤当前已加载页，不会作为无效参数发送。"
-          >
-            <Input placeholder="仅过滤当前页 ID / 主体" className="smw-actor-input"/>
-          </Form.Item>
           <Form.Item name="before_ms" label="发生时间早于">
             <Input type="datetime-local" className="smw-time-input" aria-label="发生时间早于" />
           </Form.Item>
         </Form>
         <span className="text-muted smw-console-note">
           {view === 'retention'
-            ? '保留清理视图固定筛选分类 9 与 RETENTION_CLEANUP；实例 / 任务 / 作业条件不适用，但表单中的原值会保留。'
-            : '审计仅可追加和读取。服务端支持实例 / 任务 / 作业、分类、动作与 before_ms 游标；操作人筛选仅限当前页。'}
+            ? '保留清理视图固定分类 9 与 RETENTION_CLEANUP，其余条件用表头列筛选。'
+            : '审计仅可追加和读取。分类、动作、操作人、关联资源等条件都在表头列筛选里；「发生时间早于」是翻页游标。'}
         </span>
         </div>
       </Panel>
 
       {error && <Hint tone="danger"><p className="font-medium">审计查询失败</p><p className="mt-0.5 text-[11.5px] leading-5">{error}</p><Button variant="secondary" size="sm" onClick={() => void refresh()}>重试</Button></Hint>}
-      {actorKeyword && <Hint tone="info"><p className="font-medium">{`正在当前页按操作人“${actorKeyword}”过滤`}</p><p className="mt-0.5 text-[11.5px] leading-5">{`当前后端没有 actor 查询参数；翻页后需重新核对，分页仍以服务端审计游标为准。本页匹配 ${visibleRows.length} / ${rows.length} 条。`}</p></Hint>}
 
       <Panel title={view === 'retention' ? '保留清理结果' : '审计日志'} actions={
           <span className="text-muted">第 {cursorStack.length + 1} 页 · 每页 {PAGE_SIZE} 条</span>
@@ -389,7 +370,9 @@ export default function AuditPage() {
           pageKey={view === 'retention' ? 'smw-audit-retention' : 'smw-audit'}
           rowKey="id"
           columns={sourceColumns}
-          dataSource={visibleRows}
+          dataSource={rows}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={onColumnFiltersChange}
           loading={loading}
           minWidth={view === 'retention' ? 1090 : 1380}
           pagination={false}
@@ -397,7 +380,7 @@ export default function AuditPage() {
           locale={{
             emptyText: error
               ? '查询失败，请重试'
-              : actorKeyword ? '当前页没有匹配该操作人的记录' : '当前条件下暂无审计记录',
+              : '当前条件下暂无审计记录',
           }}
         />
         <div className="smw-pagination-bar">

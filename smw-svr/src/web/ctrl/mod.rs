@@ -21,7 +21,7 @@ use crate::error::http_error;
 use robotech::web::CtrlError;
 
 pub use list_search::list_search;
-pub use smw_audit_ctrl::audit_page;
+pub use smw_audit_ctrl::{audit_page, search_audit};
 pub use smw_authz_ctrl::{
     app_grant_page, revoke_app_grant, revoke_subprocess_grant, save_app_grant,
     save_subprocess_grant, subprocess_grant_page,

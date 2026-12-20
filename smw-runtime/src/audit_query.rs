@@ -25,9 +25,27 @@ pub async fn audit_page<C: ConnectionTrait>(
     before_ms: Option<i64>,
     limit: u64,
 ) -> Result<Value, WorkflowError> {
+    audit_page_filtered(db, app_code, filter, None, before_ms, limit).await
+}
+
+/// 表头列筛选版审计分页。
+///
+/// 审计表只追加、量大，翻页仍走 `before_ms + before_id` 游标（不做 offset），
+/// `extra` 只是把列筛选并进同一个游标查询。
+pub async fn audit_page_filtered<C: ConnectionTrait>(
+    db: &C,
+    app_code: &str,
+    filter: AuditFilter<'_>,
+    extra: Option<&sea_orm::Condition>,
+    before_ms: Option<i64>,
+    limit: u64,
+) -> Result<Value, WorkflowError> {
     let limit = limit.clamp(1, MAX_PAGE_SIZE);
     let mut query =
         smw_audit_log::Entity::find().filter(smw_audit_log::Column::AppCode.eq(app_code));
+    if let Some(extra) = extra {
+        query = query.filter(extra.clone());
+    }
     if let Some(instance_id) = filter.instance_id {
         query = query.filter(smw_audit_log::Column::InstanceId.eq(instance_id));
     }

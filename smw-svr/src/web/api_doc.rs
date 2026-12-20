@@ -35,6 +35,7 @@ use utoipa::OpenApi as OpenApiDerive;
         crate::web::ctrl::smw_migration_ctrl::migration_dry_run,
         crate::web::ctrl::smw_migration_ctrl::migrate_instance,
         crate::web::ctrl::smw_audit_ctrl::audit_page,
+        crate::web::ctrl::smw_audit_ctrl::search_audit,
         crate::web::ctrl::smw_retention_ctrl::retention_report,
         crate::web::ctrl::smw_compensation_ctrl::list_compensations,
         crate::web::ctrl::smw_compensation_ctrl::create_compensations,

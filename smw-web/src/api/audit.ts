@@ -1,4 +1,5 @@
 import { get } from './client';
+import type { QueryValue } from '../lib/api-types';
 
 export interface AuditRecord {
   id: string;
@@ -29,14 +30,11 @@ export interface AuditPage {
 
 export interface AuditPageQuery {
   app_code: string;
-  instance_id?: string;
-  task_id?: string;
-  job_id?: string;
-  category?: number;
-  action?: string;
   before_ms?: number;
   before_id?: string;
   limit?: number;
+  /** 表头列筛选参数（`字段-op` 形式），由 `specColumnFilterParams` 现算。 */
+  [param: string]: QueryValue | null | undefined;
 }
 
 export interface RetentionCleanupReport {
@@ -95,7 +93,7 @@ export const auditApi = {
     Object.entries(query).forEach(([key, value]) => {
       if (value !== undefined && value !== '') params.set(key, String(value));
     });
-    return get<AuditPage>(`/smw/audit/page?${params}`);
+    return get<AuditPage>(`/smw/audit/search/page?${params}`);
   },
   retentionReport: (query: RetentionReportQuery) => {
     const params = new URLSearchParams();

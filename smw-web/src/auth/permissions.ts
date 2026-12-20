@@ -12,7 +12,7 @@ export const PERM = {
   endpointPage: 'GET:/smw/endpoint/page',
   jobPage: 'GET:/smw/job/page',
   inspectionPage: 'GET:/smw/inspection/page',
-  auditPage: 'GET:/smw/audit/page',
+  auditPage: 'GET:/smw/audit/search/page',
   delegatePage: 'GET:/smw/delegate/page',
   delegateSave: 'POST:/smw/delegate/save',
   delegateRevoke: 'POST:/smw/delegate/{id}/revoke',
