@@ -298,7 +298,14 @@ pub async fn my_instance_page<C: ConnectionTrait>(
         ..InstanceFilter::default()
     };
     let page = instance_page_filtered(
-        db, app_code, process_key, None, status, filter, limit, offset,
+        db,
+        app_code,
+        process_key,
+        None,
+        status,
+        filter,
+        limit,
+        offset,
     )
     .await?;
     attach_current_tasks(db, page).await
@@ -350,15 +357,18 @@ async fn attach_current_tasks<C: ConnectionTrait>(
     let mut by_instance: std::collections::HashMap<i64, Vec<Value>> =
         std::collections::HashMap::new();
     for task in tasks {
-        by_instance.entry(task.instance_id).or_default().push(json!({
-            "id": task.id.to_string(),
-            "name": task.task_name,
-            "state_id": task.state_id,
-            "status": task.task_status,
-            "round_no": task.round_no,
-            "assignee_id": task.assignee_id.map(|value| value.to_string()),
-            "due_ms": task.due_ms,
-        }));
+        by_instance
+            .entry(task.instance_id)
+            .or_default()
+            .push(json!({
+                "id": task.id.to_string(),
+                "name": task.task_name,
+                "state_id": task.state_id,
+                "status": task.task_status,
+                "round_no": task.round_no,
+                "assignee_id": task.assignee_id.map(|value| value.to_string()),
+                "due_ms": task.due_ms,
+            }));
     }
     for item in items.iter_mut() {
         let id = item
@@ -500,8 +510,8 @@ pub async fn instance_page_filtered<C: ConnectionTrait>(
     offset: u64,
 ) -> Result<Value, WorkflowError> {
     let limit = limit.clamp(1, MAX_PAGE_SIZE);
-    let Some(query) = instance_query(db, app_code, process_key, business_key, status, &filter)
-        .await?
+    let Some(query) =
+        instance_query(db, app_code, process_key, business_key, status, &filter).await?
     else {
         return Ok(empty_page(limit, offset));
     };

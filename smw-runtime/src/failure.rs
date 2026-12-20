@@ -262,7 +262,10 @@ pub async fn fail_instance<C: ConnectionTrait>(
     for state_id in &snapshot.active {
         crate::timers::cancel_state_timers(db, instance.id, state_id, now_ms).await?;
         smw_task::Entity::update_many()
-            .col_expr(smw_task::Column::TaskStatus, Expr::value(5))
+            .col_expr(
+                smw_task::Column::TaskStatus,
+                Expr::value(crate::task_runtime::TASK_CANCELLED),
+            )
             .col_expr(smw_task::Column::UpdateMs, Expr::value(now_ms))
             .filter(smw_task::Column::InstanceId.eq(instance.id))
             .filter(smw_task::Column::StateId.eq(state_id))

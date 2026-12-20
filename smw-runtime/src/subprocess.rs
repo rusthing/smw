@@ -1573,7 +1573,10 @@ async fn cancel_active_instance<C: ConnectionTrait>(
         return Ok(false);
     }
     let changed = smw_instance::Entity::update_many()
-        .col_expr(smw_instance::Column::InstanceStatus, Expr::value(5))
+        .col_expr(
+            smw_instance::Column::InstanceStatus,
+            Expr::value(crate::task_runtime::INSTANCE_STATUS_CANCELLED),
+        )
         .col_expr(
             smw_instance::Column::ActiveBusinessKey,
             Expr::value(Option::<String>::None),
@@ -1598,16 +1601,12 @@ async fn cancel_active_instance<C: ConnectionTrait>(
     }
     let snapshot: smw_core::engine::MachineSnapshot =
         serde_json::from_value(child.current_state_json.clone())?;
-    for state_id in snapshot.active {
-        crate::timers::cancel_state_timers(db, child.id, &state_id, now_ms).await?;
+    // 计时器与任务取消都按状态逐个清；任务走共用绑定（i16），
+    // 理由见 task_runtime::cancel_state_tasks。
+    for state_id in &snapshot.active {
+        crate::timers::cancel_state_timers(db, child.id, state_id, now_ms).await?;
+        crate::task_runtime::cancel_state_tasks(db, child.id, state_id, now_ms).await?;
     }
-    smw_api::mo::smw_task::Entity::update_many()
-        .col_expr(smw_api::mo::smw_task::Column::TaskStatus, Expr::value(5))
-        .col_expr(smw_api::mo::smw_task::Column::UpdateMs, Expr::value(now_ms))
-        .filter(smw_api::mo::smw_task::Column::InstanceId.eq(child.id))
-        .filter(smw_api::mo::smw_task::Column::TaskStatus.is_in([1, 2]))
-        .exec(db)
-        .await?;
     Ok(true)
 }
 

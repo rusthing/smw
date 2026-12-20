@@ -198,7 +198,10 @@ pub async fn execute_instance_admin<C: Clock, I: IdGenerator, DB: sea_orm::Conne
         for state_id in active_states {
             crate::timers::cancel_state_timers(db, instance.id, &state_id, now).await?;
             smw_api::mo::smw_task::Entity::update_many()
-                .col_expr(smw_api::mo::smw_task::Column::TaskStatus, Expr::value(5))
+                .col_expr(
+                    smw_api::mo::smw_task::Column::TaskStatus,
+                    Expr::value(crate::task_runtime::TASK_CANCELLED),
+                )
                 .col_expr(smw_api::mo::smw_task::Column::UpdateMs, Expr::value(now))
                 .filter(smw_api::mo::smw_task::Column::InstanceId.eq(instance.id))
                 .filter(smw_api::mo::smw_task::Column::StateId.eq(state_id))

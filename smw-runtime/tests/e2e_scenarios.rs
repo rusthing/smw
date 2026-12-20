@@ -416,7 +416,10 @@ async fn business_lifecycle_with_replay_binds_published_version() {
         .await
         .unwrap();
     assert!(start_replay.replayed);
-    assert_eq!(without_replayed(&start_replay.result), without_replayed(&f.started.result));
+    assert_eq!(
+        without_replayed(&start_replay.result),
+        without_replayed(&f.started.result)
+    );
     assert_eq!(
         command_count(&f.db, &f.app, &f.start_command.command_id).await,
         1
@@ -449,7 +452,10 @@ async fn business_lifecycle_with_replay_binds_published_version() {
     .await
     .unwrap();
     assert!(event_replay.replayed);
-    assert_eq!(without_replayed(&event_replay.result), without_replayed(&finished.result));
+    assert_eq!(
+        without_replayed(&event_replay.result),
+        without_replayed(&finished.result)
+    );
     assert_eq!(command_count(&f.db, &f.app, &finish_command).await, 1);
 
     let completed = instance(&f.db, f.instance_id).await;
@@ -618,7 +624,10 @@ async fn human_all_sign_permission_reverse_and_command_replay() {
     .await
     .unwrap();
     assert!(first_replay.replayed);
-    assert_eq!(without_replayed(&first_replay.result), without_replayed(&first.result));
+    assert_eq!(
+        without_replayed(&first_replay.result),
+        without_replayed(&first.result)
+    );
 
     let mut duplicate_vote = task_command(&f.unique, TaskOperation::Complete, 2);
     duplicate_vote.vote = Some(Vote::Approve);
@@ -672,7 +681,10 @@ async fn human_all_sign_permission_reverse_and_command_replay() {
     .await
     .unwrap();
     assert!(final_replay.replayed);
-    assert_eq!(without_replayed(&final_replay.result), without_replayed(&final_outcome.result));
+    assert_eq!(
+        without_replayed(&final_replay.result),
+        without_replayed(&final_outcome.result)
+    );
 
     let completed = instance(&f.db, f.instance_id).await;
     assert_eq!(completed.instance_status, 3);
@@ -834,7 +846,10 @@ async fn parallel_history_persist_and_recover_from_database() {
     .await
     .unwrap();
     assert!(replay.replayed);
-    assert_eq!(without_replayed(&replay.result), without_replayed(&second.result));
+    assert_eq!(
+        without_replayed(&replay.result),
+        without_replayed(&second.result)
+    );
     let parallel_history_rows = transitions(&p.db, p.instance_id).await;
     for id in ["finish1", "finish2", "p-done"] {
         assert_eq!(

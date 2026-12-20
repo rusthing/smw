@@ -361,7 +361,6 @@ pub async fn insert_command<C: ConnectionTrait>(
     find_command(db, input.app_code, input.command_id).await
 }
 
-
 pub async fn finish_command<C: ConnectionTrait>(
     db: &C,
     command: &smw_command::Model,

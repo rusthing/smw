@@ -492,9 +492,15 @@ async fn postgres_manager_returns_to_general_manager() {
     let general_manager = ActorContext::user(GENERAL_MANAGER);
 
     let gm_task = active_task(&fixture, "general_manager_approval_task").await;
-    complete_task(&fixture, &gm_task, &general_manager, true, "gm_approve_before_return")
-        .await
-        .unwrap();
+    complete_task(
+        &fixture,
+        &gm_task,
+        &general_manager,
+        true,
+        "gm_approve_before_return",
+    )
+    .await
+    .unwrap();
     let manager_task = active_task(&fixture, "manager_approval_task").await;
 
     // 可退回清单只列已流转过的人工环节：总经理环节在，当前环节自己不在。
@@ -509,10 +515,14 @@ async fn postgres_manager_returns_to_general_manager() {
             .unwrap()
             .1
     };
-    let targets =
-        smw_runtime::return_flow::targets(&fixture.db, fixture.instance_id, &definition, &manager_task)
-            .await
-            .unwrap();
+    let targets = smw_runtime::return_flow::targets(
+        &fixture.db,
+        fixture.instance_id,
+        &definition,
+        &manager_task,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         targets
             .iter()
@@ -808,9 +818,7 @@ async fn postgres_initiator_task_submits_on_start_and_accepts_return() {
             .await
             .unwrap();
         assert!(
-            subjects
-                .iter()
-                .any(|subject| subject.subject_id == "900"),
+            subjects.iter().any(|subject| subject.subject_id == "900"),
             "重填待办应派给发起人：{:?}",
             subjects
         );

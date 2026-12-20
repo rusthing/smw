@@ -1450,20 +1450,8 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
         let mut created_records = HashMap::new();
         for step in &execution.steps {
             for state_id in &step.exited {
-                smw_api::mo::smw_task::Entity::update_many()
-                    .col_expr(
-                        smw_api::mo::smw_task::Column::TaskStatus,
-                        sea_orm::sea_query::Expr::value(5),
-                    )
-                    .col_expr(
-                        smw_api::mo::smw_task::Column::UpdateMs,
-                        sea_orm::sea_query::Expr::value(now),
-                    )
-                    .filter(smw_api::mo::smw_task::Column::InstanceId.eq(instance.id))
-                    .filter(smw_api::mo::smw_task::Column::StateId.eq(state_id))
-                    .filter(smw_api::mo::smw_task::Column::TaskStatus.is_in([1, 2]))
-                    .exec(db)
-                    .await?;
+                // 与「撤回」共用同一份绑定（i16），理由见 task_runtime::cancel_state_tasks。
+                crate::task_runtime::cancel_state_tasks(db, instance.id, state_id, now).await?;
             }
         }
         for effect in &execution.effects {

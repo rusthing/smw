@@ -600,7 +600,10 @@ pub async fn replace_candidates<C: ConnectionTrait>(
 ) -> Result<(), WorkflowError> {
     smw_task_subject::Entity::update_many()
         .col_expr(smw_task_subject::Column::IsCurrent, Expr::value(false))
-        .col_expr(smw_task_subject::Column::SubjectStatus, Expr::value(5))
+        .col_expr(
+            smw_task_subject::Column::SubjectStatus,
+            Expr::value(task_runtime::SUBJECT_STATUS_INVALID),
+        )
         .col_expr(smw_task_subject::Column::Remark, Expr::value(remark))
         .filter(smw_task_subject::Column::TaskId.eq(task.id))
         .filter(smw_task_subject::Column::RoundNo.eq(task.round_no))

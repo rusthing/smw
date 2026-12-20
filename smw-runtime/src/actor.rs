@@ -158,7 +158,10 @@ mod tests {
 
     #[async_trait]
     impl TaskSubjectResolver for EchoResolver {
-        async fn resolve(&self, request: &SubjectResolveRequest<'_>) -> anyhow::Result<Vec<String>> {
+        async fn resolve(
+            &self,
+            request: &SubjectResolveRequest<'_>,
+        ) -> anyhow::Result<Vec<String>> {
             assert_eq!(request.instance_id, 11);
             assert_eq!(request.initiator_id, 2);
             assert_eq!(request.business_key, Some("LEAVE-1"));
@@ -212,7 +215,9 @@ mod tests {
     async fn missing_resolver_is_an_definition_error() {
         let _guard = resolver_guard();
         set_task_subject_resolver(None);
-        let error = resolve_task_subjects(&request("org_leader")).await.unwrap_err();
+        let error = resolve_task_subjects(&request("org_leader"))
+            .await
+            .unwrap_err();
         assert!(
             matches!(error, WorkflowError::InvalidDefinition(_)),
             "{error:?}"

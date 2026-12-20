@@ -311,8 +311,16 @@ mod tests {
             task_name: def.into(),
             task_status: status,
             round_no: 1,
-            handle_result: if status == TASK_COMPLETED { Some(1) } else { None },
-            handled_by: if status == TASK_COMPLETED { Some(3) } else { None },
+            handle_result: if status == TASK_COMPLETED {
+                Some(1)
+            } else {
+                None
+            },
+            handled_by: if status == TASK_COMPLETED {
+                Some(3)
+            } else {
+                None
+            },
             handled_ms: at,
             create_ms: at.unwrap_or(1_000),
             handle_comment: if status == TASK_COMPLETED {
@@ -397,7 +405,12 @@ mod tests {
     #[test]
     fn visibility_accepts_initiator_and_participants_only() {
         let instance = instance();
-        let tasks = vec![task(2, "manager_approval_task", TASK_COMPLETED, Some(2_000))];
+        let tasks = vec![task(
+            2,
+            "manager_approval_task",
+            TASK_COMPLETED,
+            Some(2_000),
+        )];
         let subjects = vec![smw_task_subject::Model {
             id: 1,
             task_id: 2,

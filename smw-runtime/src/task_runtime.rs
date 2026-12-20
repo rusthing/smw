@@ -19,6 +19,10 @@ pub const TASK_CLAIMED: i16 = 2;
 pub const TASK_COMPLETED: i16 = 3;
 pub const TASK_REJECTED: i16 = 4;
 pub const TASK_CANCELLED: i16 = 5;
+/// 实例终态「已取消」。`smw_instance.instance_status` 是 INT2，必须按 i16 绑定。
+pub const INSTANCE_STATUS_CANCELLED: i16 = 5;
+/// 任务主体状态终态「已失效」，`smw_task_subject.subject_status` 是 INT2。
+pub const SUBJECT_STATUS_INVALID: i16 = 5;
 
 #[derive(Debug, Clone)]
 pub struct NewTask {
@@ -56,10 +60,13 @@ pub async fn next_round_no<C: ConnectionTrait>(
         .order_by_desc(smw_task::Column::RoundNo)
         .one(db)
         .await?;
-    Ok(last.map(|task| task.round_no.saturating_add(1)).unwrap_or(1))
+    Ok(last
+        .map(|task| task.round_no.saturating_add(1))
+        .unwrap_or(1))
 }
 
-pub async fn create_task<C: ConnectionTrait>(    db: &C,
+pub async fn create_task<C: ConnectionTrait>(
+    db: &C,
     input: NewTask,
 ) -> Result<smw_task::Model, WorkflowError> {
     smw_task::ActiveModel {
@@ -295,4 +302,28 @@ pub fn task_mode_code(mode: &smw_core::model::TaskMode) -> i16 {
         smw_core::model::TaskMode::All => 3,
         smw_core::model::TaskMode::Sequential => 4,
     }
+}
+
+/// 把某个状态里还在途的任务统一置为「已取消」。
+///
+/// 单独立函数是为了让「撤回」和「状态出边」共用同一份绑定：
+/// `smw_task.task_status` 是 INT2，参数必须按 `i16` 绑定（见 `TASK_CANCELLED`）。
+/// 曾经这里散着两处同 SQL 的调用，一处绑 `i16`、一处绑字面量 `i32`，
+/// sqlx 按 SQL 文本复用预编译语句，后一次在 PostgreSQL 上报
+/// `incorrect binary data format in bind parameter 1`，并把该语句钉死在连接上。
+pub async fn cancel_state_tasks<C: sea_orm::ConnectionTrait>(
+    db: &C,
+    instance_id: i64,
+    state_id: &str,
+    now_ms: i64,
+) -> Result<u64, WorkflowError> {
+    let outcome = smw_task::Entity::update_many()
+        .col_expr(smw_task::Column::TaskStatus, Expr::value(TASK_CANCELLED))
+        .col_expr(smw_task::Column::UpdateMs, Expr::value(now_ms))
+        .filter(smw_task::Column::InstanceId.eq(instance_id))
+        .filter(smw_task::Column::StateId.eq(state_id))
+        .filter(smw_task::Column::TaskStatus.is_in([TASK_PENDING, TASK_CLAIMED]))
+        .exec(db)
+        .await?;
+    Ok(outcome.rows_affected)
 }

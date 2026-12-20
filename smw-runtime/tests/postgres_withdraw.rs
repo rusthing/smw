@@ -394,3 +394,54 @@ async fn active_task_id(db: &DatabaseConnection, instance_id: i64, task_definiti
         .unwrap_or_else(|| panic!("找不到活动任务 {task_definition}"))
         .id
 }
+
+/// 回归：同一条连接上「撤回」和「状态出边」都要能取消任务。
+///
+/// 这两处曾经各写一句同文本的 `UPDATE smw_task SET task_status…`，一处绑 `i16`、
+/// 一处绑字面量 `i32`；`task_status` 是 INT2，sqlx 按 SQL 文本复用预编译语句，
+/// 后一次在 PostgreSQL 上报 `incorrect binary data format in bind parameter 1`
+/// （生产表现为「撤回之后同容器所有写请求全失败」）。
+/// 本用例在**同一事务（同一连接）**里先后跑两条路径，参数宽度不一致会立刻炸。
+#[tokio::test]
+async fn withdraw_and_state_exit_share_same_binding() {
+    let Some(fixture) = start_fixture("binding").await else {
+        return;
+    };
+    let Fixture {
+        db,
+        runtime,
+        app,
+        unique,
+        instance_id,
+        initiator,
+    } = fixture;
+    let actor = ActorContext::user(initiator);
+
+    let tx = db.begin().await.unwrap();
+    execute_withdraw(
+        &runtime,
+        &tx,
+        &app,
+        instance_id,
+        WithdrawCommand {
+            command_id: format!("withdraw-bind-{unique}"),
+            reason: "同连接绑定回归".into(),
+        },
+        &actor,
+    )
+    .await
+    .expect("撤回必须先在这条连接上成功");
+
+    // 同一条连接上再走「状态出边取消任务」的共用绑定
+    let cancelled =
+        smw_runtime::task_runtime::cancel_state_tasks(&tx, instance_id, "manager_approval", 0)
+            .await
+            .expect("同一连接上第二次绑定 task_status 不能失败");
+    assert_eq!(
+        cancelled, 0,
+        "撤回已把在途任务取消，这里应当没有可取消的任务"
+    );
+    tx.rollback().await.unwrap();
+
+    assert_connection_healthy(&db, "同连接绑定回归后").await;
+}

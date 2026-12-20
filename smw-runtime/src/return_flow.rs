@@ -103,7 +103,9 @@ pub async fn targets<C: ConnectionTrait>(
             .iter()
             .find(|task| task.id == row.task_definition_id)
         {
-            let entry = handled.entry(task.state_id.clone()).or_insert(row.update_ms);
+            let entry = handled
+                .entry(task.state_id.clone())
+                .or_insert(row.update_ms);
             if row.update_ms > *entry {
                 *entry = row.update_ms;
             }

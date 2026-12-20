@@ -322,17 +322,9 @@ pub async fn execute_withdraw<C: Clock, I: IdGenerator, DB: ConnectionTrait>(
     .await?;
     for state_id in &active_states {
         crate::timers::cancel_state_timers(db, instance.id, state_id, now).await?;
-        smw_task::Entity::update_many()
-            .col_expr(
-                smw_task::Column::TaskStatus,
-                Expr::value(TASK_STATUS_CANCELLED),
-            )
-            .col_expr(smw_task::Column::UpdateMs, Expr::value(now))
-            .filter(smw_task::Column::InstanceId.eq(instance.id))
-            .filter(smw_task::Column::StateId.eq(state_id.as_str()))
-            .filter(smw_task::Column::TaskStatus.is_in([1, 2]))
-            .exec(db)
-            .await?;
+        // 与「状态出边」共用同一份绑定（i16），否则同一条 SQL 两处参数宽度不一致，
+        // 预编译语句会被写成 int4 而列是 INT2，见 task_runtime::cancel_state_tasks。
+        crate::task_runtime::cancel_state_tasks(db, instance.id, state_id, now).await?;
     }
 
     let after = json!({
