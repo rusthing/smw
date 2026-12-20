@@ -69,7 +69,11 @@ async fn require_app_grant_inner(request: Request, next: Next) -> Response {
             .map(|values| serde_json::to_value(values).unwrap_or(Value::Null));
     let route = RouteRef::new(parts.method.as_str(), &path);
     let app_code = match resolve_app_code(&route, query.as_ref(), json.as_ref()).await {
-        Ok(Some(value)) => value,
+        Ok(Some(value)) => Some(value),
+        // 个人自助视图（本人待办、本人发起）天生跨应用：省略 app_code 表示
+        // 按「本人已授权的应用并集」查询，授权由 runtime 侧按 smw_app_grant 收窄；
+        // 一旦显式给出 app_code，仍要过应用域校验，避免借省略越权窥探他域。
+        Ok(None) if is_self_service_cross_app(&route) => None,
         Ok(None) if is_instance_resource(&path) => return generic_resource_forbidden(),
         Ok(None) => return forbidden("请求缺少可校验的 app_code"),
         Err(error) => return forbidden(&format!("应用域资源校验失败: {error}")),
@@ -97,21 +101,23 @@ async fn require_app_grant_inner(request: Request, next: Next) -> Response {
                 .into_response();
         }
     };
-    let now = SystemClock.now_ms();
-    if let Err(error) = authorize_app(db.as_ref(), &actor, &app_code, now).await {
-        if error.code() == "SMW_APP_DOMAIN_FORBIDDEN" {
-            return if is_instance_resource(&path) {
-                generic_resource_forbidden()
-            } else {
-                forbidden("当前主体未被授权访问该业务应用域")
-            };
-        }
-        tracing::error!(error = %error, "应用域授权查询失败");
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(Ro::<()>::warn("授权查询失败".into())),
-        )
+    if let Some(app_code) = app_code.as_deref() {
+        let now = SystemClock.now_ms();
+        if let Err(error) = authorize_app(db.as_ref(), &actor, app_code, now).await {
+            if error.code() == "SMW_APP_DOMAIN_FORBIDDEN" {
+                return if is_instance_resource(&path) {
+                    generic_resource_forbidden()
+                } else {
+                    forbidden("当前主体未被授权访问该业务应用域")
+                };
+            }
+            tracing::error!(error = %error, "应用域授权查询失败");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(Ro::<()>::warn("授权查询失败".into())),
+            )
             .into_response();
+        }
     }
     parts.headers.insert(
         USER_ID_HEADER_NAME,
@@ -169,6 +175,21 @@ impl RouteRef {
             .find(|pair| pair[0] == parent)
             .and_then(|pair| pair[1].parse::<i64>().ok())
     }
+}
+
+/// 个人自助视图：本人待办、本人发起。这类视图天生跨应用，省略 app_code
+/// 即「本人已授权应用的并集」，由 runtime 侧按 smw_app_grant 收窄数据面。
+fn is_self_service_cross_app(route: &RouteRef) -> bool {
+    if route.method != "GET" {
+        return false;
+    }
+    let segments: Vec<&str> = route.segments.iter().map(String::as_str).collect();
+    matches!(
+        segments.as_slice(),
+        ["smw", "inbox", "page"]
+            | ["smw", "inbox", "counts"]
+            | ["smw", "instance", "mine", "page"]
+    )
 }
 
 async fn resolve_app_code(
@@ -333,5 +354,33 @@ mod tests {
                 .and_then(|v| v.parse::<i64>().ok()),
             Some(789)
         );
+    }
+
+    /// 只有「本人待办 / 本人发起」这三个 GET 允许省略 app_code；
+    /// 其余实例类路径仍必须给出 app_code 或可解析的资源归属。
+    #[test]
+    fn self_service_cross_app_paths_are_allowlisted() {
+        for path in [
+            "/smw/inbox/page",
+            "/smw/inbox/counts",
+            "/smw/instance/mine/page",
+        ] {
+            assert!(
+                is_self_service_cross_app(&RouteRef::new("GET", path)),
+                "{path} 应当允许跨应用"
+            );
+        }
+        for (method, path) in [
+            ("POST", "/smw/inbox/page"),
+            ("GET", "/smw/instance/page"),
+            ("GET", "/smw/instance/123"),
+            ("GET", "/smw/task/456"),
+            ("POST", "/smw/instance/mine/page"),
+        ] {
+            assert!(
+                !is_self_service_cross_app(&RouteRef::new(method, path)),
+                "{method} {path} 不应被当作跨应用自助视图"
+            );
+        }
     }
 }
