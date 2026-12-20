@@ -35,6 +35,11 @@ export interface ManagedPickerProps<T> {
   rowId: (row: T) => string;
   /** 触发器上显示的文案。 */
   rowLabel: (row: T) => string;
+  /**
+   * 已保存的值不在 `items` 里时的名字（如主体已停用：候选只给启用项，
+   * 但历史数据仍要显示原名字）。返回空则回退 `#id（未在列表中）`。
+   */
+  selectedLabel?: (value: string) => string | undefined;
   /** 搜索时匹配的文本（名称、工号、ID 等）。 */
   rowSearchText: (row: T) => string;
   columns: PickerColumn<T>[];
@@ -115,6 +120,7 @@ export function ManagedPicker<T>({
   allowClear = true,
   compact = false,
   searchPlaceholder = "搜索名称、编码或工号",
+  selectedLabel,
   className,
   pageSize = PAGE_SIZE,
   emptyText = "没有匹配的选项",
@@ -302,7 +308,7 @@ export function ManagedPicker<T>({
   const displayText = selected
     ? rowLabel(selected)
     : value
-      ? `#${value}（未在列表中）`
+      ? (selectedLabel?.(value) ?? `#${value}（未在列表中）`)
       : placeholder;
 
   return (
