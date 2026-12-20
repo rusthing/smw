@@ -857,6 +857,19 @@ fn validate_initiator_task(
     errors: &mut Vec<ValidationIssue>,
 ) {
     let Some(task_id) = definition.initiator_task.as_deref() else {
+        // OA 类流程（category=office）是「申请人填单 → 审批 → 归档」的单据语义：
+        // 没有申请人环节就没人能补填、退回也没人接，属于定义缺陷而非风格问题，
+        // 因此在定义期直接拦下。非 OA 类（事件驱动的技术流程）不受此约束。
+        if is_office_category(definition) {
+            push(
+                errors,
+                ValidationIssue::error(
+                    "MISSING_INITIATOR_TASK",
+                    "$.initiator_task",
+                    "OA 类流程必须声明 initiator_task：申请人环节是补填与退回的落点",
+                ),
+            );
+        }
         return;
     };
     let Some(task) = definition.tasks.iter().find(|task| task.id == task_id) else {
@@ -943,6 +956,16 @@ fn validate_initiator_task(
     if !states.contains_key(task.state_id.as_str()) {
         return;
     }
+}
+
+/// OA 类流程的判定口径：`category` 为 `office`（或 `office:*` 细分）。
+/// 以显式类别为准，不去猜流程结构——事件驱动的技术流程允许没有申请人环节。
+fn is_office_category(definition: &ProcessDefinition) -> bool {
+    definition
+        .category
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|category| category == "office" || category.starts_with("office:"))
 }
 
 fn validate_timers(

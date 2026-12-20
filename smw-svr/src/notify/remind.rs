@@ -35,6 +35,13 @@ pub struct RemindNotice {
     pub operator_id: String,
     #[serde(default)]
     pub subjects: Vec<String>,
+    /// 实际收件人（`user:1`/`role:2`/`org:3`）：签收后只剩签收人，未签收时是全部候选。
+    /// 老载荷没有这个字段时退回 `subjects`，行为与改动前一致。
+    #[serde(default)]
+    pub targets: Vec<String>,
+    /// `assignee`（定向给签收人）或 `candidates`（广播给候选池）。
+    #[serde(default)]
+    pub target_source: Option<String>,
 }
 
 /// 投递结果，原样写回响应的 `detail.reminder.notification`。
@@ -88,8 +95,21 @@ pub fn build_message(notice: &RemindNotice, config: &NotifyConfig) -> MessageMsg
     // 认一个 labels 键（`userIds` / `roleIds` / `orgIds`），模板上把目标行留空并
     // 在类别上配好键，就能把催办投到「这一轮的办理人」而不用在模板里写死人。
     // 不拆就没有可投的标识——`subjects` 带前缀，只能给文案展示用。
+    //
+    // 投递用 `targets` 而不是 `subjects`：签收后任务已有主人，只催签收人；
+    // 未签收才广播给候选池（角色/组织展开）。老载荷缺 `targets` 时退回 `subjects`。
+    let recipients = if notice.targets.is_empty() {
+        &notice.subjects
+    } else {
+        &notice.targets
+    };
+    labels.insert("targets".into(), recipients.join(","));
+    labels.insert(
+        "target_source".into(),
+        notice.target_source.clone().unwrap_or_default(),
+    );
     for (key, kind) in [("userIds", "user"), ("roleIds", "role"), ("orgIds", "org")] {
-        labels.insert(key.into(), subject_ids(&notice.subjects, kind));
+        labels.insert(key.into(), subject_ids(recipients, kind));
     }
 
     // 兜底文案：消息中心还没配 `smw.task.remind` 模板时也能发出去（模板有值时以模板为准）。
@@ -199,6 +219,8 @@ mod tests {
             reminded_ms: 1_700_000_600_000,
             operator_id: "50".into(),
             subjects: vec!["user:50".into(), "role:7".into()],
+            targets: Vec::new(),
+            target_source: None,
         }
     }
 
@@ -264,7 +286,30 @@ mod tests {
         assert_eq!(outcome.reason.as_deref(), Some("notification_disabled"));
     }
 
-    /// 同一类主体多个人时要拼成逗号串并去重，其余类别不受影响
+    /// 签收后只催签收人：`targets` 覆盖 `subjects`，角色候选不再被广播。
+    #[test]
+    fn targets_override_subjects_for_recipients() {
+        let config = NotifyConfig::default();
+        let mut n = notice();
+        n.targets = vec!["user:88".into()];
+        n.target_source = Some("assignee".into());
+        let message = build_message(&n, &config);
+        assert_eq!(
+            message.labels.get("userIds").map(String::as_str),
+            Some("88")
+        );
+        assert_eq!(message.labels.get("roleIds").map(String::as_str), Some(""));
+        assert_eq!(
+            message.labels.get("target_source").map(String::as_str),
+            Some("assignee")
+        );
+        // 文案展示仍用全量主体，收件人与展示分开。
+        assert_eq!(
+            message.labels.get("subjects").map(String::as_str),
+            Some("user:50,role:7")
+        );
+    }
+
     #[test]
     fn subject_ids_split_by_kind_and_dedupe() {
         let subjects = vec![

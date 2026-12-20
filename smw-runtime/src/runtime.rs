@@ -1002,6 +1002,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                 // 催办的落库动作到此为止：真正的投递在调用方事务提交之后做
                 // （见 smw-svr 的 notify::remind）。这里只把「通知谁、通知什么」
                 // 组装成结构化载荷，免得投递侧再拼一遍业务字段。
+                let remind_targets = crate::task_ops::remind_subject_texts(&task, &subjects);
                 let notice = json!({
                     "app_code": app_code,
                     "instance_id": instance_id.to_string(),
@@ -1019,6 +1020,9 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     // 一条是「这单是我提的」，一条是「这活该我干」。
                     "operator_is_initiator": !admin && instance.creater_id == actor.user_id as i64,
                     "subjects": subjects.iter().map(crate::task_ops::subject_text).collect::<Vec<_>>(),
+                    // 实际收件人：签收后只剩签收人，未签收时等于全部候选主体。
+                    "targets": remind_targets,
+                    "target_source": if task.assignee_id.is_some() { "assignee" } else { "candidates" },
                 });
                 detail["reminder"] = json!({
                     "recorded": true,

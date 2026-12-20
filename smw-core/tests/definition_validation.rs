@@ -251,3 +251,43 @@ fn initiator_task_must_be_the_entry_state_and_single_without_claim() {
             .any(|issue| issue.code == "INITIATOR_TASK_NOT_ENTRY")
     );
 }
+
+/// OA 类流程（category=office）必须声明申请人环节：没有它，退回与补填都没有落点。
+/// 事件驱动的技术流程不受此约束，避免一刀切把非 OA 流程也卡住。
+#[test]
+fn office_category_requires_initiator_task() {
+    let mut office = initiator_definition();
+    office.category = Some("office".into());
+    office.initiator_task = None;
+    let report = validate(&office);
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|issue| issue.code == "MISSING_INITIATOR_TASK"),
+        "{:?}",
+        report.errors
+    );
+
+    // 细分类别同样适用
+    let mut office_detail = initiator_definition();
+    office_detail.category = Some("office:hr".into());
+    office_detail.initiator_task = None;
+    assert!(
+        validate(&office_detail)
+            .errors
+            .iter()
+            .any(|issue| issue.code == "MISSING_INITIATOR_TASK")
+    );
+
+    // 非 OA 类（无类别或技术类）保持可选
+    let mut flow = initiator_definition();
+    flow.category = Some("engine".into());
+    flow.initiator_task = None;
+    assert!(
+        !validate(&flow)
+            .errors
+            .iter()
+            .any(|issue| issue.code == "MISSING_INITIATOR_TASK")
+    );
+}

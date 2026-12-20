@@ -218,6 +218,21 @@ pub fn subject_text(subject: &smw_task_subject::Model) -> String {
     )
 }
 
+/// 催办发给谁：已签收的任务只催签收人，未签收的才催全部候选主体。
+///
+/// 角色/组织派单在候选池阶段本来没人认领，这时广播给全部候选是对的——谁先接
+/// 谁办。一旦有人签收，任务实际上已经有了主人，再广播给整个角色就是骚扰，
+/// 也说不清「催的是谁」。所以口径是「签收前广播、签收后定向」。
+pub fn remind_subject_texts(
+    task: &smw_task::Model,
+    subjects: &[smw_task_subject::Model],
+) -> Vec<String> {
+    match task.assignee_id {
+        Some(user_id) => vec![format!("user:{user_id}")],
+        None => subjects.iter().map(subject_text).collect(),
+    }
+}
+
 pub fn subject_kind_name(kind: i16) -> &'static str {
     match kind {
         1 => "user",
@@ -748,5 +763,40 @@ fn ensure_revision(rows: u64) -> Result<(), WorkflowError> {
         Ok(())
     } else {
         Err(WorkflowError::RevisionConflict)
+    }
+}
+
+#[cfg(test)]
+mod remind_tests {
+    use super::remind_subject_texts;
+    use smw_api::mo::{smw_task, smw_task_subject};
+
+    fn task_with_assignee(assignee_id: Option<i64>) -> smw_task::Model {
+        smw_task::Model {
+            assignee_id,
+            ..Default::default()
+        }
+    }
+
+    fn subject(kind: i16, id: &str) -> smw_task_subject::Model {
+        smw_task_subject::Model {
+            subject_kind: kind,
+            subject_id: id.to_string(),
+            ..Default::default()
+        }
+    }
+
+    /// 签收前广播候选池，签收后只催签收人——这是 OA 里「催的是谁」的基本口径。
+    #[test]
+    fn remind_targets_follow_claim_state() {
+        let subjects = vec![subject(2, "7"), subject(3, "1001")];
+        assert_eq!(
+            remind_subject_texts(&task_with_assignee(None), &subjects),
+            vec!["role:7".to_string(), "org:1001".to_string()]
+        );
+        assert_eq!(
+            remind_subject_texts(&task_with_assignee(Some(88)), &subjects),
+            vec!["user:88".to_string()]
+        );
     }
 }
