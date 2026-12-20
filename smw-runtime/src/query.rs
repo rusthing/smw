@@ -246,7 +246,7 @@ pub struct InstanceFilter {
 
 async fn descendant_ids<C: ConnectionTrait>(
     db: &C,
-    app_code: &str,
+    app_code: Option<&str>,
     root_id: i64,
 ) -> Result<Vec<i64>, WorkflowError> {
     // 当前数据模型只有直接父子边。逐层展开且带 visited，可处理坏数据中的环；
@@ -257,8 +257,13 @@ async fn descendant_ids<C: ConnectionTrait>(
         if frontier.is_empty() {
             break;
         }
-        let children = smw_instance_link::Entity::find()
-            .filter(smw_instance_link::Column::AppCode.eq(app_code))
+        let mut links = smw_instance_link::Entity::find();
+        // 父子边写在同一个应用域里；跨应用查询时不知道该收窄到哪个域，
+        // 就按边本身展开——子实例的 app_code 由实例表那侧再过滤。
+        if let Some(app_code) = app_code.filter(|value| !value.trim().is_empty()) {
+            links = links.filter(smw_instance_link::Column::AppCode.eq(app_code.trim()));
+        }
+        let children = links
             .filter(smw_instance_link::Column::ParentInstanceId.is_in(frontier))
             .all(db)
             .await?;
@@ -269,6 +274,82 @@ async fn descendant_ids<C: ConnectionTrait>(
                 frontier.push(link.child_instance_id);
             }
         }
+    }
+    Ok(result)
+}
+
+/// 我发起的：按发起人过滤的实例分页，附带当前在办任务，供桌面一眼看清卡在哪。
+///
+/// 与 `instance_page_filtered` 的区别只有两点：`app_code` 可省略（跨应用），
+/// 以及发起人由调用方从登录身份取，不接受外部传参——否则就成了「查任意人的单子」。
+/// 返回体的 `current_tasks` 只含待签收/已签收的任务，办结实例自然为空。
+pub async fn my_instance_page<C: ConnectionTrait>(
+    db: &C,
+    app_code: Option<&str>,
+    creater_id: i64,
+    process_key: Option<&str>,
+    status: Option<i16>,
+    limit: u64,
+    offset: u64,
+) -> Result<Value, WorkflowError> {
+    let limit = limit.clamp(1, MAX_PAGE_SIZE);
+    let filter = InstanceFilter {
+        operator_id: Some(creater_id),
+        ..InstanceFilter::default()
+    };
+    let page = instance_page_filtered(
+        db, app_code, process_key, None, status, filter, limit, offset,
+    )
+    .await?;
+
+    // 一页最多 200 条实例，这里再多一次批量查询，避免每条实例各打一发（N+1）。
+    let mut items = match page.get("items").and_then(Value::as_array) {
+        Some(items) => items.clone(),
+        None => return Ok(page),
+    };
+    let mut ids = Vec::with_capacity(items.len());
+    for item in items.iter() {
+        if let Some(id) = item.get("id").and_then(Value::as_str).and_then(|text| text.parse::<i64>().ok()) {
+            ids.push(id);
+        }
+    }
+    if ids.is_empty() {
+        return Ok(page);
+    }
+    let tasks = smw_task::Entity::find()
+        .filter(smw_task::Column::InstanceId.is_in(ids))
+        .filter(smw_task::Column::TaskStatus.is_in([TASK_PENDING, TASK_CLAIMED]))
+        .order_by_asc(smw_task::Column::Id)
+        .all(db)
+        .await?;
+    let mut by_instance: std::collections::HashMap<i64, Vec<Value>> =
+        std::collections::HashMap::new();
+    for task in tasks {
+        by_instance.entry(task.instance_id).or_default().push(json!({
+            "id": task.id.to_string(),
+            "name": task.task_name,
+            "state_id": task.state_id,
+            "status": task.task_status,
+            "round_no": task.round_no,
+            "assignee_id": task.assignee_id.map(|value| value.to_string()),
+            "due_ms": task.due_ms,
+        }));
+    }
+    for item in items.iter_mut() {
+        let id = item
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|text| text.parse::<i64>().ok());
+        let tasks = id
+            .and_then(|id| by_instance.remove(&id))
+            .unwrap_or_default();
+        if let Some(object) = item.as_object_mut() {
+            object.insert("current_tasks".into(), Value::Array(tasks));
+        }
+    }
+    let mut result = page;
+    if let Some(object) = result.as_object_mut() {
+        object.insert("items".into(), Value::Array(items));
     }
     Ok(result)
 }
@@ -284,7 +365,7 @@ pub async fn instance_page<C: ConnectionTrait>(
 ) -> Result<Value, WorkflowError> {
     instance_page_filtered(
         db,
-        app_code,
+        Some(app_code),
         process_key,
         business_key,
         status,
@@ -298,7 +379,7 @@ pub async fn instance_page<C: ConnectionTrait>(
 #[allow(clippy::too_many_arguments)]
 pub async fn instance_page_filtered<C: ConnectionTrait>(
     db: &C,
-    app_code: &str,
+    app_code: Option<&str>,
     process_key: Option<&str>,
     business_key: Option<&str>,
     status: Option<i16>,
@@ -307,7 +388,12 @@ pub async fn instance_page_filtered<C: ConnectionTrait>(
     offset: u64,
 ) -> Result<Value, WorkflowError> {
     let limit = limit.clamp(1, MAX_PAGE_SIZE);
-    let mut query = smw_instance::Entity::find().filter(smw_instance::Column::AppCode.eq(app_code));
+    // `app_code` 省略表示跨应用：桌面上的「我发起的」不属于某一个应用域，
+    // 与收件箱同一个口径（见 `task_query::inbox_page`）。
+    let mut query = smw_instance::Entity::find();
+    if let Some(app_code) = app_code.filter(|value| !value.trim().is_empty()) {
+        query = query.filter(smw_instance::Column::AppCode.eq(app_code.trim()));
+    }
     if let Some(process_key) = process_key.filter(|value| !value.trim().is_empty()) {
         query = query.filter(smw_instance::Column::ProcessKey.eq(process_key.trim()));
     }

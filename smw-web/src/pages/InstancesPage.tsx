@@ -151,7 +151,16 @@ function resultText(value: unknown): string {
 export default function InstancesPage() {
   const toast = useToast();
   const confirm = useConfirm();
-  const [initialAppCode] = useState(() => readAppCode(APP_CODE_KEY));
+  // 桌面深链：`?app=<应用域>&instance=<实例 ID>`。只认挂载时这一次，用户在页内
+  // 再切应用 / 翻页不该被地址栏的旧参数拽回去（与任务页同一约定）。
+  const [deepLink] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      appCode: params.get('app')?.trim() || readAppCode(APP_CODE_KEY),
+      instanceId: params.get('instance')?.trim() || '',
+    };
+  });
+  const [initialAppCode] = useState(() => deepLink.appCode);
   const [form] = useForm<InstanceFormValues>();
   const [eventForm] = useForm<{ event: string; payload: string }>();
   const [reasonForm] = useForm<OperationValues>();
@@ -164,7 +173,7 @@ export default function InstancesPage() {
   const [query, setQuery] = useState<InstanceFilters>({ app_code: initialAppCode });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
-  const [instancePath, setInstancePath] = useState<string[]>([]);
+  const [instancePath, setInstancePath] = useState<string[]>(() => (deepLink.instanceId ? [deepLink.instanceId] : []));
   const [detail, setDetail] = useState<InstanceDetail>();
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string>();

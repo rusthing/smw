@@ -31,6 +31,7 @@
 {"m":"GET","p":"/smw/inbox/page","a":"authz","g":"012002002","o":"query"}
 {"m":"GET","p":"/smw/inspection/page","a":"authz","g":"012003007","o":"query"}
 {"m":"GET","p":"/smw/instance/page","a":"authz","g":"012002001","o":"query"}
+{"m":"GET","p":"/smw/instance/mine/page","a":"authz","g":"012002002","o":"query"}
 {"m":"POST","p":"/smw/instance/start","a":"authz","g":"012002001","o":"add"}
 {"m":"GET","p":"/smw/instance/{id}","a":"authz","g":"012002001","o":"query"}
 {"m":"POST","p":"/smw/instance/{id}/cancel","a":"authz","g":"012003004","o":"modify"}

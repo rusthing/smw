@@ -132,7 +132,7 @@ async fn instance_filters_parent_root_and_command_queries_use_large_ids() {
 
     let by_ids = instance_page_filtered(
         &db,
-        &app,
+        Some(&app),
         None,
         None,
         None,
@@ -148,7 +148,7 @@ async fn instance_filters_parent_root_and_command_queries_use_large_ids() {
     assert_eq!(by_ids["total"], 2);
     let by_version = instance_page_filtered(
         &db,
-        &app,
+        Some(&app),
         None,
         None,
         None,
@@ -165,7 +165,7 @@ async fn instance_filters_parent_root_and_command_queries_use_large_ids() {
     assert_eq!(by_version["total"], 2);
     let by_operator = instance_page_filtered(
         &db,
-        &app,
+        Some(&app),
         None,
         None,
         None,
@@ -181,7 +181,7 @@ async fn instance_filters_parent_root_and_command_queries_use_large_ids() {
     assert_eq!(by_operator["items"][0]["id"], child_id.to_string());
     let by_create_range = instance_page_filtered(
         &db,
-        &app,
+        Some(&app),
         None,
         None,
         None,
@@ -198,7 +198,7 @@ async fn instance_filters_parent_root_and_command_queries_use_large_ids() {
     assert_eq!(by_create_range["total"], 1);
     let by_started_range = instance_page_filtered(
         &db,
-        &app,
+        Some(&app),
         None,
         None,
         None,
@@ -215,7 +215,7 @@ async fn instance_filters_parent_root_and_command_queries_use_large_ids() {
     assert_eq!(by_started_range["items"][0]["id"], root_id.to_string());
     let children = instance_page_filtered(
         &db,
-        &app,
+        Some(&app),
         None,
         None,
         None,
@@ -231,7 +231,7 @@ async fn instance_filters_parent_root_and_command_queries_use_large_ids() {
     assert_eq!(children["items"][0]["id"], child_id.to_string());
     let tree = instance_page_filtered(
         &db,
-        &app,
+        Some(&app),
         None,
         None,
         None,
@@ -247,7 +247,7 @@ async fn instance_filters_parent_root_and_command_queries_use_large_ids() {
     assert_eq!(tree["total"], 2);
     let roots = instance_page_filtered(
         &db,
-        &app,
+        Some(&app),
         None,
         None,
         None,

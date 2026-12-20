@@ -42,7 +42,7 @@ pub use smw_instance_admin_ctrl::{
 };
 pub use smw_instance_ctrl::{send_event, start_instance};
 pub use smw_instance_query_ctrl::{
-    get_command, get_instance, history, page_commands, page_instances,
+    get_command, get_instance, history, page_commands, page_instances, page_my_instances,
 };
 pub use smw_job_ctrl::{job_detail, job_page, retry_job, skip_job};
 pub use smw_migration_ctrl::{migrate_instance, migration_dry_run};

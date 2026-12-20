@@ -71,6 +71,20 @@ pub struct InboxQuery {
     pub status: Option<String>,
 }
 
+/// 我发起的：实例分页的本人视角。`app_code` 省略表示跨应用（桌面聚合），
+/// 发起人由服务端从登录身份取，不接受外部传参。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
+pub struct MyInstanceQuery {
+    pub app_code: Option<String>,
+    #[serde(default = "default_page_limit")]
+    pub limit: u64,
+    #[serde(default)]
+    pub offset: u64,
+    pub process_key: Option<String>,
+    /// 实例状态；省略表示全部（含已完成）。
+    pub status: Option<i16>,
+}
+
 /// 待办角标查询：只需要数量，不需要任务内容。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
 pub struct InboxCountsQuery {

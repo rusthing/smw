@@ -1,12 +1,16 @@
 use axum::Json;
 use axum::extract::{Path, Query};
+use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
 use serde_json::Value;
-use smw_api::dto::{CommandDetailQuery, CommandPageQuery, HistoryQuery, InstanceQuery};
+use smw_api::dto::{
+    CommandDetailQuery, CommandPageQuery, HistoryQuery, InstanceQuery, MyInstanceQuery,
+};
 use smw_runtime::command_query::{CommandFilter, command_detail, command_page};
 use smw_runtime::query::{
-    InstanceFilter, instance_detail, instance_page_filtered, transition_page_before_id,
+    InstanceFilter, instance_detail, instance_page_filtered, my_instance_page,
+    transition_page_before_id,
 };
 
 use crate::error::http_error;
@@ -42,11 +46,44 @@ pub async fn page_instances(
     };
     let value = instance_page_filtered(
         db.as_ref(),
-        &query.app_code,
+        Some(query.app_code.as_str()),
         query.process_key.as_deref(),
         query.business_key.as_deref(),
         query.status,
         filter,
+        query.limit,
+        query.offset,
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(Ro::success("查询成功".into()).extra(Some(value))))
+}
+
+/// 我发起的：桌面上的「我的申请」，跨应用一次拿全。
+///
+/// 发起人固定取登录身份，query 里没有也不该有 `creater_id`——「查任意人的单子」
+/// 是运维视图（`/smw/instance/page` + `operator_id`），不该借道这个自助接口。
+#[utoipa::path(
+    get,
+    path = "/smw/instance/mine/page",
+    params(MyInstanceQuery),
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn page_my_instances(
+    headers: HeaderMap,
+    Query(query): Query<MyInstanceQuery>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let value = my_instance_page(
+        db.as_ref(),
+        query.app_code.as_deref(),
+        actor.user_id as i64,
+        query.process_key.as_deref(),
+        query.status,
         query.limit,
         query.offset,
     )

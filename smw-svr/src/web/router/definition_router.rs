@@ -10,6 +10,7 @@ use crate::web::ctrl::{
     delete_definition, diff_definition, endpoint_page, get_command, get_instance, history,
     inbox_counts, inbox_page, inspection_page, job_detail, job_page, list_compensations,
     list_instance_links, migrate_instance, migration_dry_run, page_commands, page_instances,
+    page_my_instances,
     pause_compensation, publish_definition, remind_task, remove_sign, resume_instance,
     retention_report, retry_job, retry_link_result, return_targets, return_task, revoke_app_grant,
     revoke_delegate_rule, revoke_subprocess_grant, save_app_grant, save_delegate_rule,
@@ -71,6 +72,10 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     RouteSpec {
         method: "GET",
         template: "/smw/instance/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/instance/mine/page",
     },
     RouteSpec {
         method: "GET",
@@ -305,6 +310,7 @@ static SMW_ROUTES: fn() -> Router = || {
         .route("/smw/instance/{id}/terminate", post(terminate_instance))
         .route("/smw/instance/{id}/unstick", post(unstick_instance))
         .route("/smw/instance/page", get(page_instances))
+        .route("/smw/instance/mine/page", get(page_my_instances))
         .route("/smw/command/page", get(page_commands))
         .route("/smw/command/{id}", get(get_command))
         .route("/smw/instance/{id}", get(get_instance))

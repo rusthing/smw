@@ -164,6 +164,11 @@ mod tests {
                 if method == "GET" { "query" } else { "modify" },
             );
         }
+        // 「我发起的」是个人自助视图，和待办同属人工任务权限：业务人员不一定有
+        // 流程实例管理权限（012002001），但一定有看自己单子的诉求。
+        if path == "/smw/instance/mine/page" {
+            return ("012002002", "query");
+        }
         if path.starts_with("/smw/instance/") {
             return match (method, path) {
                 ("POST", "/smw/instance/start") => ("012002001", "add"),
