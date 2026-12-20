@@ -4,19 +4,19 @@ use linkme::distributed_slice;
 use robotech::web::{ROUTE_SPEC_SLICE, ROUTER_SLICE, RouteSpec};
 
 use crate::web::ctrl::{
-    add_sign, admin_reassign, app_grant_page, audit_page, cancel_instance, claim_task,
-    complete_task, confirm_compensation, create_compensations, definition_page,
+    add_sign, admin_reassign, admin_return_task, app_grant_page, audit_page, cancel_instance,
+    claim_task, complete_task, confirm_compensation, create_compensations, definition_page,
     definition_version_detail, definition_versions, delegate_page, delegate_task,
     delete_definition, diff_definition, endpoint_page, get_command, get_instance, history,
     inbox_counts, inbox_page, inspection_page, job_detail, job_page, list_compensations,
     list_instance_links, migrate_instance, migration_dry_run, page_commands, page_instances,
     pause_compensation, publish_definition, remind_task, remove_sign, resume_instance,
-    retention_report, retry_job, retry_link_result, return_targets, revoke_app_grant,
+    retention_report, retry_job, retry_link_result, return_targets, return_task, revoke_app_grant,
     revoke_delegate_rule, revoke_subprocess_grant, save_app_grant, save_delegate_rule,
-    save_draft_definition, save_endpoint, save_subprocess_grant, send_event, set_definition_enabled,
-    set_endpoint_enabled, skip_compensation, skip_job, start_instance, subprocess_grant_page,
-    suspend_instance, task_detail, terminate_instance, todo_page, transfer_task, trial_definition,
-    unclaim_task, unstick_instance, validate_definition, return_task,
+    save_draft_definition, save_endpoint, save_subprocess_grant, send_event,
+    set_definition_enabled, set_endpoint_enabled, skip_compensation, skip_job, start_instance,
+    subprocess_grant_page, suspend_instance, task_detail, terminate_instance, todo_page,
+    transfer_task, trial_definition, unclaim_task, unstick_instance, validate_definition,
 };
 
 const ROUTE_SPECS: &[RouteSpec] = &[
@@ -197,6 +197,10 @@ const ROUTE_SPECS: &[RouteSpec] = &[
         template: "/smw/instance/{instance_id}/task/{task_id}/reassign",
     },
     RouteSpec {
+        method: "POST",
+        template: "/smw/instance/{instance_id}/task/{task_id}/admin-return",
+    },
+    RouteSpec {
         method: "GET",
         template: "/smw/job/page",
     },
@@ -373,6 +377,10 @@ static SMW_ROUTES: fn() -> Router = || {
         .route(
             "/smw/instance/{instance_id}/task/{task_id}/reassign",
             post(admin_reassign),
+        )
+        .route(
+            "/smw/instance/{instance_id}/task/{task_id}/admin-return",
+            post(admin_return_task),
         )
         .route("/smw/job/page", get(job_page))
         .route("/smw/job/{id}", get(job_detail))

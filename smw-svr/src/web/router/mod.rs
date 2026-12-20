@@ -97,7 +97,9 @@ mod tests {
         if path.ends_with("/migration/dry-run") {
             return ("012003005", "query");
         }
-        if path.ends_with("/task/{}/reassign") {
+        // 管理员入口不进普通「人工任务」权限：改派与强制退回都是纠错动作，
+        // 单独挂在 012002003，业务人员拿到办理权也点不到。
+        if path.ends_with("/task/{}/reassign") || path.ends_with("/task/{}/admin-return") {
             return ("012002003", "modify");
         }
         if path.starts_with("/smw/authz/app/") {

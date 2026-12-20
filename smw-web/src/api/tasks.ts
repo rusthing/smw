@@ -108,4 +108,10 @@ export const taskApi = {
     `/smw/instance/${encodeURIComponent(instanceId)}/task/${encodeURIComponent(taskId)}/return`,
     input,
   ),
+
+  /** 强制退回：管理员入口，跳过「谁在办」的校验，历史来源记 task_admin。 */
+  adminReturnTask: (instanceId: string, taskId: string, input: TaskReturnInput) => post<TaskCommandResult>(
+    `/smw/instance/${encodeURIComponent(instanceId)}/task/${encodeURIComponent(taskId)}/admin-return`,
+    input,
+  ),
 };

@@ -820,7 +820,12 @@ export default function InstancesPage() {
                 refreshToken={auditVersion}
               />
             </Panel>
-            <InstanceRuntimePanel appCode={appCode} detail={detail} historyRefreshToken={auditVersion} />
+            <InstanceRuntimePanel
+              appCode={appCode}
+              detail={detail}
+              historyRefreshToken={auditVersion}
+              onTaskChanged={() => { setDetailVersion((version) => version + 1); }}
+            />
             <InstanceMigration
               appCode={appCode}
               instanceId={detail.id}

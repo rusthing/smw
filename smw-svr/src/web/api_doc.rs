@@ -57,6 +57,7 @@ use utoipa::OpenApi as OpenApiDerive;
         crate::web::ctrl::smw_task_ctrl::return_targets,
         crate::web::ctrl::smw_task_ctrl::return_task,
         crate::web::ctrl::smw_task_ctrl::admin_reassign,
+        crate::web::ctrl::smw_task_ctrl::admin_return_task,
         crate::web::ctrl::smw_job_ctrl::job_page,
         crate::web::ctrl::smw_job_ctrl::job_detail,
         crate::web::ctrl::smw_job_ctrl::retry_job,
@@ -256,8 +257,8 @@ mod tests {
         let actual = registered_routes();
         assert_eq!(
             actual.len(),
-            65,
-            "当前 SMW 真实路由数量应为 65（63 + 退回 return / return-targets）"
+            66,
+            "当前 SMW 真实路由数量应为 66（63 + 退回 return / return-targets + 管理员强制退回）"
         );
         let mut documented = BTreeSet::new();
         for (path, item) in &api.paths.paths {

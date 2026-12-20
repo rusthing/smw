@@ -50,6 +50,7 @@
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/complete","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/delegate","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/reassign","a":"authz","g":"012002003","o":"modify"}
+{"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/admin-return","a":"authz","g":"012002003","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/remind","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/remove-sign","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/return","a":"authz","g":"012002002","o":"modify"}

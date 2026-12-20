@@ -134,6 +134,30 @@ pub async fn current_subjects<C: ConnectionTrait>(
         .map_err(WorkflowError::from)
 }
 
+/// 催办专用判定：办理人身份或「实例发起人」都可以提醒当前办理人。
+///
+/// 与 [`assert_can_operate`] 分开，是因为催办不改变任何办理权：发起人只是代表
+/// 本方催一句，既不能替办理人签收，也不能替它办理。OA 里的催办入口本来就在
+/// 「我的申请」页——发起人看得到自己那张单子卡在哪个节点，看不到别人的收件箱。
+///
+/// `instance_creater_id` 取实例发起人而不是任务 `creater_id`：任务是引擎开的，
+/// 创建人恒为系统主体，拿它判断等于谁都能催。
+pub async fn assert_can_remind<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+    actor: &ActorContext,
+    instance_creater_id: i64,
+    now_ms: i64,
+) -> Result<Vec<smw_task_subject::Model>, WorkflowError> {
+    if instance_creater_id == actor.user_id as i64 {
+        // 发起人看到的是「我的单子卡在这一步」，收件人仍是这一轮的办理人。
+        return current_subjects(db, task).await;
+    }
+    // 其余口径与办理完全一致：候选人、被委托人、管理员，交给同一份判定，
+    // 免得两处规则各写一遍后慢慢漂移。
+    assert_can_operate(db, task, actor, false, now_ms).await
+}
+
 pub async fn assert_can_operate<C: ConnectionTrait>(
     db: &C,
     task: &smw_task::Model,

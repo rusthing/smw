@@ -636,7 +636,13 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
         {
             return Err(WorkflowError::RevisionConflict);
         }
-        let subjects = crate::task_ops::assert_can_operate(db, &task, actor, admin, now).await?;
+        // 催办不改变办理权，只是提醒：实例发起人也在被允许之列。其余操作仍走
+        // 办理人 / 被委托人 / 管理员三条口径。
+        let subjects = if command.operation == crate::task_ops::TaskOperation::Remind && !admin {
+            crate::task_ops::assert_can_remind(db, &task, actor, instance.creater_id, now).await?
+        } else {
+            crate::task_ops::assert_can_operate(db, &task, actor, admin, now).await?
+        };
         let (_version, definition) =
             store::load_version_by_id(db, instance.definition_version_id).await?;
         let before = json!({
@@ -938,7 +944,9 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     Some(&serde_json::to_value(&command)?),
                 )
                 .await?;
-                let task_records = self.sync_tasks(db, &definition, &instance, &execution, now).await?;
+                let task_records = self
+                    .sync_tasks(db, &definition, &instance, &execution, now)
+                    .await?;
                 self.sync_subprocesses(
                     db,
                     &definition,
@@ -1007,6 +1015,9 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     "due_ms": task.due_ms,
                     "reminded_ms": now,
                     "operator_id": actor.user_id.to_string(),
+                    // 发起人催办与办理人自催在审计里要能分开：两者的依据不同，
+                    // 一条是「这单是我提的」，一条是「这活该我干」。
+                    "operator_is_initiator": !admin && instance.creater_id == actor.user_id as i64,
                     "subjects": subjects.iter().map(crate::task_ops::subject_text).collect::<Vec<_>>(),
                 });
                 detail["reminder"] = json!({
@@ -1458,8 +1469,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                 )));
             };
             // 同一环节可能被二次进入（退回、循环回退），轮次必须递增而不是回到 1。
-            let round_no =
-                crate::task_runtime::next_round_no(db, instance.id, &task.id).await?;
+            let round_no = crate::task_runtime::next_round_no(db, instance.id, &task.id).await?;
             let created = crate::task_runtime::create_task(
                 db,
                 crate::task_runtime::NewTask {

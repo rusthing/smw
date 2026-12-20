@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { taskApi, createCommandId } from '../api/tasks';
+import type { TaskReturnTarget } from '../api/tasks';
 import { workflowApi } from '../api/workflow';
-import type { InstanceDetail, RecentJob } from '../api/types';
+import type { InstanceDetail, RecentJob, WaitingTask } from '../api/types';
+import PermButton from '../auth/PermButton';
+import { PERM } from '../auth/permissions';
 import { ProcessDesigner, type ProcessDefinition } from '../designer';
 import HistoryTrail from './HistoryTrail';
 import { findStaticEventExits, selectBoundVersionId, type ReplayFrame } from './historyReplay';
 import { errorText, formatMs, MonoText } from './consoleShared';
 
-import { Badge, Button, Hint, Input, Panel, Spinner, type Tone } from '@/components/ui/primitives';
+import { Badge, Button, Hint, Input, Panel, Select, Spinner, Textarea, type Tone } from '@/components/ui/primitives';
+
+import { Form } from '@/components/ui/form';
+import { Modal, useToast } from '@/components/ui/overlay';
 
 import { SpecTable, type SpecColumn } from '@/components/SpecTable';
 
@@ -35,11 +42,21 @@ function parseDefinition(value: unknown): ProcessDefinition {
   return candidate as ProcessDefinition;
 }
 
-export default function InstanceRuntimePanel({ appCode, detail, historyRefreshToken = 0 }: {
+export default function InstanceRuntimePanel({ appCode, detail, historyRefreshToken = 0, onTaskChanged }: {
   appCode: string;
   detail: InstanceDetail;
   historyRefreshToken?: number;
+  /** 发起人催办、管理员强制退回成功后通知父级刷新实例详情。 */
+  onTaskChanged?: () => void;
 }) {
+  const toast = useToast();
+  const [remindKey, setRemindKey] = useState<string>();
+  const [returnTask, setReturnTask] = useState<WaitingTask>();
+  const [returnTargets, setReturnTargets] = useState<TaskReturnTarget[]>([]);
+  const [returnTo, setReturnTo] = useState<string>();
+  const [returnReason, setReturnReason] = useState('');
+  const [targetsLoading, setTargetsLoading] = useState(false);
+  const [returning, setReturning] = useState(false);
   const [definition, setDefinition] = useState<ProcessDefinition>();
   const [versionId, setVersionId] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -120,6 +137,76 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
     { key: 'lastError', title: '错误', dataIndex: 'last_error', ellipsis: true, render: (value?: string | null) => value || '-' },
   ];
 
+  // 发起人催办：入口放在「我的单子」而不是收件箱——发起人本来就看不到别人的待办，
+  // 但看得到自己的单子卡在谁手上。催办不改变办理权，服务端也只放行提醒。
+  const remind = async (task: WaitingTask) => {
+    setRemindKey(task.id);
+    try {
+      const result = await taskApi.operate(detail.id, task.id, 'remind', {
+        app_code: appCode,
+        command_id: createCommandId(),
+      });
+      const dispatched = (result as { detail?: { reminder?: { notification?: { dispatched?: boolean } } } })
+        ?.detail?.reminder?.notification?.dispatched;
+      if (dispatched) toast.success('催办已投递', `已通知「${task.name}」的当前办理人`);
+      else if (dispatched === false) toast.info('催办已记录', '消息中心未返回投递结果，可在消息中心核对');
+      else toast.success('催办已记录');
+      onTaskChanged?.();
+    } catch (cause) {
+      toast.error('催办失败', errorText(cause));
+    } finally {
+      setRemindKey(undefined);
+    }
+  };
+
+  const openReturn = async (task: WaitingTask) => {
+    setReturnTask(task);
+    setReturnTargets([]);
+    setReturnTo(undefined);
+    setReturnReason('');
+    setTargetsLoading(true);
+    try {
+      const result = await taskApi.returnTargets(detail.id, task.id, appCode);
+      const targets = result?.targets ?? [];
+      setReturnTargets(targets);
+      if (targets.length === 1) setReturnTo(targets[0].state_id);
+      if (!targets.length) toast.info('本实例还没有可退回的人工环节');
+    } catch (cause) {
+      toast.error('读取可退回环节失败', errorText(cause));
+    } finally {
+      setTargetsLoading(false);
+    }
+  };
+
+  const submitReturn = async () => {
+    if (!returnTask || returning) return;
+    if (!returnTo) {
+      toast.info('请选择要退回到的环节');
+      return;
+    }
+    const reason = returnReason.trim();
+    if (!reason) {
+      toast.info('强制退回必须填写原因');
+      return;
+    }
+    setReturning(true);
+    try {
+      await taskApi.adminReturnTask(detail.id, returnTask.id, {
+        app_code: appCode,
+        command_id: createCommandId(),
+        return_to: returnTo,
+        reason,
+      });
+      toast.success('已强制退回', `「${returnTask.name}」已打回，流程重新流转`);
+      setReturnTask(undefined);
+      onTaskChanged?.();
+    } catch (cause) {
+      toast.error('强制退回失败', errorText(cause));
+    } finally {
+      setReturning(false);
+    }
+  };
+
   const taskColumns: SpecColumn<NonNullable<InstanceDetail['waiting_tasks']>[number]>[] = [
     {
       key: 'task', title: '任务', dataIndex: 'name',
@@ -133,6 +220,21 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
     { key: 'roundNo', title: '轮次', dataIndex: 'round_no', width: 65 },
     { key: 'assignee', title: '处理人', dataIndex: 'assignee_id', width: 170, render: (id?: string | null) => <MonoText value={id} /> },
     { key: 'due', title: '截止', dataIndex: 'due_ms', width: 170, render: (ms?: number | null) => formatMs(ms) },
+    {
+      key: 'actions', title: '操作', width: 155, fixed: 'right',
+      render: (_, row) => <div className="flex flex-row flex-wrap gap-2">
+        <PermButton
+          type="link" size="sm" perm={PERM.taskRemind}
+          loading={remindKey === row.id} disabled={!!remindKey || returning}
+          onClick={() => void remind(row)}
+        >催办</PermButton>
+        <PermButton
+          type="link" size="sm" danger perm={PERM.taskAdminReturn}
+          disabled={!!remindKey || returning}
+          onClick={() => void openReturn(row)}
+        >强制退回</PermButton>
+      </div>,
+    },
   ];
 
   const jobColumns: SpecColumn<RecentJob>[] = [
@@ -262,6 +364,50 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
           onLatestTransitionChange={onLatestTransitionChange}
         />
       </Panel>
+
+      <Modal
+        open={!!returnTask}
+        title={returnTask ? `强制退回：${returnTask.name}` : '强制退回'}
+        onClose={() => { if (!returning) setReturnTask(undefined); }}
+        dismissable={!returning}
+        width="max-w-[680px]"
+        footer={<>
+          <Button variant="secondary" onClick={() => setReturnTask(undefined)} disabled={returning}>取消</Button>
+          <Button variant="danger" loading={returning} onClick={() => void submitReturn()}>确认强制退回</Button>
+        </>}
+      >
+        <Hint tone="warn" style={ { marginBottom: 16 } }>
+          <p className="font-medium">管理员强制退回会跳过「谁在办」的校验，把当前任务记为已驳回</p>
+          <p className="mt-0.5 text-[11.5px] leading-5">用于办理人长期不处理、离职或需要纠错的场景。流转历史会记录来源为管理员操作，原因必填。</p>
+        </Hint>
+        {targetsLoading && <Hint tone="info" style={ { marginBottom: 12 } }><p className="font-medium">正在读取可退回环节…</p></Hint>}
+        <Form layout="vertical">
+          <Form.Item label="退回到" required>
+            <Select
+              placeholder={targetsLoading ? '加载中…' : '请选择要退回到的环节'}
+              disabled={returning || targetsLoading || !returnTargets.length}
+              value={returnTo}
+              onChange={(event) => setReturnTo(event.target.value)}
+            >
+              {returnTargets.map((target) => (
+                <option key={target.state_id} value={target.state_id}>
+                  {target.kind === 'initiator'
+                    ? `退回发起人：${target.task_name}（${target.state_name}）`
+                    : `${target.task_name}（${target.state_name}）· 上次办理 ${formatMs(target.handled_ms)}`}
+                </option>
+              ))}
+            </Select>
+          </Form.Item>
+          <Form.Item label="退回原因" required>
+            <Textarea
+              rows={3} maxLength={500} disabled={returning}
+              value={returnReason}
+              onChange={(event) => setReturnReason(event.target.value)}
+              placeholder="例如：办理人长期未处理，经与主管确认后退回重办"
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   </Panel>;
 }

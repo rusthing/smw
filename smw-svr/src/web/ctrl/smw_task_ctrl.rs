@@ -378,9 +378,11 @@ pub async fn return_targets(
         .one(db.as_ref())
         .await
         .map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?
-        .ok_or_else(|| http_error(smw_runtime::WorkflowError::InstanceNotFound(
-            instance_id.to_string(),
-        )))?;
+        .ok_or_else(|| {
+            http_error(smw_runtime::WorkflowError::InstanceNotFound(
+                instance_id.to_string(),
+            ))
+        })?;
     // 能看这个任务的人才能拿到退回清单：候选人、被委托人、管理员都走同一判定。
     // 只读查询不加行锁，避免普通 GET 抢办理流程的锁。
     let task = smw_api::mo::smw_task::Entity::find_by_id(task_id)
@@ -397,23 +399,29 @@ pub async fn return_targets(
             task_id.to_string(),
         )));
     }
-    smw_runtime::task_ops::assert_can_operate(db.as_ref(), &task, &actor, false, SystemClock.now_ms())
+    smw_runtime::task_ops::assert_can_operate(
+        db.as_ref(),
+        &task,
+        &actor,
+        false,
+        SystemClock.now_ms(),
+    )
+    .await
+    .map_err(http_error)?;
+    let definition =
+        smw_runtime::store::load_version_by_id(db.as_ref(), instance.definition_version_id)
+            .await
+            .map_err(http_error)?
+            .1;
+    let targets = smw_runtime::return_flow::targets(db.as_ref(), instance_id, &definition, &task)
         .await
         .map_err(http_error)?;
-    let definition = smw_runtime::store::load_version_by_id(db.as_ref(), instance.definition_version_id)
-        .await
-        .map_err(http_error)?
-        .1;
-    let targets =
-        smw_runtime::return_flow::targets(db.as_ref(), instance_id, &definition, &task)
-            .await
-            .map_err(http_error)?;
-    Ok(Json(
-        Ro::success("退回环节查询成功".into()).extra(Some(json!({
+    Ok(Json(Ro::success("退回环节查询成功".into()).extra(Some(
+        json!({
             "current_state": task.state_id,
             "targets": targets,
-        }))),
-    ))
+        }),
+    ))))
 }
 
 #[utoipa::path(
@@ -432,14 +440,14 @@ pub async fn return_task(
     Json(dto): Json<TaskReturnDto>,
 ) -> Result<Json<Ro<Value>>, CtrlError> {
     if dto.reason.trim().is_empty() {
-        return Err(http_error(smw_runtime::WorkflowError::TaskOperationInvalid(
-            "退回必须填写原因".into(),
-        )));
+        return Err(http_error(
+            smw_runtime::WorkflowError::TaskOperationInvalid("退回必须填写原因".into()),
+        ));
     }
     if dto.return_to.trim().is_empty() {
-        return Err(http_error(smw_runtime::WorkflowError::TaskOperationInvalid(
-            "退回必须指定目标环节".into(),
-        )));
+        return Err(http_error(
+            smw_runtime::WorkflowError::TaskOperationInvalid("退回必须指定目标环节".into()),
+        ));
     }
     let actor = crate::web::auth::current_actor(&headers)
         .await
@@ -456,6 +464,53 @@ pub async fn return_task(
         return_to: Some(dto.return_to),
     };
     run_command(path.0.0, path.0.1, &dto.app_code, command, actor, false).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/smw/instance/{instance_id}/task/{task_id}/admin-return",
+    params(
+        ("instance_id" = String, Path, description = "实例 ID"),
+        ("task_id" = String, Path, description = "任务 ID")
+    ),
+    request_body = TaskReturnDto,
+    responses((status = OK, body = Ro<Value>))
+)]
+/// 管理员强制退回：把卡住的单子打回指定人工环节，不必等办理人配合。
+///
+/// 与普通 `return` 的区别只在授权：这里以 `admin=true` 执行，跳过「谁在办」
+/// 的校验，历史记录的 source 落成 `task_admin`，审计里能一眼分清是本人退回
+/// 还是管理员纠正。退回目标、状态校验、轮次推进全部复用同一条路径。
+pub async fn admin_return_task(
+    headers: HeaderMap,
+    path: Path<(U64, U64)>,
+    Json(dto): Json<TaskReturnDto>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    if dto.reason.trim().is_empty() {
+        return Err(http_error(
+            smw_runtime::WorkflowError::TaskOperationInvalid("强制退回必须填写原因".into()),
+        ));
+    }
+    if dto.return_to.trim().is_empty() {
+        return Err(http_error(
+            smw_runtime::WorkflowError::TaskOperationInvalid("退回必须指定目标环节".into()),
+        ));
+    }
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let command = TaskCommand {
+        command_id: dto.command_id,
+        operation: TaskOperation::Return,
+        targets: vec![],
+        reason: Some(dto.reason),
+        vote: None,
+        comment: None,
+        form_data: json!({}),
+        expected_revision: dto.expected_revision,
+        return_to: Some(dto.return_to),
+    };
+    run_command(path.0.0, path.0.1, &dto.app_code, command, actor, true).await
 }
 
 #[utoipa::path(
