@@ -116,6 +116,13 @@ export const workflowApi = {
     const params = instanceQueryParams(query, query.limit ?? 20, query.offset ?? 0);
     return get<CommandPage>(`/smw/command/page?${params}`);
   },
+  /** 命令记录列表（表头列筛选口径）：`/search/page` 才认 `字段-op` 条件。 */
+  searchCommands: (
+    query: { app_code: string; instance_id?: string; limit?: number; offset?: number } & PageQuery,
+  ) => {
+    const params = instanceQueryParams(query, query.limit ?? 20, query.offset ?? 0);
+    return get<CommandPage>(`/smw/command/search/page?${params}`);
+  },
   command: (appCode: string, recordId: string) =>
     get<CommandRecord>(`/smw/command/${encodeURIComponent(recordId)}?app_code=${encodeURIComponent(appCode)}`),
   instance: (appCode: string, id: string) => get<InstanceDetail>(`/smw/instance/${encodeURIComponent(id)}?app_code=${encodeURIComponent(appCode)}`),

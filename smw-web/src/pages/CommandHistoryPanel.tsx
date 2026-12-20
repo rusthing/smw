@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { useLiveQuery } from '../components/query/useLiveQuery';
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
+import type { PageQuery } from '../lib/api-types';
 import { workflowApi } from '../api/workflow';
 import type { CommandRecord } from '../api/types';
 import { errorText, formatMs, JsonSnapshot, MonoText } from './consoleShared';
 
-import { Badge, Button, Hint, Input, Select } from '@/components/ui/primitives';
+import { Badge, Button, Hint } from '@/components/ui/primitives';
 import { Modal } from '@/components/ui/overlay';
 
 import { Description, DescriptionList } from '@/components/ui/description-list';
@@ -37,8 +38,8 @@ export interface CommandHistoryPanelProps {
 export default function CommandHistoryPanel({
   appCode, instanceId, pageSize = 10, refreshToken = 0,
 }: CommandHistoryPanelProps) {
-  const [commandId, setCommandId] = useState('');
-  const [status, setStatus] = useState<number>();
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const [columnParams, setColumnParams] = useState<PageQuery>({});
   const [rows, setRows] = useState<CommandRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -47,19 +48,15 @@ export default function CommandHistoryPanel({
   const [detail, setDetail] = useState<CommandRecord>();
   const requestId = useRef(0);
 
-  // 条件即时生效：关键字/状态变动 350ms 后自动查询，回车立即查询
-  const liveQuery = useLiveQuery(() => void load(1));
-
   const load = useCallback(async (nextPage = page) => {
     const seq = ++requestId.current;
     setLoading(true);
     setError(undefined);
     try {
-      const result = await workflowApi.commands({
+      const result = await workflowApi.searchCommands({
         app_code: appCode,
         instance_id: instanceId,
-        command_id: commandId.trim() || undefined,
-        status,
+        ...columnParams,
         limit: pageSize,
         offset: (nextPage - 1) * pageSize,
       });
@@ -75,13 +72,13 @@ export default function CommandHistoryPanel({
     } finally {
       if (seq === requestId.current) setLoading(false);
     }
-  }, [appCode, commandId, instanceId, page, pageSize, status]);
+  }, [appCode, columnParams, instanceId, page, pageSize]);
 
   useEffect(() => {
     setPage(1);
     void load(1);
     return () => { requestId.current += 1; };
-    // 实例/应用变化或显式审计刷新时重置；commandId/status 通过“查询”按钮提交。
+    // 实例/应用变化或显式审计刷新时重置；列筛选条件经 `columnParams` 生效。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appCode, instanceId, refreshToken]);
 
@@ -92,22 +89,42 @@ export default function CommandHistoryPanel({
         <MonoText value={row.command_id} />
         <span className="text-muted smw-compact-time">record=<MonoText value={row.record_id} /></span>
       </div>,
+      filter: { field: 'command_id', type: 'text', placeholder: 'command_id 包含' },
     },
     {
-      title: '类型 / 来源', width: 125,
-      render: (_, row) => <div className="flex flex-col gap-2">
-        <span>{COMMAND_TYPE[row.command_type] ?? `类型 ${row.command_type}`}</span>
-        <span className="text-muted smw-compact-time">{row.source}</span>
-      </div>,
+      title: '类型', dataIndex: 'command_type', width: 110,
+      filter: {
+        field: 'command_type', type: 'number',
+        options: Object.entries(COMMAND_TYPE).map(([value, text]) => ({ value, label: text })),
+      },
+      render: (value: number) => <span>{COMMAND_TYPE[value] ?? `类型 ${value}`}</span>,
+    },
+    {
+      title: '来源', dataIndex: 'source', width: 120,
+      filter: { field: 'source', type: 'text', placeholder: '来源包含' },
+      render: (value: string) => <MonoText value={value} />,
     },
     {
       title: '状态', dataIndex: 'command_status', width: 95,
+      filter: {
+        field: 'command_status', type: 'number',
+        options: Object.entries(COMMAND_STATUS).map(([value, meta]) => ({ value, label: meta.text })),
+      },
       render: (value: number) => <Badge tone="neutral">{COMMAND_STATUS[value]?.text ?? value}</Badge>,
     },
-    { title: '操作人', dataIndex: 'operator_id', width: 165, render: (value: string) => <MonoText value={value} /> },
-    { title: '创建时间', dataIndex: 'create_ms', width: 170, render: (value: number) => formatMs(value) },
+    {
+      title: '操作人', dataIndex: 'operator_id', width: 165,
+      filter: { field: 'operator_id', type: 'text', placeholder: '操作人 ID 包含' },
+      render: (value: string) => <MonoText value={value} />,
+    },
+    {
+      title: '创建时间', dataIndex: 'create_ms', width: 170,
+      filter: { field: 'create_ms', type: 'datetime', precision: 'datetime' },
+      render: (value: number) => formatMs(value),
+    },
     {
       title: '错误', width: 210, ellipsis: true,
+      filter: { field: 'error_code', type: 'text', placeholder: '错误码包含' },
       render: (_, row) => row.error_code || row.error_message
         ? <span className="text-danger smw-break-all">{row.error_code || ''} {row.error_message || ''}</span>
         : <span className="text-muted">-</span>,
@@ -124,17 +141,18 @@ export default function CommandHistoryPanel({
     },
   ];
 
+  // 列筛选即回第一页重查；参数现算，避免把 columns 放进 effect 依赖。
+  const onColumnFiltersChange = (next: ColumnFilterValues) => {
+    setColumnFilters(next);
+    setColumnParams(specColumnFilterParams(columns, next));
+    setPage(1);
+  };
+
   return <div className="flex flex-col gap-2" style={ { width: '100%' } }>
     <div className="flex flex-row flex-wrap gap-2">
-      <Input placeholder="精确 command_id" value={commandId} onChange={(event) => {
-          setCommandId(event.target.value);
-          liveQuery.schedule();
-        }} onKeyDown={(event) => { if (event.key === 'Enter') liveQuery.flush(); }} style={ { width: 250 } }/>
-      <Select aria-label="命令状态" value={status === undefined ? '' : String(status)} onChange={(event) => { const next = event.target.value; setStatus(next === '' ? undefined : Number(next));
-          liveQuery.schedule(); }} style={ { width: 120 } }><option value="">全部状态</option>{(Object.entries(COMMAND_STATUS).map(([value, meta]) => ({ value: Number(value), label: meta.text }))).map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</Select>
       <Button variant="secondary" size="sm" icon={<RefreshCw className="size-3.5" />} loading={loading} aria-label="刷新命令记录" title="刷新命令记录" onClick={() => void load(page)}/>
       <span className="text-muted smw-compact-time">
-        actor、请求、结果与错误均经后端脱敏；ID 全部按字符串展示。
+        类型、来源、状态等条件在表头筛选；actor、请求、结果与错误均经后端脱敏；ID 全部按字符串展示。
       </span>
     </div>
     {error && <Hint tone="danger"><p className="font-medium">命令记录加载失败</p><p className="mt-0.5 text-[11.5px] leading-5">{error}</p></Hint>}
@@ -144,8 +162,10 @@ export default function CommandHistoryPanel({
       columns={columns}
       dataSource={rows}
       loading={loading}
-      minWidth={1265}
+      minWidth={1385}
       onReload={() => void load(page)}
+      columnFilters={columnFilters}
+      onColumnFiltersChange={onColumnFiltersChange}
       pagination={{
         current: page,
         pageSize,
