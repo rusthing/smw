@@ -31,6 +31,7 @@
     "src/components/crud/table-states.test.ts": "3f491e86af017ecc111f6facdecabd5f3bae45d98d789124bd11ebdf4e9b4f1f",
     "src/components/crud/tree-utils.test.ts": "336b713c8f8c8214325a6e2b666f9f0fd0404f8d5ca29a66c765d790925eb856",
     "src/components/crud/tree-utils.ts": "941ce48a266011102f361a65eaee124da0ddf5ffaad7aeacfc2d1d540e14eea8",
+    "src/components/layout/AppShell.tsx": "9c336355619de6450f3517046aed6bec8e8deb731aa9cf6f6b5121e86c36533a",
     "src/components/layout/CommandPalette.tsx": "c3f2f650e17fdc2f020fa535990dd1944483369a2c9eae239ca9de8e0dc44ad3",
     "src/components/layout/nav.test.ts": "22528134cccf2cf8fe3e209b94541b72108780e4114ee8cdcb0a37c5e5d3d063",
     "src/components/layout/nav.ts": "8f3f51baede8bf396db676aa3716134b271e791457e8c35b82f60343cbd07f4f",
@@ -38,6 +39,7 @@
     "src/components/picker/ManagedPicker.tsx": "68875926b88f21fd07a55c5717cdda2f2909cc9550ab065117ebf279ca1fa6f6",
     "src/components/spec-column-filter.test.tsx": "6111fc300ab4f2040ae97f1f9e8d40ae7587d02206d5d0b00eb5c40b8fe36a8c",
     "src/components/table-types.ts": "9e61b40d580556b0513448f3b6688cb1189ca03fb0e9baf4f1e185cbef998b89",
+    "src/components/ui/DicStatusTag.tsx": "79c23a306ed102e56601b3eda0c51bb2908187f611ef37f06f6f2ce47955d71c",
     "src/components/ui/JsonEditor.tsx": "c46b44cc55faf9c39a65c28fc1ed54b185ec64a6cf3ee378f648d1673f5c8e22",
     "src/components/ui/JsonView.tsx": "a001e90690578ea6693c47004340fa591917dd2d2d16774a6b3618d8f9eb050b",
     "src/components/ui/OptionButtons.test.tsx": "3d8db552526265070e05dae44f5338ee8a6b3f9427345ccacf6d76acdf751019",
@@ -60,6 +62,7 @@
     "src/components/ui/timeline.tsx": "a7bd3472d1904795764332ce2e48a1f427ad98bbc0af3e20b5fb766f952eee0c",
     "src/components/ui/tree-expand-controls.tsx": "9ab2d234d366cd356b82b0a14a17988aa4ba64328ec6bea3e45fc3f9d5c0192b",
     "src/components/ui/user-avatar.tsx": "5d0498cb2a1c5ff959b28cc5f27616f6f8fc0e60988894f05bb17c2b8a042461",
+    "src/hooks/use-now.ts": "397b60bb2c73c79fa271344bee83131432f1ba85e0483449804661e03d5a77d4",
     "src/lib/adm-api.ts": "b3a89a5711884f39575220a719cb1962231a199d7f892f0d40a0bdbae888cb60",
     "src/lib/adm-contract.ts": "be9a51ef9220772436a6d68bfb609dda6351f6255a35c62e1bd16d7bb8895dd4",
     "src/lib/api-types.ts": "4b51c0c966a3c0f4aa82ed847bbd070abc4c501078ce114eb3bfb9618450e80e",
@@ -85,6 +88,7 @@
     "src/lib/table-sort.test.ts": "b3b47250ce3b307388b5b9bf6cfc7f12f1e8b549fcb6dbde7c593c36f55a2a59",
     "src/lib/table-sort.ts": "16ccf98baacd2e6ebb29c6d60de0b37998db525b6053f5e5f9819d72badfd15f",
     "src/lib/template-editor.ts": "da86f77e9ee83fe943f046c7879275e4a8b71a5aac406b9861fd5f997f72d2e8",
+    "src/lib/time.ts": "bed933763bafd0ba0ef9f740c4e4ef4ed38dc0ad40b83ea0f16f6e94890abfb8",
     "src/lib/u64.test.ts": "ddf62d1cd3a60e204c3f8d8d3ae355656bde9bdfaad8e6d3596f4d384359bf20",
     "src/lib/u64.ts": "472f846692fa5ef594fb89666e533f15d69f84c60eb7132de0c2b2130f8ce1d9",
     "src/lib/use-debounce.ts": "951d14c47c5471a4954615da0846fd33c93edeed522254e488ed74f0e3bb41df",
@@ -100,8 +104,7 @@
     "src/pages/ProfilePage.tsx": "8e92f2b6e8af51fa9cf66cb073e98a92b3af83d0e47d7c0cabe63a22e9e34473",
     "src/styles/spec-table.css": "a91c540272f0ddef3304110de87d27a9e503e13e1a9e052560455b910e31315b",
     "vite-plugin-scope-utilities.d.mts": "006d5d79e44298c82a6fa2df3511e49da57fb091b852062d25bbe988c5174b55",
-    "vite-plugin-scope-utilities.mjs": "37c8322683b03ee02ef1c3bb1a8ed2c71414ac7b8eec8c299cd6a44b388d58a5",
-    "src/components/layout/AppShell.tsx": "9c336355619de6450f3517046aed6bec8e8deb731aa9cf6f6b5121e86c36533a"
+    "vite-plugin-scope-utilities.mjs": "37c8322683b03ee02ef1c3bb1a8ed2c71414ac7b8eec8c299cd6a44b388d58a5"
   },
   "localOverrides": {}
 }
