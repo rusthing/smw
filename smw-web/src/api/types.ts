@@ -169,6 +169,13 @@ export interface InstanceDetail {
   timers?: InstanceTimer[];
   waiting_tasks?: WaitingTask[];
   recent_jobs?: RecentJob[];
+  /** 发起人撤回的可用性：结论与理由都由后端给，前端不自行拼条件。 */
+  withdraw?: {
+    initiator_id?: string;
+    is_initiator?: boolean;
+    allowed?: boolean;
+    blocked_reason?: string | null;
+  };
 }
 
 export interface CompensationJob {

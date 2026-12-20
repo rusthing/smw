@@ -20,7 +20,7 @@ use crate::web::ctrl::{
     set_definition_enabled, set_endpoint_enabled,
     skip_compensation, skip_job, start_instance, subprocess_grant_page, suspend_instance,
     task_detail, terminate_instance, todo_page, transfer_task, trial_definition, unclaim_task,
-    unstick_instance, validate_definition,
+    unstick_instance, validate_definition, withdraw_instance,
 };
 
 const ROUTE_SPECS: &[RouteSpec] = &[
@@ -51,6 +51,10 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     RouteSpec {
         method: "POST",
         template: "/smw/instance/{id}/event",
+    },
+    RouteSpec {
+        method: "POST",
+        template: "/smw/instance/{id}/withdraw",
     },
     RouteSpec {
         method: "POST",
@@ -347,6 +351,7 @@ static SMW_ROUTES: fn() -> Router = || {
         .route("/smw/definition/draft", post(save_draft_definition))
         .route("/smw/instance/start", post(start_instance))
         .route("/smw/instance/{id}/event", post(send_event))
+        .route("/smw/instance/{id}/withdraw", post(withdraw_instance))
         .route("/smw/instance/{id}/suspend", post(suspend_instance))
         .route("/smw/instance/{id}/resume", post(resume_instance))
         .route("/smw/instance/{id}/cancel", post(cancel_instance))

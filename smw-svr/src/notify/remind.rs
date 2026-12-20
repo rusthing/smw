@@ -152,7 +152,7 @@ pub fn build_message(notice: &RemindNotice, config: &NotifyConfig) -> MessageMsg
 ///
 /// 主体令牌形如 `user:50` / `role:7` / `org:1001`；消息中心的人员目标只认裸标识，
 /// 前缀留着会被判成非法ID。顺序沿用任务上的主体顺序，重复的去掉。
-fn subject_ids(subjects: &[String], kind: &str) -> String {
+pub(crate) fn subject_ids(subjects: &[String], kind: &str) -> String {
     let prefix = format!("{kind}:");
     let mut seen = std::collections::HashSet::new();
     subjects
@@ -228,6 +228,7 @@ mod tests {
             subjects: vec!["user:50".into(), "role:7".into()],
             targets: Vec::new(),
             target_source: None,
+            operator_is_admin: false,
         }
     }
 

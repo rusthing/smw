@@ -67,6 +67,7 @@ pub mod task_runtime;
 pub mod timer_worker;
 pub mod timers;
 pub mod version_migration;
+pub mod withdraw;
 
 pub use actor::ActorContext;
 pub use clock::{FixedClock, IdWorkerGenerator, SequentialIdGenerator, SystemClock};

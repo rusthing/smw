@@ -54,6 +54,7 @@
 {"m":"POST","p":"/smw/instance/{id}/suspend","a":"authz","g":"012003004","o":"modify"}
 {"m":"POST","p":"/smw/instance/{id}/terminate","a":"authz","g":"012003004","o":"modify"}
 {"m":"POST","p":"/smw/instance/{id}/unstick","a":"authz","g":"012003004","o":"modify"}
+{"m":"POST","p":"/smw/instance/{id}/withdraw","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/add-sign","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/claim","a":"authz","g":"012002002","o":"modify"}
 {"m":"POST","p":"/smw/instance/{instance_id}/task/{task_id}/complete","a":"authz","g":"012002002","o":"modify"}

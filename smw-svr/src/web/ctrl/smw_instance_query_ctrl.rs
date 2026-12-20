@@ -3,6 +3,7 @@ use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
+use sea_orm::EntityTrait;
 use serde_json::Value;
 use smw_api::mo::{smw_command, smw_instance};
 use std::collections::HashMap;
@@ -301,14 +302,27 @@ pub async fn get_command(
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn get_instance(
+    headers: HeaderMap,
     Path(id): Path<U64>,
     Query(query): Query<HistoryQuery>,
 ) -> Result<Json<Ro<Value>>, CtrlError> {
     let db =
         robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
-    let value = instance_detail(db.as_ref(), &query.app_code, id.value() as i64)
+    let mut value = instance_detail(db.as_ref(), &query.app_code, id.value() as i64)
         .await
         .map_err(http_error)?;
+    // 「能不能撤回」由后端一句话给结论：状态、身份、是否已有人签过字三条都在服务端，
+    // 前端只按 `allowed` 显示按钮、按 `blocked_reason` 说明原因。
+    if let Ok(actor) = crate::web::auth::current_actor(&headers).await
+        && let Ok(Some(instance)) = smw_instance::Entity::find_by_id(id.value() as i64)
+            .one(db.as_ref())
+            .await
+        && let Ok(withdraw) =
+            smw_runtime::withdraw::inspect_withdrawable(db.as_ref(), &instance, &actor).await
+        && let Some(object) = value.as_object_mut()
+    {
+        object.insert("withdraw".into(), withdraw);
+    }
     Ok(Json(Ro::success("查询成功".into()).extra(Some(value))))
 }
 

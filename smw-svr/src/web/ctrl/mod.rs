@@ -46,7 +46,7 @@ pub use smw_inspection_ctrl::inspection_page;
 pub use smw_instance_admin_ctrl::{
     cancel_instance, resume_instance, suspend_instance, terminate_instance, unstick_instance,
 };
-pub use smw_instance_ctrl::{send_event, start_instance};
+pub use smw_instance_ctrl::{send_event, start_instance, withdraw_instance};
 pub use smw_instance_query_ctrl::{
     approval_chain, get_command, get_instance, history, page_commands, page_instances,
     search_commands,

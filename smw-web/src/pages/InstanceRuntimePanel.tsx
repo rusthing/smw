@@ -51,6 +51,9 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
 }) {
   const toast = useToast();
   const [remindKey, setRemindKey] = useState<string>();
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawReason, setWithdrawReason] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
   const [returnTask, setReturnTask] = useState<WaitingTask>();
   const [returnTargets, setReturnTargets] = useState<TaskReturnTarget[]>([]);
   const [returnTo, setReturnTo] = useState<string>();
@@ -207,6 +210,34 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
     }
   };
 
+  /**
+   * 撤回：本人撤自己的单子。
+   *
+   * 能不能撤由 `detail.withdraw.allowed` 决定（后端同时核状态、身份、有没有人签过字），
+   * 前端不重复判一遍——两处条件一旦漂移，就会出现「按钮能点、服务端拒绝」。
+   */
+  const submitWithdraw = async () => {
+    if (withdrawing) return;
+    setWithdrawing(true);
+    try {
+      const result = await workflowApi.withdrawInstance(detail.id, {
+        app_code: appCode,
+        command_id: createCommandId(),
+        reason: withdrawReason.trim() || undefined,
+      });
+      const dispatched = result.notification?.dispatched;
+      if (dispatched) toast.success('流程已撤回', '在途办理人已收到撤回通知');
+      else toast.success('流程已撤回', '消息中心未返回投递结果，可在消息中心核对');
+      setWithdrawOpen(false);
+      setWithdrawReason('');
+      onTaskChanged?.();
+    } catch (cause) {
+      toast.error('撤回失败', errorText(cause));
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
   const taskColumns: SpecColumn<NonNullable<InstanceDetail['waiting_tasks']>[number]>[] = [
     {
       key: 'task', title: '任务', dataIndex: 'name',
@@ -260,6 +291,15 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
     actions={<div className="flex flex-row flex-wrap items-center gap-1.5">
       <Badge tone="violet">{`实例绑定 v${detail.definition_version}`}</Badge>
       {versionId && <span className="text-muted text-[11.5px]">version_id=<MonoText value={versionId} /></span>}
+      {detail.withdraw?.is_initiator && (
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!detail.withdraw.allowed}
+          title={detail.withdraw.allowed ? '撤回后整单作废，在途办理人不再需要处理' : (detail.withdraw.blocked_reason ?? '')}
+          onClick={() => { setWithdrawReason(''); setWithdrawOpen(true); }}
+        >撤回流程</Button>
+      )}
     </div>}
   >
     <div className="flex flex-col gap-3" style={{ width: '100%' }}>
@@ -404,6 +444,36 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
               value={returnReason}
               onChange={(event) => setReturnReason(event.target.value)}
               placeholder="例如：办理人长期未处理，经与主管确认后退回重办"
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={withdrawOpen}
+        title="撤回流程"
+        onClose={() => { if (!withdrawing) setWithdrawOpen(false); }}
+        dismissable={!withdrawing}
+        width="max-w-[560px]"
+        footer={<>
+          <Button variant="secondary" onClick={() => setWithdrawOpen(false)} disabled={withdrawing}>取消</Button>
+          <Button variant="danger" loading={withdrawing} onClick={() => void submitWithdraw()}>确认撤回</Button>
+        </>}
+      >
+        <Hint tone="warn" style={ { marginBottom: 16 } }>
+          <p className="font-medium">撤回会让这单整单作废，不能恢复</p>
+          <p className="mt-0.5 text-[11.5px] leading-5">
+            在途待办会从办理人的收件箱消失，并给他们发一条撤回通知。已经办过的环节记录保留在审批链里，
+            需要重新提交请重新发起一单。
+          </p>
+        </Hint>
+        <Form layout="vertical">
+          <Form.Item label="撤回原因">
+            <Textarea
+              rows={3} maxLength={200} disabled={withdrawing}
+              value={withdrawReason}
+              onChange={(event) => setWithdrawReason(event.target.value)}
+              placeholder="例如：休假日期填错，需要重新提交"
             />
           </Form.Item>
         </Form>

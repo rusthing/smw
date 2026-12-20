@@ -5,9 +5,11 @@
 
 pub mod register;
 pub mod remind;
+pub mod withdraw;
 
 pub use register::should_register;
 pub use remind::*;
+pub use withdraw::{dispatch_withdraw, WITHDRAW_EVENT_CODE};
 
 use std::sync::Arc;
 

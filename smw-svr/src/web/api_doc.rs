@@ -20,6 +20,7 @@ use utoipa::OpenApi as OpenApiDerive;
         crate::web::ctrl::smw_definition_admin_ctrl::save_draft_definition,
         crate::web::ctrl::smw_instance_ctrl::start_instance,
         crate::web::ctrl::smw_instance_ctrl::send_event,
+        crate::web::ctrl::smw_instance_ctrl::withdraw_instance,
         crate::web::ctrl::smw_instance_admin_ctrl::suspend_instance,
         crate::web::ctrl::smw_instance_admin_ctrl::resume_instance,
         crate::web::ctrl::smw_instance_admin_ctrl::cancel_instance,

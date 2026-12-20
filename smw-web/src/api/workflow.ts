@@ -91,6 +91,12 @@ export const workflowApi = {
     variables?: Record<string, unknown>;
     definition_version?: number;
   }) => post<CommandResult>('/smw/instance/start', input),
+  /** 发起人撤回：本人把还在流程里的单据整单作废（服务端核 creater_id）。 */
+  withdrawInstance: (instanceId: string, input: { app_code: string; command_id: string; reason?: string }) =>
+    post<CommandResult & { notification?: { dispatched?: boolean; reason?: string | null } }>(
+      `/smw/instance/${encodeURIComponent(instanceId)}/withdraw`,
+      input,
+    ),
   sendEvent: (instanceId: string, input: {
     app_code: string;
     command_id: string;

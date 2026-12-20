@@ -53,6 +53,11 @@ pub const CATEGORY_REMARK: &str = "工作流引擎发出的业务事件（催办
 /// 催办消息名称（`msg_message.name` 唯一）。
 pub const REMIND_NAME: &str = "任务催办";
 /// 催办消息备注。
+/// 撤回通知名称（`msg_message.name` 唯一）。
+pub const WITHDRAW_NAME: &str = "流程撤回通知";
+/// 撤回通知备注。
+pub const WITHDRAW_REMARK: &str = "发起人撤单后通知在途办理人；文案由工作流侧给出，模板留空";
+/// 催办消息备注。
 pub const REMIND_REMARK: &str = "待办任务被催办时通知承办人；文案由工作流侧给出，模板留空";
 
 /// 是否需要登记：`notify.register` 显式给了就用它，否则跟随 `notify.enabled`。
@@ -98,14 +103,28 @@ pub async fn register(config: &NotifyConfig) -> anyhow::Result<()> {
     ensure_message(
         &api.message,
         &template_code(config),
+        REMIND_NAME,
+        REMIND_REMARK,
+        source_id,
+        category_id,
+    )
+    .await?;
+    // 撤回通知是独立事件：文案、目标、渠道都不同，模板分开登记。
+    // 与催办共用同一个开关：`notify.enabled` 关着就都不投，登记照做。
+    ensure_message(
+        &api.message,
+        crate::notify::withdraw::WITHDRAW_EVENT_CODE,
+        WITHDRAW_NAME,
+        WITHDRAW_REMARK,
         source_id,
         category_id,
     )
     .await?;
 
     info!(
-        "催办消息登记完成: event_code={}, queue={}",
+        "工作流消息登记完成: remind={}, withdraw={}, queue={}",
         template_code(config),
+        crate::notify::withdraw::WITHDRAW_EVENT_CODE,
         config.subject
     );
     Ok(())
@@ -268,6 +287,8 @@ async fn ensure_category(api: &MsgMessageCategoryApiClient, code: &str) -> anyho
 async fn ensure_message(
     api: &MsgMessageApiClient,
     event_code: &str,
+    name: &str,
+    remark: &str,
     event_source_id: u64,
     category_id: u64,
 ) -> anyhow::Result<()> {
@@ -275,37 +296,37 @@ async fn ensure_message(
         event_source_id: Some(U64(event_source_id)),
         category_id: Some(U64(category_id)),
         event_code: Some(event_code.to_string()),
-        name: Some(REMIND_NAME.to_string()),
+        name: Some(name.to_string()),
         persisted: Some(true),
         // 真实催办才允许投递：模拟(演练)数据不该出现在生产屏上
         sim_enabled: Some(false),
         title_template: Some(None),
         content_template: Some(None),
         ext_template: Some(None),
-        remark: Some(Some(REMIND_REMARK.to_string())),
+        remark: Some(Some(remark.to_string())),
         _current_user_id: U64(SYS_OPERATOR_USER_ID),
         ..Default::default()
     };
 
     match api.add(&add).await {
         Ok(ro) if ro.is_ok() => {
-            info!("登记催办消息成功: {event_code}");
+            info!("登记消息模板成功: {event_code}");
             Ok(())
         }
         Ok(ro) => {
             if message_exists(api, event_code).await? {
-                info!("催办消息已登记，保持运营现状: {event_code}（add 返回 {ro:?}）");
+                info!("消息模板已登记，保持运营现状: {event_code}（add 返回 {ro:?}）");
                 Ok(())
             } else {
-                anyhow::bail!("催办消息 {event_code} 登记失败: {ro:?}")
+                anyhow::bail!("消息模板 {event_code} 登记失败: {ro:?}")
             }
         }
         Err(e) => {
             if message_exists(api, event_code).await? {
-                warn!("催办消息 {event_code} 登记请求失败但已存在: {e}");
+                warn!("消息模板 {event_code} 登记请求失败但已存在: {e}");
                 Ok(())
             } else {
-                anyhow::bail!("催办消息 {event_code} 登记失败: {e}")
+                anyhow::bail!("消息模板 {event_code} 登记失败: {e}")
             }
         }
     }
