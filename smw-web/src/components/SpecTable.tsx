@@ -2,6 +2,17 @@
  * 全站统一的高密度列表表格（母版：adm，经 frontend-kit 分发到各应用）。
  * 保留序号、吸顶/固定列、三态排序、表头列筛选、列宽/列偏好、密度、全屏、分页、
  * 行选择与树形/详情展开；不再依赖 kit Table，也不要在各应用里各自维护一份。
+ *
+ * ## 列表一律服务端分页
+ *
+ * 业务列表的分页、排序、关键字（`_keyword`）、列筛选（`字段-op`）全部交给后端
+ * `search/page` 计算：`dataSource` 只放**当前页**，`pagination.total` 只放后端返回的
+ * `total`。页面不要 `list()` 拉全量再 `filter` / `sort` / `slice` —— 数据一多就是
+ * 请求慢、内存涨、翻页数据不全三件事一起发生，而且筛选口径会与后端不一致。
+ *
+ * 例外只有一种：**没有分页器的全量快照**（仪表盘统计、下拉候选、字号/字典这类
+ * 天然小表）。那种视图可以本地筛，但要说清它是快照而不是列表；选择器
+ * （`picker/ManagedPicker`）属于候选集合，不在列表口径内。
  */
 import {
   Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode,

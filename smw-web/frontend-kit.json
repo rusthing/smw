@@ -109,7 +109,8 @@
     "src/pages/ProfilePage.tsx",
     "src/styles/spec-table.css",
     "vite-plugin-scope-utilities.d.mts",
-    "vite-plugin-scope-utilities.mjs"
+    "vite-plugin-scope-utilities.mjs",
+    "src/components/picker/ManagedPicker.tsx"
   ],
   "optionalFiles": {
     "src/components/layout/AppShell.tsx": "使用 adm 标准外壳的端必须同步；声明 customShell 的端跳过，专用外壳放 components/<app>-shell/"
@@ -133,7 +134,6 @@
     "src/components/crud/linked-group.tsx",
     "src/components/crud/linked-menu.tsx",
     "src/components/crud/scope.tsx",
-    "src/components/picker/ManagedPicker.tsx",
     "src/components/ui/user-ref.tsx",
     "src/lib/queries.ts"
   ],
@@ -215,7 +215,8 @@
     "src/lib/dayjs.ts",
     "src/lib/kit-scope.ts",
     "src/lib/utils.ts",
-    "src/styles/spec-table.css"
+    "src/styles/spec-table.css",
+    "src/components/picker/ManagedPicker.tsx"
   ],
   "app": "smw",
   "standalone": true,

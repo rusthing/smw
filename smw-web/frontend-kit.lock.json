@@ -8,13 +8,13 @@
     "src/auth/RequireAuth.tsx": "de5768ad1b30db67866f5f8ca7b56110dc150109838e59a17555218f2af06579",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
-    "src/components/SpecTable.tsx": "860de30ed2e9b42f54041ccdaecbab015847abf7b564309de5ae775d65cb44b3",
+    "src/components/SpecTable.tsx": "996eb5c130290dd915ca5f57bea922bbb8a9b53ce8c2455b2320074fb258a63d",
     "src/components/crud/CrudPage.tsx": "34b796bc03856b45449eeb5e0fff8eecd3419bf1470ba773c2e75fe37692c31b",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
     "src/components/crud/column-filter-panel.tsx": "7a13be031f5d9f1f6083d6ba79a779ad4a6e464775347bf7178dffe3258392c9",
     "src/components/crud/column-filter.test.ts": "bcef03e73dad015a347ed32b10df936b472bdfd6a9e13de8f07f456010657259",
-    "src/components/crud/column-filter.ts": "b2fd59d58fcafe9805a57af9f2bf3ec52bfc5b00a9cb6ca0aee27bc328c30a7e",
+    "src/components/crud/column-filter.ts": "4bbd0719374f3dcc25f336d4abac77dc69469f320af0e90a54bbe7ecd691d4cb",
     "src/components/crud/column-sort.test.ts": "25c0eedd2014b50ff13ce6786f9fbbad75e37e5945868b8e560af1b719996419",
     "src/components/crud/column-sort.ts": "250db6b71e365ec659d0d434f48eca1d965c537c29c7191374900bd5f7cd6a24",
     "src/components/crud/fields.test.ts": "ee85f97ffdb036824aa41f388cc944de9a3d0c991afef95a59020ce832560c42",
@@ -84,6 +84,7 @@
     "src/styles/spec-table.css": "a91c540272f0ddef3304110de87d27a9e503e13e1a9e052560455b910e31315b",
     "vite-plugin-scope-utilities.d.mts": "006d5d79e44298c82a6fa2df3511e49da57fb091b852062d25bbe988c5174b55",
     "vite-plugin-scope-utilities.mjs": "37c8322683b03ee02ef1c3bb1a8ed2c71414ac7b8eec8c299cd6a44b388d58a5",
+    "src/components/picker/ManagedPicker.tsx": "71e3ed85034c610cedf7a2f8d8ed9531627d0f6cb695d3a7906e6fd06051bf2a",
     "src/components/layout/AppShell.tsx": "9c336355619de6450f3517046aed6bec8e8deb731aa9cf6f6b5121e86c36533a"
   },
   "localOverrides": {}

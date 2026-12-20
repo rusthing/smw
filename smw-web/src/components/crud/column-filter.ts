@@ -6,6 +6,10 @@
  *
  * 两者最后落到同一套 Bean Searcher 参数（`字段-op` / `字段-0…`），由 `search/page` 承载。
  * 后端解析不出数据库列的字段会被静默忽略，所以计算列（URN、权限数、登录时长）不要声明 `filter`。
+ *
+ * 列表的筛选参数一律随分页请求发给后端（`specColumnFilterParams`），页面上不要再用
+ * `filterRowsByColumnFilters` 过滤一页数据 —— 那样只能筛当前页，`total` 也会说谎。
+ * `filterRowsByColumnFilters` 只服务于「不分页的全量快照」视图（统计卡片、下拉候选）。
  */
 
 import type { PageQuery } from "@/lib/api-types";
