@@ -10,9 +10,13 @@
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
+  /* 自适应宽度：容器比 minWidth 宽时按列宽比例撑满，不留右侧空白。 */
+  width: 100%;
 }
 .spec-th {
-  position: relative;
+  /* 滚动时列名行固定（固定列名行规范）：sticky 与固定列共用 top/left 两个偏移。 */
+  position: sticky;
+  top: 0;
   height: 36px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--color-line);
@@ -51,6 +55,16 @@ thead .spec-sticky-left,
 thead .spec-sticky-right {
   z-index: 5;
   background: var(--color-sunken);
+}
+/* 表头阴影：横向滚动脏边与固定列名行之间留一条分隔，避免内容“贴”在表头下。 */
+.spec-head .spec-th {
+  box-shadow: 0 1px 0 var(--color-line);
+}
+.spec-head .spec-sticky-left {
+  box-shadow: 1px 0 0 var(--color-line), 0 1px 0 var(--color-line);
+}
+.spec-head .spec-sticky-right {
+  box-shadow: -1px 0 0 var(--color-line), 0 1px 0 var(--color-line);
 }
 .spec-row:hover .spec-sticky-left,
 .spec-row:hover .spec-sticky-right {

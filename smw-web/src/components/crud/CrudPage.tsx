@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type { CSSProperties, FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, Plus, SquarePen, Trash2, X } from "lucide-react";
 import { crudApi } from "@/lib/crud-api";
@@ -13,6 +13,7 @@ import { TabBar } from "@/components/ui/tabs";
 import { Modal, useToast } from "@/components/ui/overlay";
 import { OptionButtons } from "@/components/ui/OptionButtons";
 import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
+import { ResizeHandle, usePaneSize } from "@/components/ui/split-pane";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { readTablePrefs, writeTablePrefs, type TablePrefs } from "./table-prefs";
 import { formatOrderBy, toSnakeCase } from "./column-sort";
@@ -180,7 +181,14 @@ interface CrudPageProps<T extends { id: string }> {
    * 表单本体已提交完成；这里失败不应把用户挡在已关闭的弹窗里，调用方自行提示。
    */
   afterCreate?: (values: FormValues, created: T) => void | Promise<void>;
+  /**
+   * 行内主操作（编辑/删除之前的直接按钮）。
+   * 次级操作一律走 {@link rowMore}：操作列的「更多」必须是整列的最后一个，不能被
+   * 编辑/删除挤到中间。
+   */
   rowActions?: (row: T, helpers: CrudRowHelpers<T>) => ReactNode;
+  /** 行内次级操作，渲染成操作列末尾的「更多」内容（通常是一个 `RowActionsMenu`）。 */
+  rowMore?: (row: T, helpers: CrudRowHelpers<T>) => ReactNode;
   emptyDescription?: string;
   /**
    * 左侧分组栏：菜单按应用、权限按权限分组……
@@ -389,6 +397,7 @@ export function CrudPage<T extends { id: string }>({
   toPayload,
   afterCreate,
   rowActions,
+  rowMore,
   emptyDescription,
   scope,
   filters,
@@ -482,6 +491,23 @@ export function CrudPage<T extends { id: string }>({
   const requiredFilterFields = useMemo(
     () => new Set(fields.filter((field) => field.required).map((field) => toSnakeCase(field.name))),
     [fields],
+  );
+  /**
+   * 已经在表头列筛选声明的字段（数据库列名）：搜索行不再重复给同一个条件。
+   * 用户要求「能列过滤的条件就放在列过滤」，两个入口并存只会让人猜哪个生效。
+   */
+  const columnFilterKeys = useMemo(
+    () => new Set(columns.filter((column) => column.filter).map((column) => toSnakeCase(column.key))),
+    [columns],
+  );
+  /** 搜索行要渲染的筛选控件（去掉关键字声明与已由列筛选接管的字段）。 */
+  const barFilters = useMemo(
+    () =>
+      (filters ?? []).filter(
+        (def): def is Exclude<CrudFilterDef, { type: "keyword" }> =>
+          def.type !== "keyword" && !columnFilterKeys.has(toSnakeCase(def.name)),
+      ),
+    [filters, columnFilterKeys],
   );
   // 列筛选与筛选行走同一套 `字段-op` 参数：合并时列筛选在后，同名参数以列筛选为准。
   const columnFilterParams = useMemo(
@@ -731,7 +757,7 @@ export function CrudPage<T extends { id: string }>({
   const businessColumns = columns.filter((column) => !column.toggle);
   const regularColumns = businessColumns;
   const toggleColumns = columns.filter((column) => column.toggle);
-  const showActions = canEdit || canDelete || Boolean(rowActions);
+  const showActions = canEdit || canDelete || Boolean(rowActions) || Boolean(rowMore);
 
   /** 单元格渲染顺序与表头一致；附带的固定信息由列在渲染序列中的位置决定。 */
 
@@ -1324,10 +1350,24 @@ export function CrudPage<T extends { id: string }>({
               <Trash2 size={14} />
             </button>
           )}
+          {/* 「更多」固定在操作列最末，位置不随页面自定义操作数量漂移。 */}
+          {rowMore?.(row, {
+            reload,
+            openCreate,
+            setFilter: updateFilter,
+            setScope: selectScope,
+            remove,
+            canCreate,
+          })}
         </div>
       ),
     });
   }
+
+  // 左右结构的隔离栏：分组栏与详情栏各自记住宽度，双击手柄回到默认值。
+  const scopePane = usePaneSize({ storageKey: `${prefix}-scope-width`, initial: 224, min: 160, max: 420 });
+  const sidePane = usePaneSize({ storageKey: `${prefix}-side-width`, initial: 224, min: 160, max: 420 });
+  const splitLayout = showScope || Boolean(sidePanel);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -1361,16 +1401,37 @@ export function CrudPage<T extends { id: string }>({
         />
       )}
 
-      <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-4", (showScope || Boolean(sidePanel)) && "lg:flex-row")}>
+      <div
+        className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-4", splitLayout && "lg:flex-row lg:gap-0")}
+        style={splitLayout ? ({ "--scope-w": `${scopePane.size}px`, "--side-w": `${sidePane.size}px` } as CSSProperties) : undefined}
+      >
         {showScope && scope && (
-          <ScopePanel
-            scope={scope}
-            selected={effectiveScope}
-            onSelect={selectScope}
-            className="lg:w-[224px] lg:shrink-0"
-          />
+          <>
+            <ScopePanel
+              scope={scope}
+              selected={effectiveScope}
+              onSelect={selectScope}
+              className="lg:w-[var(--scope-w)] lg:shrink-0"
+            />
+            <ResizeHandle
+              className="lg:mx-2"
+              label="调整分组栏宽度"
+              onResize={(delta) => scopePane.setSize((current) => current + delta)}
+              onReset={scopePane.reset}
+            />
+          </>
         )}
-        {sidePanel}
+        {sidePanel && (
+          <>
+            <div className="flex min-h-0 flex-col lg:w-[var(--side-w)] lg:shrink-0">{sidePanel}</div>
+            <ResizeHandle
+              className="lg:mx-2"
+              label="调整详情栏宽度"
+              onResize={(delta) => sidePane.setSize((current) => current + delta)}
+              onReset={sidePane.reset}
+            />
+          </>
+        )}
         <section
           aria-label={`${title}表格`}
           className={cn(
@@ -1393,10 +1454,9 @@ export function CrudPage<T extends { id: string }>({
                 className="w-[240px] shrink-0"
               />
 
-              {/* 扩展筛选器：select / boolean / date-range / entity 均由 schema 驱动 */}
-              {filters
-                ?.filter((f) => f.type !== "keyword")
-                .map((def) => (
+              {/* 扩展筛选器：select / boolean / date-range / entity 均由 schema 驱动。
+                  同一字段已在表头列筛选声明的，这里不再重复渲染——条件只留一个入口。 */}
+              {barFilters.map((def) => (
                   <FilterControl
                     key={def.name}
                     def={def}
@@ -1404,7 +1464,7 @@ export function CrudPage<T extends { id: string }>({
                     prefix={prefix}
                     onChange={(value) => updateFilter(def.name, value)}
                   />
-                ))}
+              ))}
 
               {filterBarExtra}
 
@@ -1435,6 +1495,15 @@ export function CrudPage<T extends { id: string }>({
             </div>
 
             <div className="flex shrink-0 items-center gap-2.5 border-l border-line/70 pl-3">
+              {/* 树表展开/收缩属于表格视图操作，固定在右侧工具栏的左部。 */}
+              {isTreeTable && allTreeKeys.length > 0 && (
+                <TreeExpandControls
+                  allExpanded={allTreeOpen}
+                  allCollapsed={allTreeClosed}
+                  onExpandAll={expandAllTree}
+                  onCollapseAll={collapseAllTree}
+                />
+              )}
               {columnSort && (
                 <button
                   type="button"
@@ -1449,14 +1518,6 @@ export function CrudPage<T extends { id: string }>({
                   </span>
                   <X size={10} className="shrink-0 opacity-60" />
                 </button>
-              )}
-              {isTreeTable && allTreeKeys.length > 0 && (
-                <TreeExpandControls
-                  allExpanded={allTreeOpen}
-                  allCollapsed={allTreeClosed}
-                  onExpandAll={expandAllTree}
-                  onCollapseAll={collapseAllTree}
-                />
               )}
             </div>
           </div>

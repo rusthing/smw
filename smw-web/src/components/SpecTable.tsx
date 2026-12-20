@@ -13,11 +13,27 @@
  * 例外只有一种：**没有分页器的全量快照**（仪表盘统计、下拉候选、字号/字典这类
  * 天然小表）。那种视图可以本地筛，但要说清它是快照而不是列表；选择器
  * （`picker/ManagedPicker`）属于候选集合，不在列表口径内。
+ *
+ * ## 列表页布局规范（各端一致，不要在页面里另立一套）
+ *
+ * 1. **固定列名行**：表头吸顶（`position: sticky; top: 0`），纵向滚动时列名行不跟着走。
+ * 2. **自适应宽度**：`.spec-table{width:100%}`，容器比 `minWidth` 宽时按列宽比例撑满，
+ *    不在右侧留一块空白；容器更窄时才出现横向滚动 + 固定列。
+ * 3. **工具栏**：搜索/筛选条与表格工具同一行，条件靠左可横向滚动，工具靠右常驻。
+ *    工具一律图标按钮 + `aria-label`，不再用下拉（密度三档是图标分段按钮）。
+ * 4. **树表展开/收缩**放在右侧工具栏的**左部**，与列排序条件、列设置同一组。
+ * 5. **列过滤优先**：能在表头列筛选里表达的条件，就不要再在搜索行重复给一个控件
+ *    ——`CrudPage` 会自动跳过同名字段（见 `barFilters`）。
+ * 6. **操作列**：主操作（`rowActions`，直接按钮）→ 编辑 → 删除 →「更多」
+ *    （`rowMore`，`RowActionsMenu`）。「更多」永远是最后一颗，页面不得把它塞进
+ *    `rowActions`。
+ * 7. **左右 / 上下结构**中间要有可拖动隔离栏，见 `ui/split-pane`：尺寸持久化、
+ *    双击复位、聚焦后方向键微调。
  */
 import {
   Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode,
 } from "react";
-import { ChevronDown, ChevronRight, Columns3, Maximize2, Minimize2, RefreshCw } from "lucide-react";
+import { AlignJustify, ChevronDown, ChevronRight, Columns3, List, Maximize2, Minimize2, RefreshCw, Rows3 } from "lucide-react";
 import { Button, EmptyState, LoadingBlock } from "@/components/ui/primitives";
 import type { ColumnType, TablePaginationConfig, TableProps } from "./table-types";
 import {
@@ -37,6 +53,12 @@ export const MIN_WIDTH = 72;
 export const MAX_WIDTH = 720;
 
 export type Density = "small" | "middle" | "default";
+/** 表格密度三档：图标 + 文案同源，工具栏与提示语不会各说一套。 */
+const DENSITY_ITEMS: Array<{ value: Density; label: string; icon: typeof List }> = [
+  { value: "small", label: "紧凑", icon: List },
+  { value: "middle", label: "中等", icon: AlignJustify },
+  { value: "default", label: "宽松", icon: Rows3 },
+];
 /** 列偏好：隐藏列、列宽、密度三件套，本地与服务端两种存法共用一份结构。 */
 export interface SpecPrefs {
   hidden?: string[];
@@ -549,11 +571,25 @@ export function SpecTable<T extends object>({
             </div>
           )}
           {tools.includes("density") && (
-            <select aria-label="表格密度" value={density} className="h-7 rounded-md border border-line bg-surface px-1 text-[11.5px]" onChange={(event) => {
-              applyDensity(event.target.value as Density);
-            }}>
-              <option value="small">紧凑</option><option value="middle">中等</option><option value="default">宽松</option>
-            </select>
+            // 密度三档用图标分段按钮：下拉要多两次点击，且字形宽度随系统字体漂移。
+            <div role="group" aria-label="表格密度" className="flex items-center rounded-md border border-line">
+              {DENSITY_ITEMS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-label={`表格密度：${item.label}`}
+                  aria-pressed={density === item.value}
+                  title={`表格密度：${item.label}`}
+                  onClick={() => applyDensity(item.value)}
+                  className={cn(
+                    "inline-flex size-7 items-center justify-center text-muted transition-colors first:rounded-l-md last:rounded-r-md hover:text-ink",
+                    density === item.value ? "bg-accent-soft text-accent-strong" : "hover:bg-sunken",
+                  )}
+                >
+                  <item.icon size={13} />
+                </button>
+              ))}
+            </div>
           )}
           {tools.includes("fullscreen") && (
             <Button size="xs" variant="ghost" aria-label={fullscreen ? "退出全屏" : "全屏"} title={fullscreen ? "退出全屏" : "全屏"} icon={fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />} onClick={() => setFullscreen((value) => !value)} />

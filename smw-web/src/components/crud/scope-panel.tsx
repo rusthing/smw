@@ -58,7 +58,7 @@ export function ScopePanel({
     });
   return (
     <aside
-      className={cn("flex flex-col overflow-hidden rounded-[14px] border border-line bg-surface shadow-panel", className)}
+      className={cn("flex w-full flex-col overflow-hidden rounded-[14px] border border-line bg-surface shadow-panel", className)}
       aria-label={scope.title}
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
