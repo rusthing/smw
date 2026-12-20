@@ -20,6 +20,12 @@ const manifestPath = resolve(master, "frontend-kit.json");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 const lockPath = resolve(master, "frontend-kit.lock.json");
 
+/** 任何 profile 都必须具备的构建底座（共享元件本身离不开 React/Tailwind/TS）。 */
+const CORE_DEPS = new Set([
+  "react", "react-dom", "typescript", "vite", "vitest",
+  "tailwindcss", "@tailwindcss/vite", "@vitejs/plugin-react", "@types/react", "@types/react-dom",
+]);
+
 const args = process.argv.slice(2);
 const command = args[0] ?? "check";
 const option = (name) => {
@@ -44,11 +50,16 @@ function targetDir() {
   return master;
 }
 
-function checkDependencies(target) {
+function checkDependencies(target, profile = "full") {
   const pkgPath = resolve(target, "package.json");
   if (!existsSync(pkgPath)) return [`缺少 package.json：${pkgPath}`];
   const pkg = readJson(pkgPath);
   const problems = [];
+  // components profile 只承载共享元件：不要求路由、数据请求这类业务依赖，
+  // 但共享元件自身用到的库（见 manifest.profileDependencies）必须齐。
+  const profileDeps = new Set(manifest.profileDependencies?.[profile] ?? []);
+  const allowed = (name) =>
+    profile === "full" || profileDeps.has(name) || CORE_DEPS.has(name);
   if (!manifest.packageManager) {
     problems.push("frontend-kit.json 缺少 packageManager 基线");
   } else if (pkg.packageManager !== manifest.packageManager) {
@@ -59,6 +70,7 @@ function checkDependencies(target) {
     ["devDependencies", manifest.devDependencies],
   ]) {
     for (const [name, range] of Object.entries(required)) {
+      if (!allowed(name)) continue;
       const actual = pkg[section]?.[name];
       if (!actual) {
         problems.push(`${section}.${name} 缺失（基线 ${range}）`);
@@ -88,6 +100,18 @@ function sourceHashes() {
     hashes[file] = digest(readFileSync(path, "utf8"));
   }
   return hashes;
+}
+
+/** 各 profile 同步哪些文件：full 全量、contracts 只同步契约、components 只同步共享元件。 */
+function filesFor(profile) {
+  if (profile === "contracts") return manifest.contractFiles;
+  if (profile === "components") return manifest.componentFiles ?? [];
+  return manifest.files;
+}
+
+/** 受管文件必须来自对应清单，写错要报出来，避免「同步了不该同步的文件」。 */
+function allowedFor(profile) {
+  return new Set([...filesFor(profile), ...Object.keys(manifest.optionalFiles ?? {})]);
 }
 
 function appCodeFor(target) {
@@ -173,7 +197,7 @@ function checkTarget(target, { write = false } = {}) {
   const targetLock = existsSync(resolve(target, "frontend-kit.lock.json"))
     ? readJson(resolve(target, "frontend-kit.lock.json"))
     : null;
-  if (targetLock?.profile && !["contracts", "full"].includes(targetLock.profile)) {
+  if (targetLock?.profile && !["contracts", "full", "components"].includes(targetLock.profile)) {
     problems.push(`frontend-kit.lock.json 的 profile 无效：${targetLock.profile}`);
   }
   const appCode = appCodeFor(target);
@@ -185,7 +209,7 @@ function checkTarget(target, { write = false } = {}) {
   for (const file of dropped) {
     if (!manifest.files.includes(file)) problems.push(`dropFiles 列了不在受管清单里的文件：${file}`);
   }
-  const files = (profile === "contracts" ? manifest.contractFiles : manifest.files).filter((file) => !dropped.has(file));
+  const files = filesFor(profile).filter((file) => !dropped.has(file));
   const optionalEntries = profile === "full" ? Object.entries(manifest.optionalFiles ?? {}) : [];
   const appConfigPath = resolve(target, "src/app.config.ts");
   const customShell = existsSync(appConfigPath) &&
@@ -279,7 +303,9 @@ function checkTarget(target, { write = false } = {}) {
       flag("--approve-overrides"),
     );
   }
-  if (profile === "full") problems.push(...checkDependencies(target).map((item) => `依赖/脚本 ${item}`));
+  if (profile === "full" || profile === "components") {
+    problems.push(...checkDependencies(target, profile).map((item) => `依赖/脚本 ${item}`));
+  }
   return { relative, problems, changed };
 }
 
@@ -315,7 +341,7 @@ function approveTarget(target) {
     target,
     appCode,
     profile,
-    (profile === "contracts" ? manifest.contractFiles : manifest.files).filter((file) => !dropped.has(file)),
+    filesFor(profile).filter((file) => !dropped.has(file)),
     overrides,
   );
 }

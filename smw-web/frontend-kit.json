@@ -93,6 +93,7 @@
     "src/lib/dayjs.test.ts",
     "src/lib/dayjs.ts",
     "src/lib/http.ts",
+    "src/lib/kit-scope.ts",
     "src/lib/perm-subject.ts",
     "src/lib/shell.test.ts",
     "src/lib/shell.ts",
@@ -138,7 +139,8 @@
   ],
   "profiles": {
     "full": "同步 files + optionalFiles + 依赖检查，适用于 adm/jobx 及完成组件 API 对齐的端",
-    "contracts": "只同步 contractFiles 与依赖检查；现有 UI/HTTP/AppShell 由各端保留，行为规范通过专项任务验收"
+    "contracts": "只同步 contractFiles 与依赖检查；现有 UI/HTTP/AppShell 由各端保留，行为规范通过专项任务验收",
+    "components": "只同步共享 UI 元件、日期/表单内核、SpecTable 与列筛选、通用 lib 与 hash 工具；不同步认证、HTTP 客户端、AppShell 与业务接口。适用于保留自有外壳/桌面与接口层的端（uiam 联邦桌面宿主）"
   },
   "contractFiles": [
     "src/lib/adm-contract.ts",
@@ -154,8 +156,8 @@
     {
       "app": "uiam",
       "owner": "uiam-web",
-      "reason": "联邦宿主与 macOS 风格桌面，保留独立布局和工具链，只遵守宿主契约",
-      "review": "新增/修改 remote 加载、主题、路由历史或会话逻辑时"
+      "reason": "联邦宿主与 macOS 桌面外壳（窗口/程序坞/控制中心）保留独立布局与工具链，但通用元件（表单、弹层、日期区间、SpecTable/列筛选）必须从 frontend-kit 取，不得再维护第二套",
+      "review": "新增/修改 remote 加载、主题、路由历史、会话逻辑，或再次引入自维护通用元件时"
     },
     {
       "app": "all-specialized",
@@ -163,6 +165,58 @@
       "reason": "地图、拓扑、向导、规则构建器、导入预览等专用页面可保留领域组件，但外壳、请求、会话和通用表格必须遵守 kit",
       "review": "新增第二套通用组件或应用壳时"
     }
+  ],
+  "profileDependencies": {
+    "components": [
+      "lucide-react"
+    ]
+  },
+  "componentFiles": [
+    "scripts/frontend-kit.mjs",
+    "src/components/SpecTable.tsx",
+    "src/components/crud/cells.test.ts",
+    "src/components/crud/cells.tsx",
+    "src/components/crud/column-filter-panel.tsx",
+    "src/components/crud/column-filter.test.ts",
+    "src/components/crud/column-filter.ts",
+    "src/components/crud/column-sort.test.ts",
+    "src/components/crud/column-sort.ts",
+    "src/components/crud/fields.test.ts",
+    "src/components/crud/fields.ts",
+    "src/components/crud/filters.test.ts",
+    "src/components/crud/filters.ts",
+    "src/components/crud/sort.test.ts",
+    "src/components/crud/sort.ts",
+    "src/components/crud/table-prefs.test.ts",
+    "src/components/crud/table-prefs.ts",
+    "src/components/crud/table-states.test.ts",
+    "src/components/spec-column-filter.test.tsx",
+    "src/components/table-types.ts",
+    "src/components/ui/OptionButtons.tsx",
+    "src/components/ui/accordion.tsx",
+    "src/components/ui/audit-password.tsx",
+    "src/components/ui/compat.tsx",
+    "src/components/ui/date-range-picker.tsx",
+    "src/components/ui/date-time-input.tsx",
+    "src/components/ui/description-list.tsx",
+    "src/components/ui/form.test.tsx",
+    "src/components/ui/form.tsx",
+    "src/components/ui/overlay.tsx",
+    "src/components/ui/primitives.tsx",
+    "src/components/ui/row-actions-menu.tsx",
+    "src/components/ui/tabs.tsx",
+    "src/components/ui/timeline.tsx",
+    "src/components/ui/tree-expand-controls.tsx",
+    "src/lib/api-types.ts",
+    "src/lib/color.test.ts",
+    "src/lib/color.ts",
+    "src/lib/date-range.test.ts",
+    "src/lib/date-range.ts",
+    "src/lib/dayjs.test.ts",
+    "src/lib/dayjs.ts",
+    "src/lib/kit-scope.ts",
+    "src/lib/utils.ts",
+    "src/styles/spec-table.css"
   ],
   "app": "smw",
   "standalone": true,

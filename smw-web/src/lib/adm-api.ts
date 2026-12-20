@@ -6,6 +6,7 @@
  * `authApi` 与 `AdmApiError` 是各端历史调用名，保留以兼容旧 import。
  */
 
+import { setAuditPasswordVerifier } from "@/components/ui/audit-password";
 import { AUTH_BASE, authHeaders, handleUnauthorized } from "@/lib/auth-core";
 import { ApiError, request, type RequestOptions } from "@/lib/http";
 import { sm3 } from "@/lib/sm3";
@@ -105,3 +106,6 @@ export async function admFetch(path: string, init: RequestInit = {}): Promise<Re
   if (response.status === 401) handleUnauthorized();
   return response;
 }
+
+/** 审核口令的校验实现属于 adm 账户域：在这里一次性注册给宿主无关的 UI 元件。 */
+setAuditPasswordVerifier(verifyAuditPassword);

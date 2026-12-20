@@ -21,6 +21,10 @@
  */
 
 import { appConfig } from "@/app.config";
+import { registerAppScopeClass } from "@/lib/kit-scope";
+
+// 元件层（弹层门户）需要端作用域类名，但元件不能 import app.config（不是每个 profile 都有）
+registerAppScopeClass(appConfig.scopeClass);
 
 export type ShellKind = "standalone" | "federation";
 

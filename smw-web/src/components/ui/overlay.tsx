@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
-import { appConfig } from "@/app.config";
+import { appScopeClass } from "@/lib/kit-scope";
 import { Button } from "@/components/ui/primitives";
 import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import { AuditPasswordField, verifyAuditPassword } from "@/components/ui/audit-password";
@@ -26,13 +26,32 @@ export function setOverlayPortalHost(host: HTMLElement | null) {
   portalHost = host;
 }
 
+/**
+ * 弹层容器的类名：有作用域登记时带端自己的作用域类，否则只留标识类。
+ *
+ * `components` profile 的端（桌面宿主）没有 `app.config`，Tailwind 也是全局的，
+ * 不需要作用域类；此时按"无作用域"降级，不会拼出 `.:not(...)` 这种非法选择器。
+ */
+function portalClassName(): string {
+  const scope = appScopeClass();
+  return scope ? `${scope} adm-overlay-portal` : "adm-overlay-portal";
+}
+
+/** 找页面根：有作用域时找该作用域的节点，否则退回 `#root`（宿主页的挂载点）。 */
+function pageRootElement(): Element | null {
+  const scope = appScopeClass();
+  return scope
+    ? document.querySelector(`.${scope}:not(.adm-overlay-portal)`)
+    : document.getElementById("root");
+}
+
 export function overlayPortalTarget(): HTMLElement {
   if (portalHost) return portalHost;
   if (!portalRoot) {
     portalRoot = document.createElement("div");
-    portalRoot.className = `${appConfig.scopeClass} adm-overlay-portal`;
+    portalRoot.className = portalClassName();
   }
-  const pageRoot = document.querySelector(`.${appConfig.scopeClass}:not(.adm-overlay-portal)`);
+  const pageRoot = pageRootElement();
   const theme = pageRoot?.getAttribute("data-theme");
   if (theme) portalRoot.setAttribute("data-theme", theme);
   else portalRoot.removeAttribute("data-theme");
