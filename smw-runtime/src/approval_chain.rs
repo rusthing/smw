@@ -13,7 +13,6 @@ use smw_api::mo::{smw_audit_log, smw_instance, smw_task, smw_task_subject};
 
 use crate::actor::ActorContext;
 use crate::error::WorkflowError;
-use crate::redaction::redact_json;
 use crate::task_ops::subject_kind_name;
 use crate::task_runtime::{TASK_CLAIMED, TASK_COMPLETED, TASK_PENDING, TASK_REJECTED};
 
@@ -79,10 +78,11 @@ fn task_node(
             )
         })
         .collect();
-    let mut form = task.form_data_json.clone().unwrap_or(Value::Null);
-    if form.is_object() && !sensitive_paths.is_empty() {
-        redact_json(&mut form, sensitive_paths);
-    }
+    // 审批链是业务视角：能打开这条链路的人（发起人、各环节办理人、当前主体、管理员）
+    // 就是来审这张单子的人，节点表单必须原值呈现，否则审批无从判断。`sensitive_paths`
+    // 只约束观测面（命令请求存档、审计 before/after/detail）。
+    let form = task.form_data_json.clone().unwrap_or(Value::Null);
+    let _ = sensitive_paths;
     let at_ms = task
         .handled_ms
         .or(task.claimed_ms)
@@ -379,7 +379,9 @@ mod tests {
     }
 
     #[test]
-    fn sensitive_paths_redact_task_forms_only() {
+    fn sensitive_paths_do_not_mask_business_forms() {
+        // 审批链给的是业务事实：脱敏只留在观测面（命令存档、审计），
+        // 否则审批人打开链路看到的是星号，等于无法审批。
         let chain = build_chain(
             &instance(),
             &[task(1, "applicant_task", TASK_COMPLETED, Some(1_100))],
@@ -388,7 +390,7 @@ mod tests {
             &["days_confirmed".to_string()],
         );
         let node = &chain["nodes"][1];
-        assert_eq!(node["form"]["days_confirmed"], "***");
+        assert_eq!(node["form"]["days_confirmed"], 5);
         assert_eq!(node["form"]["opinion"], "同意");
     }
 
