@@ -11,7 +11,11 @@ import type {
 } from '../api/types';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import {
+  SpecTable, specColumnFilterParams, type SpecColumn,
+} from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
+import type { PageQuery } from '../lib/api-types';
 import { useLiveQuery } from '../components/query/useLiveQuery';
 import SchemaForm from '../components/form/SchemaForm';
 import DelegateRulesPanel from './DelegateRulesPanel';
@@ -94,8 +98,6 @@ interface OperationValues {
 
 interface LoadOverrides {
   status?: TaskStatusFilter;
-  process_key?: string;
-  business_key?: string;
 }
 
 type TaskLike = TaskSummary | TaskDetail['task'];
@@ -170,8 +172,9 @@ export default function TasksPage() {
   const [operationForm] = useForm<OperationValues>();
   const [appCode, setAppCode] = useState(() => readAppCode(APP_CODE_KEY));
   const [status, setStatus] = useState<TaskStatusFilter>('candidate');
-  const [processKey, setProcessKey] = useState<string>();
-  const [businessKey, setBusinessKey] = useState<string>();
+  // 表头列筛选：流程标识 / 业务键 / 状态都从筛选控件搬到表头漏斗
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const [columnParams, setColumnParams] = useState<PageQuery>({});
   const [offset, setOffset] = useState(0);
   const [rows, setRows] = useState<TaskSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -231,23 +234,18 @@ export default function TasksPage() {
       return;
     }
     const nextStatus = overrides.status ?? status;
-    const nextProcessKey = 'process_key' in overrides ? overrides.process_key : processKey;
-    const nextBusinessKey = 'business_key' in overrides ? overrides.business_key : businessKey;
     setAppCode(targetApp);
     setStatus(nextStatus);
-    setProcessKey(nextProcessKey);
-    setBusinessKey(nextBusinessKey);
     const requestId = ++listRequest.current;
     setLoading(true);
     setError(undefined);
     try {
       const page = await taskApi.page({
+        ...columnParams,
         app_code: targetApp,
         status: nextStatus,
-        process_key: nextProcessKey,
-        business_key: nextBusinessKey,
-        limit: PAGE_SIZE,
-        offset: nextOffset,
+        _page: Math.floor(nextOffset / PAGE_SIZE) + 1,
+        _size: PAGE_SIZE,
       });
       if (requestId === listRequest.current) {
         rememberAppCode(APP_CODE_KEY, targetApp);
@@ -259,7 +257,7 @@ export default function TasksPage() {
     } finally {
       if (requestId === listRequest.current) setLoading(false);
     }
-  }, [appCode, businessKey, processKey, queryForm, status]);
+  }, [appCode, columnParams, status]);
 
   useEffect(() => { void load(0); }, []); // 首次加载；后续由查询和分页触发。
 
@@ -601,11 +599,7 @@ export default function TasksPage() {
   const liveQuery = useLiveQuery(() => query());
 
   const query = () => {
-    const values = queryForm.getFieldsValue();
-    void load(0, {
-      process_key: values.process_key?.trim() || undefined,
-      business_key: values.business_key?.trim() || undefined,
-    });
+    void load(0);
   };
 
   const currentTask = detail?.task ?? drawerTask;
@@ -617,23 +611,54 @@ export default function TasksPage() {
       title: '任务',
       dataIndex: 'task_name',
       width: 180,
+      // 列名是 `task_name`，按 `name` 发后端不会认
+      filter: { field: 'task_name', type: 'text', placeholder: '任务名' },
       render: (_, task) => <div className="flex flex-col gap-2">
         <a onClick={() => void openDetail(task)} className="text-accent hover:underline">{taskName(task)}</a>
         <span className="text-muted smw-task-id">#{task.id} · 第 {task.round_no} 轮</span>
       </div>,
     },
-    { key: 'process', title: '流程 / 状态', width: 190, render: (_, task) => <div className="flex flex-col gap-2">
-      <span>{task.process_key}</span>
-      <Badge tone="neutral">{TASK_STATUS[task.status]?.text ?? task.status}</Badge>
-    </div> },
-    { key: 'businessKey', title: '业务键', dataIndex: 'business_key', ellipsis: true, render: (value?: string) => value || '-' },
-    { key: 'mode', title: '办理模式', dataIndex: 'task_mode', width: 100, render: (value: string) => value || '-' },
-    { key: 'assignee', title: '签收人', dataIndex: 'assignee_id', width: 110, render: (value?: string) => value || '-' },
+    {
+      key: 'process',
+      title: '流程',
+      dataIndex: 'process_key',
+      width: 150,
+      filter: { field: 'process_key', type: 'text', exact: true, placeholder: '流程标识' },
+      render: (value: string) => value,
+    },
+    {
+      key: 'status',
+      title: '状态',
+      dataIndex: 'status',
+      width: 110,
+      // 列名是 `task_status`
+      filter: {
+        field: 'task_status', type: 'number', required: true,
+        options: Object.entries(TASK_STATUS).map(([value, meta]) => ({ value, label: meta.text })),
+      },
+      render: (status: number) => <Badge tone="neutral">{TASK_STATUS[status]?.text ?? status}</Badge>,
+    },
+    {
+      key: 'businessKey', title: '业务键', dataIndex: 'business_key', ellipsis: true,
+      filter: { field: 'business_key', type: 'text', exact: true, placeholder: '业务键' },
+      render: (value?: string) => value || '-',
+    },
+    {
+      key: 'mode', title: '办理模式', dataIndex: 'task_mode', width: 100,
+      filter: { field: 'task_mode', type: 'number', required: true },
+      render: (value: string) => value || '-',
+    },
+    {
+      key: 'assignee', title: '签收人', dataIndex: 'assignee_id', width: 110,
+      filter: { field: 'assignee_id', type: 'id', placeholder: '签收人 ID' },
+      render: (value?: string) => value || '-',
+    },
     {
       key: 'due',
       title: '到期时间',
       dataIndex: 'due_ms',
       width: 175,
+      filter: { field: 'due_ms', type: 'datetime', precision: 'datetime' },
       render: (value?: number) => {
         const overdue = !!value && value < Date.now();
         return <span>
@@ -676,6 +701,13 @@ export default function TasksPage() {
     } },
   ];
 
+  // 列筛选变化即回第一页重查；参数现算，避免把 columns 放进 effect 依赖
+  const onColumnFiltersChange = (next: ColumnFilterValues) => {
+    setColumnFilters(next);
+    setColumnParams(specColumnFilterParams(columns, next));
+    void load(0);
+  };
+
   return (
     <div className="flex flex-col gap-2" style={ { width: '100%' } }>
       <Panel>
@@ -683,8 +715,6 @@ export default function TasksPage() {
           <Form.Item name="app_code" label="应用域" rules={[{ required: true, message: '请输入应用域' }]}>
             <Input placeholder="demo"/>
           </Form.Item>
-          <Form.Item name="process_key" label="流程标识"><Input placeholder="精确匹配"/></Form.Item>
-          <Form.Item name="business_key" label="业务键"><Input placeholder="精确匹配"/></Form.Item>
         </Form>
         <div className="smw-task-filter">
           <span className="text-muted">任务范围</span>
@@ -710,6 +740,8 @@ export default function TasksPage() {
         </div>}>
         <SpecTable<TaskSummary>
           pageKey="smw-tasks"
+          columnFilters={columnFilters}
+          onColumnFiltersChange={onColumnFiltersChange}
           rowKey="id"
           columns={columns}
           dataSource={rows}

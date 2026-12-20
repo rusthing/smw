@@ -15,8 +15,8 @@ use crate::web::ctrl::{
     retention_report, retry_job, retry_link_result, return_targets, return_task, revoke_app_grant,
     revoke_delegate_rule, revoke_subprocess_grant, save_app_grant, save_delegate_rule,
     save_draft_definition, save_endpoint, save_subprocess_grant, send_event,
-    search_definitions, search_instances, search_my_instances, set_definition_enabled,
-    set_endpoint_enabled,
+    search_definitions, search_inbox, search_instances, search_my_instances, search_tasks,
+    set_definition_enabled, set_endpoint_enabled,
     skip_compensation, skip_job, start_instance, subprocess_grant_page, suspend_instance,
     task_detail, terminate_instance, todo_page, transfer_task, trial_definition, unclaim_task,
     unstick_instance, validate_definition,
@@ -158,6 +158,14 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     RouteSpec {
         method: "GET",
         template: "/smw/task/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/task/search/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/inbox/search/page",
     },
     RouteSpec {
         method: "GET",
@@ -357,6 +365,8 @@ static SMW_ROUTES: fn() -> Router = || {
         )
         .route("/smw/inspection/page", get(inspection_page))
         .route("/smw/task/page", get(todo_page))
+        .route("/smw/task/search/page", get(search_tasks))
+        .route("/smw/inbox/search/page", get(search_inbox))
         .route("/smw/inbox/page", get(inbox_page))
         .route("/smw/inbox/counts", get(inbox_counts))
         .route("/smw/task/{id}", get(task_detail))

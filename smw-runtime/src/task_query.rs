@@ -79,6 +79,36 @@ pub async fn inbox_page<C: ConnectionTrait>(
     offset: u64,
     now_ms: i64,
 ) -> Result<Value, WorkflowError> {
+    inbox_page_filtered(
+        db,
+        app_code,
+        actor,
+        filter,
+        process_key,
+        business_key,
+        None,
+        limit,
+        offset,
+        now_ms,
+    )
+    .await
+}
+
+/// 表头列筛选版收件箱：`extra` 是列筛选翻译出来的任务条件，两路候选索引都带上它，
+/// 否则合并去重时会漏掉只在这一路命中的任务。
+#[allow(clippy::too_many_arguments)]
+pub async fn inbox_page_filtered<C: ConnectionTrait>(
+    db: &C,
+    app_code: Option<&str>,
+    actor: &ActorContext,
+    filter: TodoFilter,
+    process_key: Option<&str>,
+    business_key: Option<&str>,
+    extra: Option<&sea_orm::Condition>,
+    limit: u64,
+    offset: u64,
+    now_ms: i64,
+) -> Result<Value, WorkflowError> {
     validate_todo_offset(offset)?;
     let limit = limit.clamp(1, MAX_PAGE_SIZE);
     let fetch_limit = limit
@@ -91,7 +121,7 @@ pub async fn inbox_page<C: ConnectionTrait>(
     // 合并去重并分页后才回查当前页任务，避免 OR+EXISTS 大范围扫描和宽行排序。
     if !matches!(filter, TodoFilter::Claimed) && has_trusted_subject(actor) {
         keys.extend(
-            todo_candidate_query(app_code, actor, process_key, business_key, now_ms)
+            apply_extra(todo_candidate_query(app_code, actor, process_key, business_key, now_ms), extra)
                 .order_by_asc(smw_task::Column::DueMs)
                 .order_by_desc(smw_task::Column::CreateMs)
                 .order_by_asc(smw_task::Column::Id)
@@ -106,7 +136,7 @@ pub async fn inbox_page<C: ConnectionTrait>(
         );
     }
     keys.extend(
-        todo_assigned_query(app_code, actor, &statuses, process_key, business_key)
+        apply_extra(todo_assigned_query(app_code, actor, &statuses, process_key, business_key), extra)
             .order_by_asc(smw_task::Column::DueMs)
             .order_by_desc(smw_task::Column::CreateMs)
             .order_by_asc(smw_task::Column::Id)
@@ -199,6 +229,17 @@ pub async fn inbox_page<C: ConnectionTrait>(
 }
 
 const MAX_TODO_OFFSET: u64 = 100_000;
+
+/// 把列筛选条件并进候选查询；没有列筛选时原样返回。
+fn apply_extra(
+    query: sea_orm::Select<smw_task::Entity>,
+    extra: Option<&sea_orm::Condition>,
+) -> sea_orm::Select<smw_task::Entity> {
+    match extra {
+        Some(condition) => query.filter(condition.clone()),
+        None => query,
+    }
+}
 
 fn validate_todo_offset(offset: u64) -> Result<(), WorkflowError> {
     if offset > MAX_TODO_OFFSET {

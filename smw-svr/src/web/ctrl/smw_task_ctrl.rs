@@ -5,6 +5,7 @@ use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
 use sea_orm::{EntityTrait, TransactionTrait};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use smw_api::dto::{
     AppQuery, InboxCountsQuery, InboxQuery, TaskCompleteDto, TaskOperationDto, TaskReturnDto,
     TaskVoteDto, TodoQuery,
@@ -15,6 +16,7 @@ use smw_runtime::task_ops::{TaskCommand, TaskOperation};
 use smw_runtime::task_query::{self, TodoFilter};
 
 use crate::error::http_error;
+use crate::web::ctrl::list_search::list_search;
 
 #[utoipa::path(
     get,
@@ -46,6 +48,79 @@ pub async fn todo_page(
     .await
     .map_err(http_error)?;
     Ok(Json(Ro::success("待办查询成功".into()).extra(Some(result))))
+}
+
+/// 表头列筛选版待办：`status` 仍是候选/已签收的业务过滤，其余列走通用列筛选。
+#[utoipa::path(
+    get,
+    path = "/smw/task/search/page",
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn search_tasks(
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    search_inbox_like(headers, query, true).await
+}
+
+/// 表头列筛选版收件箱：`app_code` 可省略，省略即跨应用。
+#[utoipa::path(
+    get,
+    path = "/smw/inbox/search/page",
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn search_inbox(
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    search_inbox_like(headers, query, false).await
+}
+
+/// 两个 search 端点只差「应用域是否必填」，其余完全同一条路径。
+async fn search_inbox_like(
+    headers: HeaderMap,
+    query: HashMap<String, String>,
+    require_app: bool,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor = crate::web::auth::current_actor(&headers)
+        .await
+        .map_err(http_error)?;
+    let filter = todo_filter(query.get("status").map(String::as_str))?;
+    let app_code = query
+        .get("app_code")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    if require_app && app_code.is_none() {
+        return Err(validation("app_code_required", "缺少应用域 app_code".into()));
+    }
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let search = list_search(
+        &query,
+        &[
+            smw_api::mo::smw_task::Column::TaskName,
+            smw_api::mo::smw_task::Column::ProcessKey,
+            smw_api::mo::smw_task::Column::BusinessKey,
+        ],
+    );
+    let (page, size) = search.page_size();
+    let result = task_query::inbox_page_filtered(
+        db.as_ref(),
+        app_code.as_deref(),
+        &actor,
+        filter,
+        None,
+        None,
+        Some(&search.condition),
+        size,
+        (page - 1) * size,
+        SystemClock.now_ms(),
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(
+        Ro::success("待办查询成功".into()).extra(Some(result)),
+    ))
 }
 
 /// 跨应用收件箱：桌面端一次拿到“全部待办 + 按应用分组角标”。

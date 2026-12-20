@@ -13,14 +13,11 @@ export type TaskOperation =
   | 'remind'
   | 'return';
 
-export interface TaskPageQuery {
+/** 待办列表参数：应用域 + 候选/已签收范围 + 平台扁平列筛选与分页口径。 */
+export type TaskPageQuery = {
   app_code: string;
   status?: TaskStatusFilter;
-  process_key?: string;
-  business_key?: string;
-  limit?: number;
-  offset?: number;
-}
+} & Record<string, string | number | boolean | null | undefined>;
 
 export interface TaskOperationInput {
   app_code: string;
@@ -74,9 +71,10 @@ export const taskApi = {
   page: (query: TaskPageQuery) => {
     const params = new URLSearchParams();
     Object.entries(query).forEach(([key, value]) => {
-      if (value !== undefined && value !== '') params.set(key, String(value));
+      if (value === undefined || value === null || value === '') return;
+      params.set(key, String(value));
     });
-    return get<TaskPage>(`/smw/task/page?${params}`);
+    return get<TaskPage>(`/smw/task/search/page?${params}`);
   },
 
   detail: (appCode: string, taskId: string) => get<TaskDetail>(

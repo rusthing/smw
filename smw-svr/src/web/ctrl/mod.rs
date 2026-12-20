@@ -53,8 +53,8 @@ pub use smw_retention_ctrl::retention_report;
 pub use smw_subprocess_ctrl::retry_link_result;
 pub use smw_task_ctrl::{
     add_sign, admin_reassign, admin_return_task, claim_task, complete_task, delegate_task,
-    inbox_counts, inbox_page, remind_task, remove_sign, return_targets, return_task, task_detail,
-    todo_page, transfer_task, unclaim_task,
+    inbox_counts, inbox_page, remind_task, remove_sign, return_targets, return_task, search_inbox,
+    search_tasks, task_detail, todo_page, transfer_task, unclaim_task,
 };
 
 pub fn ensure_same_migration_request(
