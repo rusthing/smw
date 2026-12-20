@@ -749,7 +749,7 @@ export function SpecTable<T extends object>({
                   )}
                   {visible.map(({ column, key, width }, index) => {
                     const value = valueAt(record, column.dataIndex);
-                    const content = column.render ? column.render(value, record, rowIndex) : value == null ? "—" : String(value);
+                    const content = column.render ? column.render(value, record, rowIndex) : value == null ? "--" : String(value);
                     const style: CSSProperties = {
                       width,
                       left: leftOffsets[index], right: rightOffsets[index],

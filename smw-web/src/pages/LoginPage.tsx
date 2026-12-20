@@ -7,26 +7,13 @@
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { LoginShell } from "@/login/LoginShell";
-
-/** 只接受站内绝对路径：拒绝 `//host`、反斜杠变形、控制字符与 /login 自跳转 */
-function safeReturnUrl(raw: string | null): string {
-  if (
-    !raw ||
-    !raw.startsWith("/") ||
-    raw.startsWith("//") ||
-    raw.includes("\\") ||
-    /[\u0000-\u001f]/.test(raw)
-  ) {
-    return "/";
-  }
-  return raw.split(/[?#]/)[0] === "/login" ? "/" : raw;
-}
+import { resolveSelfLoginReturn } from "@/lib/login-return";
 
 export function LoginPage() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const [params] = useSearchParams();
-  const returnUrl = safeReturnUrl(params.get("returnUrl"));
+  const returnUrl = resolveSelfLoginReturn(params.get("returnUrl"));
 
   async function submit(account: string, password: string) {
     await login(account, password);

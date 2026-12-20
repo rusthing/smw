@@ -19,7 +19,7 @@ describe("StatusTag 字典驱动", () => {
   });
 
   it("空值渲染占位，不给空白格", () => {
-    expect(markup({ items: RUN_ITEMS, value: null })).toContain("—");
+    expect(markup({ items: RUN_ITEMS, value: null })).toContain("--");
     expect(markup({ items: RUN_ITEMS, value: undefined, emptyText: "无" })).toContain("无");
   });
 

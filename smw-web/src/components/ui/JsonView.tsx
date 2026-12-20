@@ -17,7 +17,7 @@ export interface JsonViewProps {
   className?: string;
 }
 
-export function JsonView({ text, emptyText = "—", maxHeight = 320, className }: JsonViewProps) {
+export function JsonView({ text, emptyText = "--", maxHeight = 320, className }: JsonViewProps) {
   if (!text) {
     return <span className="text-[12px] text-muted">{emptyText}</span>;
   }

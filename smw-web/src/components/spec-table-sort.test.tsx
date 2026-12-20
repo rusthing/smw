@@ -1,0 +1,74 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SpecTable, shouldCompactPins } from "./SpecTable";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function stubStorage(store: Record<string, string>): void {
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store[key] ?? null,
+    setItem: (key: string, value: string) => {
+      store[key] = value;
+    },
+  });
+}
+
+describe("SpecTable 列设置与列宽", () => {
+  it("列设置触发按钮暴露弹层状态与受控面板 id", () => {
+    const html = renderToStaticMarkup(createElement(SpecTable<{ id: string }>, {
+      pageKey: "column-a11y-test",
+      rowKey: "id",
+      dataSource: [],
+      columns: [{ title: "名称", dataIndex: "name" }],
+    }));
+    expect(html).toContain('aria-label="列设置"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-controls="column-a11y-test-columns"');
+  });
+
+  it("已保存的用户列宽同时作用于 col 与 th，覆盖列声明宽度", () => {
+    const store: Record<string, string> = {
+      "width-restore-test.table.widths": JSON.stringify({ name: 265 }),
+    };
+    stubStorage(store);
+    const html = renderToStaticMarkup(createElement(SpecTable<{ id: string; name: string }>, {
+      pageKey: "width-restore-test",
+      rowKey: "id",
+      dataSource: [],
+      columns: [{ title: "名称", dataIndex: "name", width: 180 }],
+    }));
+    expect(html).toContain('<col style="width:265px"/>');
+    expect(html).toContain("width:265px");
+    expect(html).not.toContain("width:180px");
+  });
+});
+
+describe("SpecTable 排序表头", () => {
+  it("仅可排序列进入 Tab 顺序并暴露排序方向", () => {
+    const html = renderToStaticMarkup(createElement(SpecTable<{ id: string }>, {
+      pageKey: "sort-semantics-test",
+      rowKey: "id",
+      dataSource: [],
+      sort: { field: "create_ms", dir: "asc" },
+      onSortChange: vi.fn(),
+      columns: [
+        { title: "创建时间", dataIndex: "createMs" },
+        { title: "详情", dataIndex: "id", sortable: false },
+      ],
+    }));
+    expect(html).toContain('aria-sort="ascending"');
+    expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+  });
+});
+
+describe("shouldCompactPins", () => {
+  it("左右固定组留不出 160px 内容区时收敛左固定列", () => {
+    expect(shouldCompactPins(100, 80, 339)).toBe(true);
+    expect(shouldCompactPins(100, 80, 340)).toBe(false);
+    expect(shouldCompactPins(56, 170, 1118)).toBe(false);
+  });
+});

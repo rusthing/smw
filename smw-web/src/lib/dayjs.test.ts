@@ -11,7 +11,7 @@ describe("dayjs 轻量实现", () => {
 
   it("空值无效且格式化回占位符", () => {
     expect(dayjs(null).isValid()).toBe(false);
-    expect(dayjs("").format("YYYY-MM-DD")).toBe("—");
+    expect(dayjs("").format("YYYY-MM-DD")).toBe("--");
   });
 
   it("add/subtract 跨月与跨年保持日历语义", () => {

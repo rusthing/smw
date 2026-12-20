@@ -978,7 +978,7 @@ export function Table<T extends object>({ columns = [], dataSource = [], rowKey,
           const value = dataKey != null ? (record as Record<string, unknown>)[String(dataKey)] : undefined;
           return <td key={String(column.key ?? column.dataIndex ?? index)}
             className="max-w-[320px] break-words border-b border-line/70 px-2.5 py-1.5 text-ink-soft">
-            {column.render ? column.render(value, record, rowIndex) : String(value ?? "—")}
+            {column.render ? column.render(value, record, rowIndex) : String(value ?? "--")}
           </td>;
         })}
       </tr>)}</tbody>

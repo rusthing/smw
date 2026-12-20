@@ -93,7 +93,7 @@ export interface StatusTagProps<T extends string | number = number> {
 export function StatusTag<T extends string | number = number>({
   items,
   value,
-  emptyText = "—",
+  emptyText = "--",
   detail,
   variant = "tag",
   className,

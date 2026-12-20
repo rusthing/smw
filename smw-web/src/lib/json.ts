@@ -11,13 +11,14 @@
  *
  * 空串返回空串（不是 `"null"`），否则表单里「留空」会变成 `null`。
  */
-export function prettyJson(text: string): string {
-  const trimmed = text.trim();
-  if (!trimmed) return text;
+export function prettyJson(text: string | null | undefined): string {
+  const source = text ?? "";
+  const trimmed = source.trim();
+  if (!trimmed) return source;
   try {
     return JSON.stringify(JSON.parse(trimmed), null, 2);
   } catch {
-    return text;
+    return source;
   }
 }
 
@@ -33,6 +34,22 @@ export function validateJson(text: string): string | null {
 }
 
 /** 是否合法 JSON（空串算合法，交给 `required` 判断非空）。 */
-export function isValidJson(text: string): boolean {
-  return validateJson(text) === null;
+export function isValidJson(text?: string | null): boolean {
+  return validateJson(text ?? "") === null;
+}
+
+/**
+ * 宽松解析：失败返回 `undefined`，由调用方决定怎么降级。
+ *
+ * 需要「失败原因」的场景用 `validateJson`；需要「原样返回」的场景用 `prettyJson`。
+ */
+export function parseJson(text?: string | null): unknown {
+  if (!text || !text.trim()) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }

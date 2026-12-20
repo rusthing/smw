@@ -193,7 +193,7 @@ export class Dayjs {
   }
 
   format(template: string = DEFAULT_FORMAT): string {
-    if (!this.isValid()) return "—";
+    if (!this.isValid()) return "--";
     if (template === "x") return String(this.ms);
     if (template === "X") return String(Math.floor(this.ms / 1000));
     const date = new Date(this.ms);
