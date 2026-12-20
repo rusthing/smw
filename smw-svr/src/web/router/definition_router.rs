@@ -16,7 +16,7 @@ use crate::web::ctrl::{
     revoke_delegate_rule, revoke_subprocess_grant, save_app_grant, save_delegate_rule,
     save_draft_definition, save_endpoint, save_subprocess_grant, send_event,
     search_audit, search_definitions, search_inbox, search_instances, search_my_instances,
-    search_tasks,
+    search_commands, search_delegates, search_endpoints, search_jobs, search_tasks,
     set_definition_enabled, set_endpoint_enabled,
     skip_compensation, skip_job, start_instance, subprocess_grant_page, suspend_instance,
     task_detail, terminate_instance, todo_page, transfer_task, trial_definition, unclaim_task,
@@ -123,6 +123,22 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     RouteSpec {
         method: "GET",
         template: "/smw/audit/search/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/job/search/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/command/search/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/delegate/search/page",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/endpoint/search/page",
     },
     RouteSpec {
         method: "GET",
@@ -355,6 +371,10 @@ static SMW_ROUTES: fn() -> Router = || {
         .route("/smw/instance/{id}/migrate-version", post(migrate_instance))
         .route("/smw/audit/page", get(audit_page))
         .route("/smw/audit/search/page", get(search_audit))
+        .route("/smw/job/search/page", get(search_jobs))
+        .route("/smw/command/search/page", get(search_commands))
+        .route("/smw/delegate/search/page", get(search_delegates))
+        .route("/smw/endpoint/search/page", get(search_endpoints))
         .route("/smw/audit/retention-report", get(retention_report))
         .route("/smw/instance/{id}/compensations", get(list_compensations))
         .route("/smw/instance/{id}/compensate", post(create_compensations))

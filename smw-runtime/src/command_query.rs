@@ -34,8 +34,23 @@ pub async fn command_page<C: ConnectionTrait>(
     limit: u64,
     offset: u64,
 ) -> Result<Value, WorkflowError> {
+    command_page_filtered(db, app_code, filter, None, limit, offset).await
+}
+
+/// 表头列筛选版命令分页。
+pub async fn command_page_filtered<C: ConnectionTrait>(
+    db: &C,
+    app_code: &str,
+    filter: CommandFilter<'_>,
+    extra: Option<&sea_orm::Condition>,
+    limit: u64,
+    offset: u64,
+) -> Result<Value, WorkflowError> {
     let limit = limit.clamp(1, MAX_PAGE_SIZE);
     let mut query = smw_command::Entity::find().filter(smw_command::Column::AppCode.eq(app_code));
+    if let Some(extra) = extra {
+        query = query.filter(extra.clone());
+    }
     if let Some(instance_id) = filter.instance_id {
         query = query.filter(smw_command::Column::InstanceId.eq(instance_id));
     }

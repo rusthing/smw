@@ -16,8 +16,24 @@ pub async fn job_page<C: ConnectionTrait>(
     limit: u64,
     offset: u64,
 ) -> Result<Value, WorkflowError> {
+    job_page_filtered(db, app_code, instance_id, status, None, limit, offset).await
+}
+
+/// 表头列筛选版作业分页。
+pub async fn job_page_filtered<C: ConnectionTrait>(
+    db: &C,
+    app_code: &str,
+    instance_id: Option<i64>,
+    status: Option<i16>,
+    extra: Option<&sea_orm::Condition>,
+    limit: u64,
+    offset: u64,
+) -> Result<Value, WorkflowError> {
     let limit = limit.clamp(1, MAX_PAGE_SIZE);
     let mut query = smw_job::Entity::find().filter(smw_job::Column::AppCode.eq(app_code));
+    if let Some(extra) = extra {
+        query = query.filter(extra.clone());
+    }
     if let Some(instance_id) = instance_id {
         query = query.filter(smw_job::Column::InstanceId.eq(instance_id));
     }

@@ -4,6 +4,8 @@
 //! 因此这里既没有管理员代设入口，也没有批量生效接口：被代理人本人发起，
 //! 代理人可主动退回，其余人只能看到与自己相关的规则。
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
@@ -19,6 +21,7 @@ use smw_api::mo::smw_delegate_rule;
 use smw_runtime::clock::{Clock, IdGenerator, IdWorkerGenerator, SystemClock};
 
 use crate::error::http_error;
+use crate::web::ctrl::list_search::list_search;
 
 const MAX_LIMIT: u64 = 200;
 const MAX_RANGE_MS: i64 = 366 * 24 * 60 * 60 * 1000;
@@ -84,6 +87,78 @@ pub async fn delegate_page(
         .collect::<Vec<_>>();
     Ok(Json(Ro::success("委托规则".into()).extra(Some(json!({
         "items": items, "total": total, "limit": limit, "offset": query.offset, "now_ms": now,
+    })))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/smw/delegate/search/page",
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn search_delegates(
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let actor_id = user_id(&headers)? as i64;
+    let search = list_search::<smw_delegate_rule::Column>(
+        &query,
+        &[
+            smw_delegate_rule::Column::ProcessKey,
+            smw_delegate_rule::Column::Reason,
+        ],
+    );
+    let (page, size) = search.page_size();
+    let as_delegatee = query.get("as_delegatee").map(|v| v == "true").unwrap_or(false);
+    let as_delegator = !as_delegatee;
+    let mut mine = Condition::any();
+    if as_delegator {
+        mine = mine.add(smw_delegate_rule::Column::DelegatorId.eq(actor_id));
+    }
+    if as_delegatee {
+        mine = mine.add(smw_delegate_rule::Column::DelegateeId.eq(actor_id));
+    }
+    let mut select = smw_delegate_rule::Entity::find().filter(mine);
+    if query.get("enabled_only").map(|v| v == "true").unwrap_or(false) {
+        select = select.filter(smw_delegate_rule::Column::Enabled.eq(true));
+    }
+    let db = db()?;
+    let total = select
+        .clone()
+        .filter(search.condition.clone())
+        .count(db.as_ref())
+        .await
+        .map_err(http_db)?;
+    let rows = select
+        .filter(search.condition.clone())
+        .order_by_desc(smw_delegate_rule::Column::Enabled)
+        .order_by_asc(smw_delegate_rule::Column::StartMs)
+        .limit(size)
+        .offset((page - 1) * size)
+        .all(db.as_ref())
+        .await
+        .map_err(http_db)?;
+    let now = SystemClock.now_ms();
+    let items = rows
+        .into_iter()
+        .map(|row| {
+            json!({
+                "id": row.id.to_string(),
+                "delegator_id": row.delegator_id.to_string(),
+                "delegatee_id": row.delegatee_id.to_string(),
+                "app_code": row.app_code,
+                "process_key": row.process_key,
+                "start_ms": row.start_ms,
+                "end_ms": row.end_ms,
+                "enabled": row.enabled,
+                "active": row.enabled && now >= row.start_ms && now < row.end_ms,
+                "reason": row.reason,
+                "update_ms": row.update_ms,
+                "mine": if row.delegator_id == actor_id { "delegator" } else { "delegatee" },
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(Json(Ro::success("委托规则".into()).extra(Some(json!({
+        "items": items, "total": total, "limit": size, "offset": (page - 1) * size, "now_ms": now,
     })))))
 }
 

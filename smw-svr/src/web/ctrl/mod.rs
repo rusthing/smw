@@ -36,8 +36,12 @@ pub use smw_definition_admin_query_ctrl::{
     search_definitions, set_definition_enabled,
 };
 pub use smw_definition_ctrl::{diff_definition, trial_definition, validate_definition};
-pub use smw_delegate_ctrl::{delegate_page, revoke_delegate_rule, save_delegate_rule};
-pub use smw_endpoint_ctrl::{endpoint_page, save_endpoint, set_endpoint_enabled};
+pub use smw_delegate_ctrl::{
+    delegate_page, revoke_delegate_rule, save_delegate_rule, search_delegates,
+};
+pub use smw_endpoint_ctrl::{
+    endpoint_page, save_endpoint, search_endpoints, set_endpoint_enabled,
+};
 pub use smw_inspection_ctrl::inspection_page;
 pub use smw_instance_admin_ctrl::{
     cancel_instance, resume_instance, suspend_instance, terminate_instance, unstick_instance,
@@ -45,9 +49,10 @@ pub use smw_instance_admin_ctrl::{
 pub use smw_instance_ctrl::{send_event, start_instance};
 pub use smw_instance_query_ctrl::{
     approval_chain, get_command, get_instance, history, page_commands, page_instances,
+    search_commands,
     page_my_instances, search_instances, search_my_instances,
 };
-pub use smw_job_ctrl::{job_detail, job_page, retry_job, skip_job};
+pub use smw_job_ctrl::{job_detail, job_page, retry_job, search_jobs, skip_job};
 pub use smw_migration_ctrl::{migrate_instance, migration_dry_run};
 pub use smw_retention_ctrl::retention_report;
 pub use smw_subprocess_ctrl::retry_link_result;

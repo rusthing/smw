@@ -4,13 +4,15 @@ use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
 use serde_json::Value;
-use smw_api::mo::smw_instance;
+use smw_api::mo::{smw_command, smw_instance};
 use std::collections::HashMap;
 use smw_api::dto::{
     CommandDetailQuery, CommandPageQuery, HistoryQuery, InstanceQuery, MyInstanceQuery,
 };
 use smw_runtime::approval_chain::approval_chain as load_approval_chain;
-use smw_runtime::command_query::{CommandFilter, command_detail, command_page};
+use smw_runtime::command_query::{
+    CommandFilter, command_detail, command_page, command_page_filtered,
+};
 use smw_runtime::query::{
     InstanceFilter, instance_detail, instance_page_filtered, instance_search_page,
     my_instance_page, my_instance_search_page, transition_page_before_id,
@@ -220,6 +222,48 @@ pub async fn page_commands(
         filter,
         query.limit,
         query.offset,
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(Ro::success("查询成功".into()).extra(Some(value))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/smw/command/search/page",
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn search_commands(
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let app_code = query.get("app_code").cloned().unwrap_or_default();
+    if app_code.is_empty() {
+        return Err(http_error(smw_runtime::error::WorkflowError::InvalidRequest(
+            "app_code 不能为空".into(),
+        )));
+    }
+    let search = list_search::<smw_command::Column>(
+        &query,
+        &[
+            smw_command::Column::CommandId,
+            smw_command::Column::Source,
+            smw_command::Column::ErrorCode,
+        ],
+    );
+    let (page, size) = search.page_size();
+    let filter = CommandFilter {
+        instance_id: query.get("instance_id").and_then(|v| v.parse::<i64>().ok()),
+        ..CommandFilter::default()
+    };
+    let value = command_page_filtered(
+        db.as_ref(),
+        &app_code,
+        filter,
+        Some(&search.condition),
+        size,
+        (page - 1) * size,
     )
     .await
     .map_err(http_error)?;

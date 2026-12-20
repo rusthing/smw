@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
@@ -6,10 +8,50 @@ use robotech::web::CtrlError;
 use sea_orm::{ActiveModelTrait, TransactionTrait};
 use serde_json::{Value, json};
 use smw_api::dto::{JobDetailQuery, JobOperationDto, JobPageQuery};
+use smw_api::mo::smw_job;
 use smw_runtime::error::WorkflowError;
 use smw_runtime::{action_worker, job_query};
 
 use crate::error::http_error;
+use crate::web::ctrl::list_search::list_search;
+
+#[utoipa::path(
+    get,
+    path = "/smw/job/search/page",
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn search_jobs(
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let db =
+        robotech::db::get_db_conn().map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error)))?;
+    let app_code = query.get("app_code").cloned().unwrap_or_default();
+    if app_code.is_empty() {
+        return Err(http_error(smw_runtime::error::WorkflowError::InvalidRequest(
+            "app_code 不能为空".into(),
+        )));
+    }
+    let search = list_search::<smw_job::Column>(
+        &query,
+        &[
+            smw_job::Column::ActionId,
+            smw_job::Column::IdempotencyKey,
+        ],
+    );
+    let (page, size) = search.page_size();
+    let result = job_query::job_page_filtered(
+        db.as_ref(),
+        &app_code,
+        query.get("instance_id").and_then(|v| v.parse::<i64>().ok()),
+        query.get("status").and_then(|v| v.parse::<i16>().ok()),
+        Some(&search.condition),
+        size,
+        (page - 1) * size,
+    )
+    .await
+    .map_err(http_error)?;
+    Ok(Json(Ro::success("作业列表".into()).extra(Some(result))))
+}
 
 #[utoipa::path(
     get,

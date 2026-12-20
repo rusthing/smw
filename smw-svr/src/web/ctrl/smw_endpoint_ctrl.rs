@@ -1,18 +1,23 @@
 //! HTTP action endpoint 管理。列表和详情永不返回明文密钥。
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
 use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+};
 use serde_json::{Value, json};
 use smw_api::dto::{EndpointEnabledDto, EndpointPageQuery, SaveEndpointDto};
 use smw_api::mo::smw_endpoint;
 use smw_runtime::clock::{Clock, IdGenerator, IdWorkerGenerator, SystemClock};
 
 use crate::error::http_error;
+use crate::web::ctrl::list_search::list_search;
 
 #[utoipa::path(get, path = "/smw/endpoint/page", params(EndpointPageQuery), responses((status = OK, body = Ro<Value>)))]
 pub async fn endpoint_page(
@@ -45,6 +50,59 @@ pub async fn endpoint_page(
         .collect::<Vec<_>>();
     Ok(Json(Ro::success("接入端点".into()).extra(Some(json!({
         "items": items, "limit": limit, "offset": query.offset,
+    })))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/smw/endpoint/search/page",
+    responses((status = OK, body = Ro<Value>))
+)]
+pub async fn search_endpoints(
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<Value>>, CtrlError> {
+    let db = db()?;
+    let app_code = query.get("app_code").cloned().unwrap_or_default();
+    if app_code.trim().is_empty() {
+        return Err(validation("app_code 不能为空"));
+    }
+    let search = list_search::<smw_endpoint::Column>(
+        &query,
+        &[
+            smw_endpoint::Column::EndpointCode,
+            smw_endpoint::Column::Name,
+            smw_endpoint::Column::BaseUrl,
+        ],
+    );
+    let (page, size) = search.page_size();
+    let mut select = smw_endpoint::Entity::find()
+        .filter(smw_endpoint::Column::AppCode.eq(app_code.trim()))
+        .filter(search.condition.clone());
+    let total = select.clone().count(db.as_ref()).await.map_err(http_db)?;
+    let rows = select
+        .order_by_desc(smw_endpoint::Column::UpdateMs)
+        .limit(size)
+        .offset((page - 1) * size)
+        .all(db.as_ref())
+        .await
+        .map_err(http_db)?;
+    let items = rows
+        .into_iter()
+        .map(|row| {
+            json!({
+                "id": row.id.to_string(), "app_code": row.app_code,
+                "endpoint_code": row.endpoint_code, "name": row.name,
+                "base_url": redact_url(&row.base_url), "auth_type": row.auth_type,
+                "secret_ref": row.secret_ref, "has_secret_ref": row.secret_ref.is_some(),
+                "header_allowlist": row.header_allowlist_json,
+                "network_policy": row.network_policy_json,
+                "timeout_ms": row.timeout_ms, "max_response_bytes": row.max_response_bytes,
+                "enabled": row.enabled, "remark": row.remark, "update_ms": row.update_ms,
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(Json(Ro::success("端点列表".into()).extra(Some(json!({
+        "items": items, "total": total, "limit": size, "offset": (page - 1) * size,
     })))))
 }
 
