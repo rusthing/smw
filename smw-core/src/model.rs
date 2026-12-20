@@ -536,6 +536,13 @@ pub struct VariablePolicy {
     pub max_array_len: usize,
     #[serde(default = "default_variable_max_depth")]
     pub max_depth: usize,
+    /// 敏感路径：**只作用于观测面**——命令请求存档的输出、审计 before/after/detail、
+    /// 列表与文本掩码。单据本体（`smw_task.form_data_json`）、任务详情与审批链
+    /// 节点表单都按原值保存与呈现：审批人要依据它判断，退回重填要带原值，守卫读
+    /// `forms` 可能要对它做数值比较，任何一处打码都会让流程失去依据。
+    ///
+    /// 谁能读到单据由可见性控制（详情只对办理人、当前主体、发起人、管理员开放），
+    /// 不靠把字打码来「保护」。
     #[serde(default)]
     pub sensitive_paths: Vec<String>,
     /// 允许写入的顶层变量名；为空表示不限制顶层名称。
