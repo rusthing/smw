@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SmwApiError } from '../api/client';
 import { delegateApi, type DelegateRule } from '../api/delegate';
 import { fetchCurrentUser, fetchDirectoryUsers, type AdmDirectoryUser } from '../lib/adm-directory';
@@ -7,7 +7,9 @@ import {
 } from '../lib/delegate-view';
 import PermButton from '../auth/PermButton';
 import { PERM } from '../auth/permissions';
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
+import type { PageQuery } from '../lib/api-types';
 
 import { Badge, Button, Hint, Input, Panel, Select, Textarea } from "@/components/ui/primitives";
 
@@ -18,7 +20,7 @@ import { Drawer, Modal, useToast } from "@/components/ui/overlay";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 
 import { msToRangeValue, rangeValueToMs } from "@/lib/date-range";
-import { formatMs } from "./consoleShared";
+import { formatMs, MonoText } from "./consoleShared";
 
 const PAGE_SIZE = 50;
 
@@ -47,6 +49,10 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
   const [rows, setRows] = useState<DelegateRule[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  // 表头列筛选：列定义在组件后半段，这里只存值，参数由 `onColumnFiltersChange` 现算
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const columnParamsRef = useRef<PageQuery>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [users, setUsers] = useState<AdmDirectoryUser[]>([]);
@@ -59,14 +65,14 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
   const [revokeReason, setRevokeReason] = useState('');
   const [revoking, setRevoking] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetPage = 1, params: PageQuery = columnParamsRef.current) => {
     setLoading(true);
     setError(undefined);
     try {
-      const page = await delegateApi.page({ limit: PAGE_SIZE });
-      setRows(page.items ?? []);
-      setTotal(page.total ?? 0);
-      if (typeof page.now_ms === 'number') setNowMs(page.now_ms);
+      const result = await delegateApi.page({ ...params, _page: targetPage, _size: PAGE_SIZE });
+      setRows(result.items ?? []);
+      setTotal(result.total ?? 0);
+      if (typeof result.now_ms === 'number') setNowMs(result.now_ms);
     } catch (cause) {
       setError(cause instanceof SmwApiError ? cause.message : String(cause));
     } finally {
@@ -76,7 +82,7 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
 
   useEffect(() => {
     if (!open) return;
-    void load();
+    void load(page);
     let cancelled = false;
     void (async () => {
       try {
@@ -190,23 +196,36 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
           : <span>{id}</span>;
       },
     },
-    { key: 'scope', title: '生效范围', width: 220, render: (_value, row) => scopeText(row) },
     {
-      key: 'period',
-      title: '生效区间',
-      width: 260,
-      render: (_value, row) => (
-        <div className="flex flex-col gap-1">
-          <span>{formatMs(row.start_ms)} → {formatMs(row.end_ms)}</span>
-          <span className="text-muted">共 {spanDays(row)} 天</span>
-        </div>
-      ),
+      key: 'app_code', title: '应用域', dataIndex: 'app_code', width: 140,
+      filter: { field: 'app_code', type: 'text', placeholder: '应用域' },
+      render: (value: string | null | undefined, row) => (value
+        ? <MonoText value={value} />
+        : <span className="text-muted">{scopeText(row)}</span>),
     },
     {
-      key: 'status',
-      title: '状态',
-      width: 100,
-      render: (_value, row) => {
+      key: 'process_key', title: '流程', dataIndex: 'process_key', width: 150,
+      filter: { field: 'process_key', type: 'text', placeholder: '流程标识' },
+      render: (value: string | null | undefined) => (value ? value : <span className="text-muted">全部流程</span>),
+    },
+    {
+      key: 'start_ms', title: '生效开始', dataIndex: 'start_ms', width: 175,
+      filter: { field: 'start_ms', type: 'datetime', precision: 'datetime' },
+      render: (value: number) => formatMs(value),
+    },
+    {
+      key: 'end_ms', title: '生效结束', dataIndex: 'end_ms', width: 200,
+      filter: { field: 'end_ms', type: 'datetime', precision: 'datetime' },
+      render: (value: number, row) => <div className="flex flex-col gap-1">
+        <span>{formatMs(value)}</span>
+        <span className="text-muted">共 {spanDays(row)} 天</span>
+      </div>,
+    },
+    {
+      key: 'enabled', title: '状态', dataIndex: 'enabled', width: 100,
+      // 列名是 `enabled`；「生效中」还含时间判断，这里只筛启用位
+      filter: { field: 'enabled', type: 'boolean' },
+      render: (_value: boolean, row) => {
         const status = statusOf(row, nowMs);
         return <Badge tone="neutral">{status.text}</Badge>;
       },
@@ -216,6 +235,7 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
       title: '原因',
       dataIndex: 'reason',
       ellipsis: true,
+      filter: { field: 'reason', type: 'text', placeholder: '原因' },
       render: (value: string | null | undefined) => value || <span className="text-muted">未填写</span>,
     },
     {
@@ -233,6 +253,15 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
       ),
     },
   ];
+
+  // 列筛选变化即回第一页重查；参数现算，避免把 columns 放进 effect 依赖
+  const onColumnFiltersChange = (next: ColumnFilterValues) => {
+    setColumnFilters(next);
+    const params = specColumnFilterParams(columns, next);
+    columnParamsRef.current = params;
+    setPage(1);
+    void load(1, params);
+  };
 
   return (
     <Drawer
@@ -256,11 +285,16 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
             pageKey="smw-delegate-rules"
             rowKey="id"
             columns={columns}
+            columnFilters={columnFilters}
+            onColumnFiltersChange={onColumnFiltersChange}
             dataSource={rows}
             loading={loading}
-            pagination={false}
             minWidth={1180}
-            onReload={() => void load()}
+            pagination={{
+              current: page, pageSize: PAGE_SIZE, total,
+              onChange: (nextPage: number) => { setPage(nextPage); void load(nextPage); },
+            }}
+            onReload={() => void load(page)}
             locale={{ emptyText: '还没有委托规则；新建一条后，生效期内对方就能代办你的待办' }}
           />
         </Panel>

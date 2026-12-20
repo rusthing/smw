@@ -35,8 +35,10 @@ export interface DelegateRuleQuery {
   /** 只看我在用的规则；默认连停用记录一起返回，便于追溯。 */
   enabled_only?: boolean;
   app_code?: string;
-  limit?: number;
-  offset?: number;
+  _page?: number;
+  _size?: number;
+  /** 表头列筛选参数（`字段-op` 形式）。 */
+  [param: string]: string | number | boolean | null | undefined;
 }
 
 export interface SaveDelegateRuleInput {
@@ -53,11 +55,12 @@ export interface SaveDelegateRuleInput {
 export const delegateApi = {
   page: (query: DelegateRuleQuery = {}) => {
     const params = new URLSearchParams();
-    if (query.enabled_only) params.set('enabled_only', 'true');
-    if (query.app_code) params.set('app_code', query.app_code);
-    if (query.limit !== undefined) params.set('limit', String(query.limit));
-    if (query.offset !== undefined) params.set('offset', String(query.offset));
-    return get<DelegateRulePage>(`/smw/delegate/page?${params}`);
+    Object.entries(query).forEach(([key, value]) => {
+      // 列筛选的空值条件是标记位（`ey`/`ny`），不能当空串丢掉
+      if (value === undefined || value === null || value === '') return;
+      params.set(key, String(value));
+    });
+    return get<DelegateRulePage>(`/smw/delegate/search/page?${params}`);
   },
 
   save: (input: SaveDelegateRuleInput) => post<{ id: string; enabled: boolean }>(
