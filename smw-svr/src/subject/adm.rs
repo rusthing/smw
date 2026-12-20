@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DbBackend, DbConn, QueryResult, Statement, Value,
 };
-use smw_runtime::actor::{ActorSubjectProvider, set_subject_provider};
+use smw_runtime::actor::{ActorSubjectProvider, set_subject_provider, set_task_subject_resolver};
 use tracing::{info, warn};
 
 use crate::config::SubjectConfig;
@@ -247,8 +247,9 @@ pub async fn setup(config: &SubjectConfig) -> anyhow::Result<()> {
     let pool = Database::connect(options)
         .await
         .map_err(|error| anyhow::anyhow!("连接 ADM 库失败：{error}"))?;
+    let pool = Arc::new(pool);
     set_subject_provider(Arc::new(AdmSubjectProvider::new(
-        Arc::new(pool),
+        pool.clone(),
         config.cache_ttl_ms,
         config.cache_capacity,
         config.stale_on_error_ms,
@@ -259,6 +260,21 @@ pub async fn setup(config: &SubjectConfig) -> anyhow::Result<()> {
         include_org_ancestors = config.include_org_ancestors,
         "主体提供者=adm：角色与组织候选任务按 ADM 关系展开"
     );
+    match config.org_leader_role_id {
+        Some(role_id) => {
+            let directory = Arc::new(crate::subject::org_leader::AdmDirectory::new(pool));
+            set_task_subject_resolver(Some(Arc::new(
+                crate::subject::org_leader::OrgLeaderResolver::new(directory, role_id),
+            )));
+            info!(
+                role_id,
+                "动态主体解析器=org_leader：部门主管按 ADM 岗位与组织范围解析"
+            );
+        }
+        None => {
+            info!("未配置 subject.org-leader-role-id：org_leader 表达式会在发起实例时报错");
+        }
+    }
     Ok(())
 }
 

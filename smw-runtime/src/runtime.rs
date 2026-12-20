@@ -1506,10 +1506,15 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     SubjectRef::Provider(id) => (5, id.clone()),
                     SubjectRef::Expression(expression) => {
                         let resolved = crate::actor::resolve_task_subjects(
-                            &instance.app_code,
-                            &instance.process_key,
-                            &task.id,
-                            expression,
+                            &crate::actor::SubjectResolveRequest {
+                                app_code: &instance.app_code,
+                                process_key: &instance.process_key,
+                                task_definition_id: &task.id,
+                                expression,
+                                instance_id: instance.id,
+                                initiator_id: instance.creater_id,
+                                business_key: instance.business_key.as_deref(),
+                            },
                         )
                         .await?;
                         for subject in resolved {
