@@ -374,6 +374,11 @@ export interface TaskDetailTask extends Omit<TaskSummary, 'task_name' | 'task_mo
   handle_result?: number | string;
   handle_comment?: string;
   form_data?: unknown;
+  /**
+   * 重填初值：申请人环节被退回后重新待办时，后端带回上一版已提交的整表。
+   * 其它环节为 null——审批意见必须是本次写的，不预填。
+   */
+  prefill?: unknown;
   /** 办理表单定义，随详情下发；无表单的任务为空。 */
   form_schema?: FormSchemaNode;
 }

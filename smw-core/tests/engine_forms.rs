@@ -76,6 +76,7 @@ fn submit(
             now_ms: 0,
         },
         forms,
+        None,
     )
 }
 
@@ -150,4 +151,53 @@ fn guard_trace_reports_missing_form_path_without_leaking_values() {
     assert!(!result.matched);
     assert_eq!(traces[0].detail.as_deref(), Some("路径不存在"));
     assert_eq!(traces[0].path, "forms.review_task.days_confirmed");
+}
+
+/// `forms_history` 回答的是「被驳回过没有 / 上一版报了多少」，与 `forms`
+/// 「每环节最近一轮」互补；两者同一套 EvalContext，路径前缀不同。
+#[test]
+fn forms_history_exposes_rounds_and_rejections() {
+    let history = json!({
+        "review_task": {
+            "count": 2,
+            "rejected": true,
+            "rounds": [
+                {"round_no": 1, "task_id": "11", "result": "rejected", "form": {"days": 2}},
+                {"round_no": 2, "task_id": "12", "result": "completed", "form": {"days": 5}}
+            ],
+            "last": {"round_no": 2, "task_id": "12", "result": "completed", "form": {"days": 5}}
+        }
+    });
+    let ctx = EvalContext {
+        forms_history: Some(&history),
+        ..Default::default()
+    };
+    for (guard, expected) in [
+        (
+            json!({"op": "eq", "path": "forms_history.review_task.rejected", "value": true}),
+            true,
+        ),
+        (
+            json!({"op": "gte", "path": "forms_history.review_task.count", "value": 2}),
+            true,
+        ),
+        (
+            json!({"op": "eq", "path": "forms_history.review_task.rounds[0].result", "value": "rejected"}),
+            true,
+        ),
+        (
+            json!({"op": "gt", "path": "forms_history.review_task.last.form.days", "value": 4}),
+            true,
+        ),
+        (
+            json!({"op": "eq", "path": "forms_history.review_task.rounds[0].form.days", "value": 5}),
+            false,
+        ),
+    ] {
+        let guard: Condition = serde_json::from_value(guard).unwrap();
+        let mut traces = Vec::new();
+        let result =
+            smw_core::condition::evaluate_with_trace(&guard, &ctx, &mut traces, 0).unwrap();
+        assert_eq!(result.matched, expected, "traces: {traces:?}");
+    }
 }

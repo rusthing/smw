@@ -121,22 +121,10 @@ pub async fn inbox_page_filtered<C: ConnectionTrait>(
     // 合并去重并分页后才回查当前页任务，避免 OR+EXISTS 大范围扫描和宽行排序。
     if !matches!(filter, TodoFilter::Claimed) && has_trusted_subject(actor) {
         keys.extend(
-            apply_extra(todo_candidate_query(app_code, actor, process_key, business_key, now_ms), extra)
-                .order_by_asc(smw_task::Column::DueMs)
-                .order_by_desc(smw_task::Column::CreateMs)
-                .order_by_asc(smw_task::Column::Id)
-                .limit(fetch_limit)
-                .select_only()
-                .column(smw_task::Column::Id)
-                .column(smw_task::Column::DueMs)
-                .column(smw_task::Column::CreateMs)
-                .into_model::<TodoKey>()
-                .all(db)
-                .await?,
-        );
-    }
-    keys.extend(
-        apply_extra(todo_assigned_query(app_code, actor, &statuses, process_key, business_key), extra)
+            apply_extra(
+                todo_candidate_query(app_code, actor, process_key, business_key, now_ms),
+                extra,
+            )
             .order_by_asc(smw_task::Column::DueMs)
             .order_by_desc(smw_task::Column::CreateMs)
             .order_by_asc(smw_task::Column::Id)
@@ -148,6 +136,24 @@ pub async fn inbox_page_filtered<C: ConnectionTrait>(
             .into_model::<TodoKey>()
             .all(db)
             .await?,
+        );
+    }
+    keys.extend(
+        apply_extra(
+            todo_assigned_query(app_code, actor, &statuses, process_key, business_key),
+            extra,
+        )
+        .order_by_asc(smw_task::Column::DueMs)
+        .order_by_desc(smw_task::Column::CreateMs)
+        .order_by_asc(smw_task::Column::Id)
+        .limit(fetch_limit)
+        .select_only()
+        .column(smw_task::Column::Id)
+        .column(smw_task::Column::DueMs)
+        .column(smw_task::Column::CreateMs)
+        .into_model::<TodoKey>()
+        .all(db)
+        .await?,
     );
 
     keys.sort_by(|left, right| {
@@ -579,6 +585,19 @@ pub async fn task_detail<C: ConnectionTrait>(
         crate::redaction::redact_json(&mut value, &sensitive_paths);
         value
     };
+    // 重填预填：只有「申请人环节」的待办需要把上一版整表带回来。
+    //
+    // 退回发起人后引擎会新开一轮 initiator 任务，这一轮的表单是空的；发起人重填
+    // 时若只能看到空表，等于把整张单子重敲一遍。审批环节不预填——签批意见必须
+    // 是本次写的，带上一轮的值反而会误导。
+    let prefill = if version.as_ref().is_some_and(|(_model, definition)| {
+        definition.initiator_task.as_deref() == Some(task.task_definition_id.as_str())
+    }) && is_empty_form(task.form_data_json.as_ref())
+    {
+        previous_form(db, &task).await?.map(&redact)
+    } else {
+        None
+    };
     let audits = audits
         .into_iter()
         .map(|audit| {
@@ -613,6 +632,8 @@ pub async fn task_detail<C: ConnectionTrait>(
             "handle_result": task.handle_result,
             "handle_comment": task.handle_comment.as_deref().map(crate::redaction::redact_text),
             "form_data": task.form_data_json.map(&redact),
+            // 申请人环节重填时的初值：上一版已提交的整表（敏感字段同口径脱敏）。
+            "prefill": prefill,
             "form_schema": form_schema,
             "due_ms": task.due_ms,
             "revision": task.revision,
@@ -703,6 +724,114 @@ pub async fn handled_forms<DB: ConnectionTrait>(
     })))
 }
 
+/// 组装实例已办环节的**全轮次**表单快照：`{"<task_definition_id>": {...}}`。
+///
+/// `forms` 只留每环节最近一轮，够「当前生效值」类判断；但「这只单子历史上被驳回过
+/// 没有」「上一版报的金额是多少」「这环节一共办过几轮」这类问题必须看到全部轮次。
+/// 这里与 `handled_forms` 同源（同样的已办口径与排序），额外给出：
+///
+/// - `count`：该环节已办轮次（含驳回）；
+/// - `rejected`：是否出现过驳回；
+/// - `rounds`：按 `round_no` 递增的数组，每项 `{round_no, task_id, result, form}`；
+/// - `last`：最后一轮，字段同上，省掉守卫自己按下标算长度。
+///
+/// 空表单不走 `forms` 的「不占位」规则——被驳回的那一轮本来就可能没填表单，
+/// 而「被驳回过」正是要判断的事实。
+pub async fn handled_form_history<DB: ConnectionTrait>(
+    db: &DB,
+    instance_id: i64,
+) -> Result<Value, WorkflowError> {
+    let rows = smw_task::Entity::find()
+        .filter(smw_task::Column::InstanceId.eq(instance_id))
+        .filter(smw_task::Column::TaskStatus.is_in([TASK_COMPLETED, TASK_REJECTED]))
+        .order_by_asc(smw_task::Column::RoundNo)
+        .order_by_asc(smw_task::Column::Id)
+        .all(db)
+        .await?;
+    Ok(fold_form_history(rows.into_iter().map(|task| {
+        (
+            task.task_definition_id,
+            task.id,
+            task.round_no,
+            task.task_status,
+            task.form_data_json,
+        )
+    })))
+}
+
+/// 表单是否算「没填」：`None`、空对象都算空。与 `fold_forms` 的判定同口径。
+fn is_empty_form(form: Option<&Value>) -> bool {
+    form.is_none_or(|form| {
+        form.as_object()
+            .map(serde_json::Map::is_empty)
+            .unwrap_or(true)
+    })
+}
+
+/// 取同一环节更早一轮已办的非空表单，作为重填初值。
+///
+/// 只看同一实例、同一 `task_definition_id`、轮次更小的已完成/已驳回任务，
+/// 取最近一份填过的：连续退两次也能拿回上次改过的版本，而不是退回最早那版。
+async fn previous_form<C: ConnectionTrait>(
+    db: &C,
+    task: &smw_task::Model,
+) -> Result<Option<Value>, WorkflowError> {
+    let rows = smw_task::Entity::find()
+        .filter(smw_task::Column::InstanceId.eq(task.instance_id))
+        .filter(smw_task::Column::TaskDefinitionId.eq(task.task_definition_id.as_str()))
+        .filter(smw_task::Column::RoundNo.lt(task.round_no))
+        .filter(smw_task::Column::TaskStatus.is_in([TASK_COMPLETED, TASK_REJECTED]))
+        .order_by_desc(smw_task::Column::RoundNo)
+        .order_by_desc(smw_task::Column::Id)
+        .all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| row.form_data_json)
+        .find(|form| !is_empty_form(form.as_ref()))
+        .flatten())
+}
+
+fn task_result_name(status: i16) -> &'static str {
+    if status == TASK_REJECTED {
+        "rejected"
+    } else {
+        "completed"
+    }
+}
+
+fn fold_form_history<I>(rows: I) -> Value
+where
+    I: IntoIterator<Item = (String, i64, i32, i16, Option<Value>)>,
+{
+    let mut result: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for (task_definition_id, task_id, round_no, status, form) in rows {
+        result.entry(task_definition_id).or_default().push(json!({
+            "round_no": round_no,
+            "task_id": task_id.to_string(),
+            "result": task_result_name(status),
+            "form": form.unwrap_or(Value::Null),
+        }));
+    }
+    let mut history = serde_json::Map::new();
+    for (task_definition_id, rounds) in result {
+        let rejected = rounds
+            .iter()
+            .any(|round| round.get("result").and_then(Value::as_str) == Some("rejected"));
+        let last = rounds.last().cloned().unwrap_or(Value::Null);
+        history.insert(
+            task_definition_id,
+            json!({
+                "count": rounds.len(),
+                "rejected": rejected,
+                "rounds": rounds,
+                "last": last,
+            }),
+        );
+    }
+    Value::Object(history)
+}
+
 /// 把按 `round_no` 递增排好序的 `(task_definition_id, form_data)` 折叠成快照：
 /// 后写覆盖前写，等于每个环节保留最近一轮；空表单不占位，避免把上一轮的值
 /// 盖成空对象后守卫误判。
@@ -749,5 +878,33 @@ mod forms_tests {
         assert_eq!(forms["review_task"]["days"], 5);
         assert_eq!(forms["review_task"]["opinion"], "补正后同意");
         assert!(forms.get("gm_task").is_none(), "空表单不应占位");
+    }
+
+    /// 多轮历史：驳回那一轮的表单为空也要留痕，`rejected` 才算得出来；
+    /// `last` 与 `rounds` 末项同一份数据，守卫不必自己按下标算长度。
+    #[test]
+    fn form_history_keeps_every_round_including_rejections() {
+        use super::{TASK_COMPLETED, TASK_REJECTED, fold_form_history};
+
+        let history = fold_form_history(vec![
+            ("review_task".to_string(), 11, 1, TASK_REJECTED, None),
+            (
+                "review_task".to_string(),
+                12,
+                2,
+                TASK_COMPLETED,
+                Some(json!({"days": 5})),
+            ),
+            ("gm_task".to_string(), 13, 2, TASK_COMPLETED, None),
+        ]);
+        assert_eq!(history["review_task"]["count"], 2);
+        assert_eq!(history["review_task"]["rejected"], true);
+        assert_eq!(history["review_task"]["rounds"][0]["result"], "rejected");
+        assert!(history["review_task"]["rounds"][0]["form"].is_null());
+        assert_eq!(history["review_task"]["last"]["round_no"], 2);
+        assert_eq!(history["review_task"]["last"]["form"]["days"], 5);
+        assert_eq!(history["gm_task"]["count"], 1);
+        assert_eq!(history["gm_task"]["rejected"], false);
+        assert_eq!(history["gm_task"]["last"]["task_id"], "13");
     }
 }

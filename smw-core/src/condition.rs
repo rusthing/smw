@@ -192,6 +192,12 @@ pub struct EvalContext<'a> {
     /// 于是"超 3 天要不要再报总经理"这种跨环节判断只能靠复制状态硬编码。
     /// 这份快照由运行时按实例已落库的办理结果组装，只读、确定性。
     pub forms: Option<&'a Value>,
+    /// 已办环节的全轮次表单快照：`{"<task_definition_id>": {count, rejected, rounds, last}}`。
+    ///
+    /// `forms` 每环节只留最近一轮，回答「现在的值是多少」；历史轮次回答的是
+    /// 「这单被驳回过没有」「上一版报了多少」「这个环节办过几轮」。两者同源，
+    /// 需要全量的时候才用这份，不改变既有 `forms` 的语义。
+    pub forms_history: Option<&'a Value>,
     pub actor_subjects: &'a [String],
     pub active_states: &'a [String],
     pub now_ms: i64,
@@ -479,7 +485,15 @@ fn resolve_path<'a>(
         Some((scope, rest))
             if matches!(
                 scope,
-                "event" | "command" | "variables" | "task" | "forms" | "actor" | "state" | "time"
+                "event"
+                    | "command"
+                    | "variables"
+                    | "task"
+                    | "forms"
+                    | "forms_history"
+                    | "actor"
+                    | "state"
+                    | "time"
             ) =>
         {
             (scope, rest)
@@ -494,6 +508,7 @@ fn resolve_path<'a>(
         "variables" => Ok(walk(ctx.variables, rest).map(Cow::Borrowed)),
         "task" => Ok(walk(ctx.task, rest).map(Cow::Borrowed)),
         "forms" => Ok(walk(ctx.forms, rest).map(Cow::Borrowed)),
+        "forms_history" => Ok(walk(ctx.forms_history, rest).map(Cow::Borrowed)),
         "actor" => {
             let actor = Value::Object(Map::from_iter([(
                 "subjects".to_string(),

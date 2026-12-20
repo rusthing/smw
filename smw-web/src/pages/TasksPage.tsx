@@ -21,7 +21,7 @@ import SchemaForm from '../components/form/SchemaForm';
 import DelegateRulesPanel from './DelegateRulesPanel';
 import { chainEntries } from './approvalChainModel';
 import {
-  compactForm, initialFormValue, isFormSchema, parseViolations, toErrorMap, validateForm,
+  applyFormPrefill, compactForm, initialFormValue, isFormSchema, parseViolations, toErrorMap, validateForm,
 } from '../lib/form-schema';
 import type { FormSchemaNode } from '../lib/form-schema';
 import { readAppCode, rememberAppCode } from './consoleShared';
@@ -419,7 +419,13 @@ export default function TasksPage() {
         : await taskApi.detail(appCode, task.id);
       const schema = isFormSchema(current.task.form_schema) ? current.task.form_schema : undefined;
       setCompleteSchema(schema);
-      setCompleteValue(initialFormValue(schema));
+      // 申请人环节被退回后重填：后端随详情带回上一版整表，按当前 schema 铺回
+      // 初值（见 task_detail 的 prefill）。审批环节没有预填，仍是空白表单。
+      setCompleteValue(
+        current.task.prefill !== undefined && current.task.prefill !== null
+          ? applyFormPrefill(schema, current.task.prefill)
+          : initialFormValue(schema),
+      );
     } catch (cause) {
       toast.info(`未能读取办理表单，可改用 JSON 模式填写：${errorText(cause)}`);
     } finally {

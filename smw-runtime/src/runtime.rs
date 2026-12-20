@@ -982,14 +982,17 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                 next_task = crate::task_ops::lock_task(db, task.id).await?;
             }
             TaskOperation::Remind => {
-                if task
-                    .reminded_ms
-                    .is_some_and(|last| now.saturating_sub(last) < 60_000)
-                    && !admin
+                // 频控按「任务 + 操作人」算：发起人催过不该吃掉办理人自己的窗口，
+                // 管理员也不再无频控（只是窗口放宽），避免误点把整条链路轰炸两遍。
+                let window_ms = crate::task_ops::remind_window_ms(admin);
+                if let Some(last) =
+                    crate::task_ops::remind_throttled(db, task.id, actor.user_id as i64, now, admin)
+                        .await?
                 {
-                    return Err(WorkflowError::TaskOperationInvalid(
-                        "催办过于频繁，请稍后再试".into(),
-                    ));
+                    let wait_s = ((last + window_ms - now) / 1000).max(1);
+                    return Err(WorkflowError::TaskOperationInvalid(format!(
+                        "催办过于频繁，请 {wait_s} 秒后再试"
+                    )));
                 }
                 smw_api::mo::smw_task::Entity::update_many()
                     .col_expr(
@@ -1002,7 +1005,8 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                 // 催办的落库动作到此为止：真正的投递在调用方事务提交之后做
                 // （见 smw-svr 的 notify::remind）。这里只把「通知谁、通知什么」
                 // 组装成结构化载荷，免得投递侧再拼一遍业务字段。
-                let remind_targets = crate::task_ops::remind_subject_texts(&task, &subjects);
+                let (remind_targets, target_source) =
+                    crate::task_ops::remind_targets(&task, &subjects);
                 let notice = json!({
                     "app_code": app_code,
                     "instance_id": instance_id.to_string(),
@@ -1017,15 +1021,20 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                     "reminded_ms": now,
                     "operator_id": actor.user_id.to_string(),
                     // 发起人催办与办理人自催在审计里要能分开：两者的依据不同，
-                    // 一条是「这单是我提的」，一条是「这活该我干」。
-                    "operator_is_initiator": !admin && instance.creater_id == actor.user_id as i64,
+                    // 一条是「这单是我提的」，一条是「这活该我干」。管理员代催
+                    // 单独标一位，跟「本人是发起人」不再互相掩盖。
+                    "operator_is_initiator": instance.creater_id == actor.user_id as i64,
+                    "operator_is_admin": admin,
                     "subjects": subjects.iter().map(crate::task_ops::subject_text).collect::<Vec<_>>(),
-                    // 实际收件人：签收后只剩签收人，未签收时等于全部候选主体。
+                    // 实际收件人：本轮还没给出结论的主体（签收人在内，加签人一并）。
                     "targets": remind_targets,
-                    "target_source": if task.assignee_id.is_some() { "assignee" } else { "candidates" },
+                    "target_source": target_source,
                 });
                 detail["reminder"] = json!({
                     "recorded": true,
+                    "window_ms": window_ms,
+                    "throttle_relaxed": admin,
+                    "targets": remind_targets,
                     "notification": {
                         "dispatched": false,
                         "reason": "pending_after_commit",
@@ -1170,6 +1179,9 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
         };
         let subjects: Vec<String> = actor.subjects.iter().cloned().collect();
         let forms = crate::task_query::handled_forms(db, instance_id).await?;
+        // 历史轮次是同一批已办数据的另一种折叠：`forms` 回答「现在的值」，
+        // `forms_history` 回答「被驳回过没有 / 上一版是多少 / 办过几轮」。
+        let forms_history = crate::task_query::handled_form_history(db, instance_id).await?;
         let execution = engine_runner::dispatch_event(
             &definition,
             &before,
@@ -1178,6 +1190,7 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
             &request.command_payload,
             &variables,
             Some(&forms),
+            Some(&forms_history),
             engine_runner::ActorInput {
                 subjects: &subjects,
                 now_ms: now,

@@ -174,6 +174,54 @@ export function isPlainDate(text: string): boolean {
 }
 
 /**
+ * 用上一版已提交的整表填初值，只按当前 schema 认字段。
+ *
+ * 退回发起人重填时，原样把上一版带回来最省事，但直接铺上去有两个坑：历史数据里
+ * 可能有 schema 已删掉的字段（会被一起提交、被后端判多余），也可能缺必填项（用户
+ * 看不到"没填"的提示）。所以按 schema 逐层取值：schema 有的字段用历史值，历史里
+ * 没有的退回默认值，schema 里没有的字段一律丢弃。
+ */
+export function applyFormPrefill(
+  schema: FormSchemaNode | undefined,
+  prefill: unknown,
+): Record<string, unknown> {
+  const base = initialFormValue(schema);
+  if (!prefill || typeof prefill !== 'object' || Array.isArray(prefill)) return base;
+  return mergePrefill(schema, prefill as Record<string, unknown>, base);
+}
+
+function mergePrefill(
+  schema: FormSchemaNode | undefined,
+  source: Record<string, unknown>,
+  fallback: Record<string, unknown>,
+): Record<string, unknown> {
+  const value: Record<string, unknown> = { ...fallback };
+  for (const [name, field] of Object.entries(schema?.properties ?? {})) {
+    if (!(name in source)) continue;
+    const incoming = source[name];
+    if (incoming === undefined || incoming === null) continue;
+    if (field.type === 'object' && field.properties) {
+      value[name] = mergePrefill(
+        field,
+        typeof incoming === 'object' && !Array.isArray(incoming)
+          ? incoming as Record<string, unknown>
+          : {},
+        {},
+      );
+      continue;
+    }
+    if (field.type === 'array' && field.items?.type === 'object' && Array.isArray(incoming)) {
+      value[name] = incoming
+        .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+        .map((item) => mergePrefill(field.items, item as Record<string, unknown>, {}));
+      continue;
+    }
+    value[name] = incoming;
+  }
+  return value;
+}
+
+/**
  * 提交前去掉空的可选字段：留空的输入框不该以 `""` 送去撞字段的 minLength。
  * 必填项已在 validateForm 拦下，这里只清理可选字段。
  */

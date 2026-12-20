@@ -35,13 +35,19 @@ pub struct RemindNotice {
     pub operator_id: String,
     #[serde(default)]
     pub subjects: Vec<String>,
-    /// 实际收件人（`user:1`/`role:2`/`org:3`）：签收后只剩签收人，未签收时是全部候选。
-    /// 老载荷没有这个字段时退回 `subjects`，行为与改动前一致。
+    /// 实际收件人（`user:1`/`role:2`/`org:3`）：本轮**还没给出结论**的主体，
+    /// 签收人与加签人都在内，已办理的人被排除。老载荷没有这个字段时退回
+    /// `subjects`，行为与改动前一致。
     #[serde(default)]
     pub targets: Vec<String>,
-    /// `assignee`（定向给签收人）或 `candidates`（广播给候选池）。
+    /// 收件人口径：`pending_assignees`（本轮未办的人，含签收人）、`candidates`
+    /// （还没人签收，广播候选池）、`assignee`（没有待办主体时退回签收人）、
+    /// `none`（一个可催的人都没有）。
     #[serde(default)]
     pub target_source: Option<String>,
+    /// 管理员代催：频控窗口被放宽，审计里留痕，模板也可据此区分文案。
+    #[serde(default)]
+    pub operator_is_admin: bool,
 }
 
 /// 投递结果，原样写回响应的 `detail.reminder.notification`。
@@ -96,8 +102,9 @@ pub fn build_message(notice: &RemindNotice, config: &NotifyConfig) -> MessageMsg
     // 在类别上配好键，就能把催办投到「这一轮的办理人」而不用在模板里写死人。
     // 不拆就没有可投的标识——`subjects` 带前缀，只能给文案展示用。
     //
-    // 投递用 `targets` 而不是 `subjects`：签收后任务已有主人，只催签收人；
-    // 未签收才广播给候选池（角色/组织展开）。老载荷缺 `targets` 时退回 `subjects`。
+    // 投递用 `targets` 而不是 `subjects`：只催本轮还没办的人（含加签人），
+    // 已办的人不再重复打扰；没人签收时 `targets` 就是候选池（角色/组织展开）。
+    // 老载荷缺 `targets` 时退回 `subjects`。
     let recipients = if notice.targets.is_empty() {
         &notice.subjects
     } else {

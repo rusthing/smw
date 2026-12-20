@@ -273,7 +273,7 @@ pub fn send_event(
     snapshot: &MachineSnapshot,
     command: EventCommand<'_>,
 ) -> Result<Execution, EngineError> {
-    send_event_forms(definition, snapshot, command, None)
+    send_event_forms(definition, snapshot, command, None, None)
 }
 
 /// 与 [`send_event`] 相同，额外带上已办环节的表单快照，供守卫按
@@ -286,6 +286,7 @@ pub fn send_event_forms(
     snapshot: &MachineSnapshot,
     command: EventCommand<'_>,
     forms: Option<&Value>,
+    forms_history: Option<&Value>,
 ) -> Result<Execution, EngineError> {
     if snapshot.active.is_empty() {
         return Err(EngineError::NotStarted);
@@ -299,7 +300,8 @@ pub fn send_event_forms(
         command.now_ms,
     )
     .with_payload(command.event_payload, command.command_payload)
-    .with_forms(forms);
+    .with_forms(forms)
+    .with_forms_history(forms_history);
     let candidates = engine.candidates(&next, Some(command.event), false)?;
     let Some(candidate) = candidates.first().cloned() else {
         if definition.unhandled_event == UnhandledEventPolicy::Ignore {
@@ -508,6 +510,8 @@ struct Engine<'a> {
     command_payload: Option<&'a Value>,
     /// 已办环节的表单快照，供守卫做跨环节判断（见 `EvalContext::forms`）。
     forms: Option<&'a Value>,
+    /// 已办环节的全轮次表单快照（见 `EvalContext::forms_history`）。
+    forms_history: Option<&'a Value>,
     pending_internal: Vec<String>,
 }
 
@@ -530,6 +534,7 @@ impl<'a> Engine<'a> {
             event_payload: None,
             command_payload: None,
             forms: None,
+            forms_history: None,
             pending_internal: vec![],
         }
     }
@@ -542,6 +547,11 @@ impl<'a> Engine<'a> {
 
     fn with_forms(mut self, forms: Option<&'a Value>) -> Self {
         self.forms = forms;
+        self
+    }
+
+    fn with_forms_history(mut self, forms_history: Option<&'a Value>) -> Self {
+        self.forms_history = forms_history;
         self
     }
 
@@ -584,6 +594,7 @@ impl<'a> Engine<'a> {
                     variables: Some(&self.variables),
                     task: self.task,
                     forms: self.forms,
+                    forms_history: self.forms_history,
                     actor_subjects: self.actor_subjects,
                     active_states: &active_states,
                     now_ms: self.now_ms,

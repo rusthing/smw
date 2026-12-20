@@ -61,6 +61,7 @@ pub fn dispatch_event(
     command_payload: &Value,
     variables: &Value,
     forms: Option<&Value>,
+    forms_history: Option<&Value>,
     actor: ActorInput<'_>,
 ) -> Result<Execution, WorkflowError> {
     Ok(send_event_forms(
@@ -76,6 +77,7 @@ pub fn dispatch_event(
             now_ms: actor.now_ms,
         },
         forms,
+        forms_history,
     )?)
 }
 

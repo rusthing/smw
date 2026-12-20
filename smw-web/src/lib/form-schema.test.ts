@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import expense from '../examples/expense-request.json';
 import leave from '../examples/leave-request.json';
 import {
-  compactForm, errorFor, initialFormValue, isFormSchema, isPlainDate,
+  applyFormPrefill, compactForm, errorFor, initialFormValue, isFormSchema, isPlainDate,
   parseViolations, toErrorMap, validateForm,
 } from './form-schema';
 import type { FormSchemaNode } from './form-schema';
@@ -11,6 +11,9 @@ const expenseSchema = expense.input_schema as unknown as FormSchemaNode;
 const financeForm = expense.tasks.find((task) => task.id === 'finance_review_task')
   ?.form_schema as unknown as FormSchemaNode;
 const leaveApproval = leave.tasks.find((task) => task.id === 'manager_approval_task')
+  ?.form_schema as unknown as FormSchemaNode;
+/** 申请人环节：退回发起人重填时真正会预填的那张表。 */
+const leaveApplicant = leave.tasks.find((task) => task.id === 'applicant_task')
   ?.form_schema as unknown as FormSchemaNode;
 
 describe('表单 schema 契约', () => {
@@ -24,6 +27,28 @@ describe('表单 schema 契约', () => {
   it('开关与明细表有可用初始值，其余留空', () => {
     expect(initialFormValue(leaveApproval)).toEqual({ handover_done: false });
     expect(initialFormValue(expenseSchema)).toEqual({ lines: [] });
+  });
+
+  it('重填预填整表：历史值原样带回，schema 已删的字段丢弃，缺的退回默认', () => {
+    const value = applyFormPrefill(leaveApplicant, {
+      employee_id: 'e1',
+      days: 2,
+      reason: '家里有事',
+      handover_done: true,
+      legacy_field: '已下线字段',
+    });
+    expect(value.employee_id).toBe('e1');
+    expect(value.days).toBe(2);
+    // 不在申请人表单里的字段（审批环节的开关、已下线字段）都不带进来。
+    expect(value).not.toHaveProperty('handover_done');
+    expect(value).not.toHaveProperty('legacy_field');
+    // 明细表逐行按 schema 合并，行内多余字段也不带上。
+    const expense = applyFormPrefill(expenseSchema, {
+      lines: [{ amount: 12, note: '打车', stale: 1 }],
+    });
+    expect(expense.lines).toEqual([{ amount: 12, note: '打车' }]);
+    // 没有预填时退回默认初值，行为与改动前一致。
+    expect(applyFormPrefill(leaveApplicant, null)).toEqual(initialFormValue(leaveApplicant));
   });
 
   it('必填未填、明细合计为空都会被拦下', () => {

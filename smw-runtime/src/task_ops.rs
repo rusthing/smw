@@ -218,18 +218,81 @@ pub fn subject_text(subject: &smw_task_subject::Model) -> String {
     )
 }
 
-/// 催办发给谁：已签收的任务只催签收人，未签收的才催全部候选主体。
+/// 催办发给谁：本轮**还没办**的人，返回 `(收件主体, 口径名)`。
 ///
-/// 角色/组织派单在候选池阶段本来没人认领，这时广播给全部候选是对的——谁先接
-/// 谁办。一旦有人签收，任务实际上已经有了主人，再广播给整个角色就是骚扰，
-/// 也说不清「催的是谁」。所以口径是「签收前广播、签收后定向」。
-pub fn remind_subject_texts(
+/// 判定只看 `response_result` 是否为空：签收（claim）只把主体置为已签收并记下
+/// `responded_by`，不写办理结论，所以签收人天然留在「没办」里；会签里已经给出
+/// 结论的人被排除，不会重复打扰。角色/组织候选保留前缀交给消息中心按类别展开——
+/// 会签含角色主体时，催办要的是让该角色下的人都看见，而不是只砸给第一个签收人。
+///
+/// 旧口径「签收后只催签收人」在多签场景下会漏人：一个任务被 A 签收、B 又加签
+/// 进来，发起人点催办只有 A 收到。这版按「未办理主体」出清单，加签人一起收。
+///
+/// 回退：本轮没有任何未响应主体（只剩引擎派生的汇总环节）时退回当前签收人；
+/// 连签收人都没有则返回空清单，调用方据此跳过投递。
+pub fn remind_targets(
     task: &smw_task::Model,
     subjects: &[smw_task_subject::Model],
-) -> Vec<String> {
+) -> (Vec<String>, &'static str) {
+    let mut seen = std::collections::HashSet::new();
+    let pending: Vec<String> = subjects
+        .iter()
+        .filter(|subject| subject.response_result.is_none())
+        .map(subject_text)
+        .filter(|text| seen.insert(text.clone()))
+        .collect();
+    if !pending.is_empty() {
+        let source = if task.assignee_id.is_some() {
+            "pending_assignees"
+        } else {
+            "candidates"
+        };
+        return (pending, source);
+    }
     match task.assignee_id {
-        Some(user_id) => vec![format!("user:{user_id}")],
-        None => subjects.iter().map(subject_text).collect(),
+        Some(user_id) => (vec![format!("user:{user_id}")], "assignee"),
+        None => (Vec::new(), "none"),
+    }
+}
+
+/// 同一操作人对同一张任务重复催办的最小间隔。
+pub const REMIND_WINDOW_MS: i64 = 60_000;
+
+/// 管理员补催的放宽间隔。管理员不再是「无频控」：补催属于协作动作，
+/// 保留一个最小间隔，避免一次误点把整条链路上的人连着轰炸两遍。
+pub const REMIND_ADMIN_WINDOW_MS: i64 = 10_000;
+
+/// 频控判定：按「任务 + 操作人」查最近一次 `REMIND` 审计，返回其发生时刻。
+///
+/// 不用 `smw_task.reminded_ms` 判窗口——那一列是全任务共用的最后催办时刻，发起人
+/// 催过一次就会把办理人自己催的窗口一并吃掉，两个角色轮流操作时互相误伤。审计表
+/// 每次 `REMIND` 都记了 `actor_id`，按 (task_id, actor_id) 取最近一条最准确，也不必
+/// 为频控新增列和迁移。命令自己的审计行在操作完成后才写，所以不会自撞。
+pub async fn remind_throttled<C: ConnectionTrait>(
+    db: &C,
+    task_id: i64,
+    operator_id: i64,
+    now_ms: i64,
+    admin: bool,
+) -> Result<Option<i64>, WorkflowError> {
+    let window = remind_window_ms(admin);
+    let last = smw_audit_log::Entity::find()
+        .filter(smw_audit_log::Column::TaskId.eq(task_id))
+        .filter(smw_audit_log::Column::ActorId.eq(operator_id))
+        .filter(smw_audit_log::Column::AuditAction.eq(TaskOperation::Remind.code()))
+        .filter(smw_audit_log::Column::OccurredMs.gt(now_ms - window))
+        .order_by_desc(smw_audit_log::Column::OccurredMs)
+        .one(db)
+        .await?;
+    Ok(last.map(|row| row.occurred_ms))
+}
+
+/// 当前操作人的催办窗口：管理员放宽，其余人走标准窗口。
+pub fn remind_window_ms(admin: bool) -> i64 {
+    if admin {
+        REMIND_ADMIN_WINDOW_MS
+    } else {
+        REMIND_WINDOW_MS
     }
 }
 
@@ -768,7 +831,7 @@ fn ensure_revision(rows: u64) -> Result<(), WorkflowError> {
 
 #[cfg(test)]
 mod remind_tests {
-    use super::remind_subject_texts;
+    use super::remind_targets;
     use smw_api::mo::{smw_task, smw_task_subject};
 
     fn task_with_assignee(assignee_id: Option<i64>) -> smw_task::Model {
@@ -786,17 +849,60 @@ mod remind_tests {
         }
     }
 
-    /// 签收前广播候选池，签收后只催签收人——这是 OA 里「催的是谁」的基本口径。
+    fn responded(mut subject: smw_task_subject::Model) -> smw_task_subject::Model {
+        subject.response_result = Some(1);
+        subject
+    }
+
+    /// 签收前广播候选池；签收后按「还没给出结论的人」出清单，签收人自己在内
+    /// ——签收不等于办理，`response_result` 仍为空。
     #[test]
-    fn remind_targets_follow_claim_state() {
+    fn remind_targets_follow_pending_subjects() {
         let subjects = vec![subject(2, "7"), subject(3, "1001")];
         assert_eq!(
-            remind_subject_texts(&task_with_assignee(None), &subjects),
-            vec!["role:7".to_string(), "org:1001".to_string()]
+            remind_targets(&task_with_assignee(None), &subjects),
+            (
+                vec!["role:7".to_string(), "org:1001".to_string()],
+                "candidates"
+            )
         );
         assert_eq!(
-            remind_subject_texts(&task_with_assignee(Some(88)), &subjects),
-            vec!["user:88".to_string()]
+            remind_targets(&task_with_assignee(Some(88)), &subjects),
+            (
+                vec!["role:7".to_string(), "org:1001".to_string()],
+                "pending_assignees"
+            )
+        );
+    }
+
+    /// 会签/加签：已办理的人被排除，未办理的签收人全部收到；不再只剩一个人。
+    #[test]
+    fn remind_targets_cover_every_pending_assignee() {
+        let subjects = vec![
+            responded(subject(1, "88")),
+            subject(1, "89"),
+            subject(1, "90"),
+        ];
+        assert_eq!(
+            remind_targets(&task_with_assignee(Some(88)), &subjects),
+            (
+                vec!["user:89".to_string(), "user:90".to_string()],
+                "pending_assignees"
+            )
+        );
+    }
+
+    /// 没有可催的主体时退回签收人；连签收人都没有就返回空，调用方跳过投递。
+    #[test]
+    fn remind_targets_fall_back_to_assignee() {
+        let subjects = vec![responded(subject(1, "88"))];
+        assert_eq!(
+            remind_targets(&task_with_assignee(Some(88)), &subjects),
+            (vec!["user:88".to_string()], "assignee")
+        );
+        assert_eq!(
+            remind_targets(&task_with_assignee(None), &subjects),
+            (Vec::new(), "none")
         );
     }
 }
