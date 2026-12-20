@@ -14,12 +14,16 @@ import { PermRegion } from '../auth/PagePerm';
 import { PERM } from '../auth/permissions';
 import { AuditPasswordInput } from '../auth/AuditPasswordInput';
 import { verifyAuditPassword } from '../auth/auditPassword';
-import { SpecTable, type SpecColumn } from '../components/SpecTable';
+import {
+  SpecTable, specColumnFilterParams, type SpecColumn,
+} from '../components/SpecTable';
+import type { ColumnFilterValues } from '../components/crud/column-filter';
+import type { PageQuery } from '../lib/api-types';
 import expenseRequestExample from '../examples/expense-request.json';
 import leaveRequestExample from '../examples/leave-request.json';
 import purchaseRequestExample from '../examples/purchase-request.json';
 
-import { Badge, Button, Hint, Input, Panel, SearchInput, Select, Textarea } from "@/components/ui/primitives";
+import { Badge, Button, Hint, Input, Panel, Textarea } from "@/components/ui/primitives";
 
 import { Modal, useConfirm, useToast } from "@/components/ui/overlay";
 
@@ -72,8 +76,9 @@ export default function DefinitionsPage() {
   const [definitionsError, setDefinitionsError] = useState<string>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
-  const [processKeyFilter, setProcessKeyFilter] = useState('');
-  const [enabledFilter, setEnabledFilter] = useState<boolean>();
+  // 表头列筛选：流程名 / process_key / 分类 / 状态都从筛选控件搬到这里
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const [columnParams, setColumnParams] = useState<PageQuery>({});
   const [versions, setVersions] = useState<DefinitionVersion[]>([]);
   const [versionTotal, setVersionTotal] = useState(0);
   const [versionPage, setVersionPage] = useState(1);
@@ -88,15 +93,16 @@ export default function DefinitionsPage() {
   const [deleting, setDeleting] = useState(false);
   const designerRef = useRef<ProcessDesignerHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const definitionsQueryRef = useRef({ page, pageSize, processKeyFilter, enabledFilter });
-  definitionsQueryRef.current = { page, pageSize, processKeyFilter, enabledFilter };
+  const columnKey = JSON.stringify(columnParams);
+  const definitionsQueryRef = useRef({ page, pageSize, columnKey });
+  definitionsQueryRef.current = { page, pageSize, columnKey };
 
   const refreshDefinitions = async () => {
     // 即使 appCode 为空也必须先作废在途请求，否则旧应用域响应仍会回填。
     const requestId = ++definitionsRequest.current;
     setDefinitionsError(undefined);
     const requestAppCode = appCodeRef.current.trim();
-    const { page: requestPage, pageSize: requestPageSize, processKeyFilter: requestProcessKey, enabledFilter: requestEnabled } = definitionsQueryRef.current;
+    const { page: requestPage, pageSize: requestPageSize, columnKey: requestColumnKey } = definitionsQueryRef.current;
     const currentAppCode = () => appCodeRef.current.trim();
     const isCurrentRequest = () => {
       const current = definitionsQueryRef.current;
@@ -104,8 +110,7 @@ export default function DefinitionsPage() {
         && currentAppCode() === requestAppCode
         && current.page === requestPage
         && current.pageSize === requestPageSize
-        && current.processKeyFilter === requestProcessKey
-        && current.enabledFilter === requestEnabled;
+        && current.columnKey === requestColumnKey;
     };
     if (!requestAppCode) {
       setDefinitions([]);
@@ -116,11 +121,10 @@ export default function DefinitionsPage() {
     setDefinitionsLoading(true);
     try {
       const result = await workflowApi.definitions({
+        ...columnParams,
         app_code: requestAppCode,
-        process_key: requestProcessKey.trim() || undefined,
-        enabled: requestEnabled,
-        limit: requestPageSize,
-        offset: (requestPage - 1) * requestPageSize,
+        _page: requestPage,
+        _size: requestPageSize,
       });
       if (!isCurrentRequest()) return undefined;
       rememberAppCode(APP_CODE_KEY, requestAppCode);
@@ -144,7 +148,7 @@ export default function DefinitionsPage() {
     // 只在切换应用域时作废旧版本/详情；列表分页不应取消版本面板请求。
     versionRequest.current += 1;
   }, [appCode]);
-  useLayoutEffect(() => { void refreshDefinitions(); }, [appCode, page, pageSize, processKeyFilter, enabledFilter]);
+  useLayoutEffect(() => { void refreshDefinitions(); }, [appCode, page, pageSize, columnParams]);
 
   const refreshVersions = async (row: DefinitionSummary, nextPage = versionPage) => {
     const requestId = ++versionRequest.current;
@@ -425,10 +429,24 @@ export default function DefinitionsPage() {
   };
 
   const definitionColumns: SpecColumn<DefinitionSummary>[] = [
-    { key: 'name', title: '流程', dataIndex: 'name', render: (name: string, row) => <Button variant="ghost" size="sm" onClick={() => void openDefinition(row)} className="text-accent">{name}</Button> },
-    { key: 'processKey', title: 'process_key', dataIndex: 'process_key', ellipsis: true },
-    { key: 'category', title: '分类', dataIndex: 'category', width: 110 },
-    { key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80, render: (enabled: boolean) => <Badge tone="neutral">{enabled ? '启用' : '停用'}</Badge> },
+    {
+      key: 'name', title: '流程', dataIndex: 'name',
+      filter: { field: 'name', type: 'text', placeholder: '流程名' },
+      render: (name: string, row) => <Button variant="ghost" size="sm" onClick={() => void openDefinition(row)} className="text-accent">{name}</Button>,
+    },
+    {
+      key: 'processKey', title: 'process_key', dataIndex: 'process_key', ellipsis: true,
+      filter: { field: 'process_key', type: 'text', placeholder: 'process_key' },
+    },
+    {
+      key: 'category', title: '分类', dataIndex: 'category', width: 110,
+      filter: { field: 'category', type: 'text', exact: true, placeholder: '分类' },
+    },
+    {
+      key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80,
+      filter: { field: 'enabled', type: 'boolean', required: true },
+      render: (enabled: boolean) => <Badge tone="neutral">{enabled ? '启用' : '停用'}</Badge>,
+    },
     { key: 'actions', title: '操作', width: 190, fixed: 'right', render: (_, row) => <div className="flex flex-row gap-2">
       <Button variant="ghost" size="sm" onClick={() => void openDefinition(row)} className="text-accent">版本</Button>
       <PermButton
@@ -445,6 +463,12 @@ export default function DefinitionsPage() {
       />
     </div> },
   ];
+  // 列筛选变化即回第一页重查；参数现算，避免把 columns 放进 effect 依赖
+  const onColumnFiltersChange = (next: ColumnFilterValues) => {
+    setColumnFilters(next);
+    setColumnParams(specColumnFilterParams(definitionColumns, next));
+    setPage(1);
+  };
   const issues: ValidationIssue[] = [...(result?.errors ?? []), ...(result?.warnings ?? [])];
 
   return <>
@@ -455,24 +479,6 @@ export default function DefinitionsPage() {
         <span className="text-muted">app_code</span>
         <Input value={appCode} aria-label="定义查询应用域 app_code" className="w-[150px]" onChange={(e) => { setAppCode(e.target.value); setPage(1); }} />
       </div>
-      <SearchInput
-        value={processKeyFilter ?? ''}
-        onChange={(value) => { setProcessKeyFilter(value); setPage(1); }}
-        onEnter={() => setPage(1)}
-        placeholder="process_key"
-        className="w-[180px]"
-        ariaLabel="按 process_key 搜索"
-      />
-      <Select aria-label="按状态筛选" placeholder="全部状态" className="w-[110px]" value={enabledFilter === undefined ? '' : String(enabledFilter)}
-        onChange={(event) => {
-          const raw = event.target.value;
-          setEnabledFilter(raw === '' ? undefined : raw === 'true');
-          setPage(1);
-        }}>
-        <option value="">全部状态</option>
-        <option value="true">启用</option>
-        <option value="false">停用</option>
-      </Select>
       <Button
         icon={<RefreshCw className="size-3.5" aria-hidden />}
         aria-label="刷新流程定义" title="刷新流程定义"
@@ -489,6 +495,8 @@ export default function DefinitionsPage() {
         dataSource={definitions}
         columns={definitionColumns}
         loading={definitionsLoading}
+        columnFilters={columnFilters}
+        onColumnFiltersChange={onColumnFiltersChange}
         minWidth={1080}
         onReload={() => void refreshDefinitions()}
         locale={{ emptyText: definitionsError ? '查询失败，请重试' : '当前条件下暂无流程定义' }}

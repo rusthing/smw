@@ -12,6 +12,12 @@ import {
   type InstanceSearchQuery,
 } from '../pages/instanceQueryModel';
 
+/** 流程定义列表参数：应用域 + 平台扁平分页/列筛选口径。 */
+export type DefinitionSearchQuery = { app_code: string } & Record<
+  string,
+  string | number | boolean | null | undefined
+>;
+
 export interface MigrationMappings {
   active_states?: Record<string, string>;
   tasks?: Record<string, string>;
@@ -42,12 +48,13 @@ export const workflowApi = {
     version_no: number;
     normalized_hash: string;
   }>('/smw/definition/draft', { definition, remark }),
-  definitions: (query: { app_code: string; process_key?: string; category?: string; enabled?: boolean; limit?: number; offset?: number }) => {
+  definitions: (query: DefinitionSearchQuery) => {
     const params = new URLSearchParams();
     Object.entries(query).forEach(([key, value]) => {
-      if (value !== undefined && value !== '') params.set(key, String(value));
+      if (value === undefined || value === null || value === '') return;
+      params.set(key, String(value));
     });
-    return get<DefinitionPage>(`/smw/definition/page?${params}`);
+    return get<DefinitionPage>(`/smw/definition/search/page?${params}`);
   },
   versions: (appCode: string, definitionId: string, limit = 50, offset = 0) =>
     get<DefinitionVersionPage>(`/smw/definition/${encodeURIComponent(definitionId)}/versions?app_code=${encodeURIComponent(appCode)}&limit=${limit}&offset=${offset}`),

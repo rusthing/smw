@@ -30,8 +30,8 @@ export interface DefinitionSummary {
 export interface DefinitionPage {
   items: DefinitionSummary[];
   total: number;
-  limit: number;
-  offset: number;
+  page: number;
+  size: number;
 }
 
 export interface DefinitionVersion {
