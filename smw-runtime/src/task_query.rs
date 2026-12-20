@@ -643,7 +643,9 @@ pub async fn task_detail<C: ConnectionTrait>(
             "handled_ms": task.handled_ms,
             "handle_result": task.handle_result,
             "handle_comment": task.handle_comment.as_deref().map(crate::redaction::redact_text),
-            "form_data": task.form_data_json.map(&redact),
+            // 单据本体原样下发：能看到这个任务的人就是来审/来填它的人，打码会让
+            // 审批与重填都失去依据。审计、命令存档、审批链仍是脱敏口径。
+            "form_data": task.form_data_json,
             // 申请人环节重填时的初值：上一版已提交的整表（敏感字段同口径脱敏）。
             "prefill": prefill,
             "form_schema": form_schema,

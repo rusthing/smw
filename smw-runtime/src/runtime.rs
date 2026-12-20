@@ -688,11 +688,15 @@ impl<C: Clock, I: IdGenerator> WorkflowRuntime<C, I> {
                 .map_err(|violations| {
                     WorkflowError::FormInvalid(smw_core::form::describe(&violations))
                 })?;
-                let mut stored_form = command.form_data.clone();
-                crate::redaction::redact_json(
-                    &mut stored_form,
-                    &definition.variables.sensitive_paths,
-                );
+                // 单据本体按原值落库：`sensitive_paths` 是**观测面**口径——命令存档、
+                // 审计 before/after、审批链、列表里不该出现原文；但 `smw_task.form_data_json`
+                // 是这张单子的业务事实，打码会连带打掉三件必须成立的事：
+                // ① 审批人看到的是 `***`，等于无法审；
+                // ② 退回发起人重填时只能把 `***` 铺回表单；
+                // ③ 守卫读 `forms` 做跨环节判断（如"天数超 3 要报总经理"）会拿到字符串，
+                //    数值比较直接不成立。
+                // 谁能读由可见性控制（任务详情只对办理人/主体/发起人/管理员开放）。
+                let stored_form = command.form_data.clone();
                 store::redact_command_request(
                     db,
                     command_record.id,
