@@ -124,6 +124,19 @@ async fn scan_tasks<DB: ConnectionTrait>(
     })
 }
 
+/// 撤回收件人：去掉发起人本人，其余原样保留。
+///
+/// 单据退回发起人手上时，在途任务的主体就是本人，此时不该给本人发「流程已撤回」；
+/// 但如果并行分支上还有别人在办，那条通知仍然要发，所以按主体过滤而不是整单丢弃。
+fn notice_targets(targets: &[String], initiator_id: i64) -> Vec<String> {
+    let self_target = format!("user:{initiator_id}");
+    targets
+        .iter()
+        .filter(|target| target.as_str() != self_target)
+        .cloned()
+        .collect()
+}
+
 /// 撤回闸门的只读版：详情页据此显示「能不能撤、不能撤为什么」。
 ///
 /// 判定的唯一事实源仍然是 `check_withdraw_allowed`；这里只是把它连同状态、身份
@@ -370,8 +383,10 @@ pub async fn execute_withdraw<C: Clock, I: IdGenerator, DB: ConnectionTrait>(
     });
     store::finish_command(db, &command_record, instance.id, result.clone(), now).await?;
 
-    // 停在本人手上的单据没有「别人」要通知，省掉一次无收件人的投递。
-    let notice = if scan.targets.is_empty() || scan.initiator_holds_task {
+    // 撤回通知只发给「别人」：单据退回本人手上时不该收到「你的流程被撤回」。
+    // 过滤掉本人主体后再判断有没有收件人——并行的另一条分支还有人办，就只通知那些人。
+    let notice_targets = notice_targets(&scan.targets, actor.user_id as i64);
+    let notice = if notice_targets.is_empty() {
         None
     } else {
         Some(serde_json::to_value(WithdrawNotice {
@@ -382,7 +397,7 @@ pub async fn execute_withdraw<C: Clock, I: IdGenerator, DB: ConnectionTrait>(
             reason,
             withdraw_ms: now,
             operator_id: actor.user_id.to_string(),
-            targets: scan.targets,
+            targets: notice_targets,
             pending_task_names: scan.pending_task_names,
         })?)
     };
@@ -421,6 +436,20 @@ fn replay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notice_never_targets_the_initiator_alone() {
+        // 单据退回本人手上：唯一收件人就是本人 → 不发通知
+        assert!(notice_targets(&["user:2".into()], 2).is_empty());
+        // 并行分支还有别人在办 → 只发给别人，个人收件人里不含本人
+        let targets = vec!["user:2".into(), "user:1".into(), "role:7".into()];
+        assert_eq!(
+            notice_targets(&targets, 2),
+            vec!["user:1".to_string(), "role:7".to_string()]
+        );
+        // 别人的单据不受影响
+        assert_eq!(notice_targets(&["user:9".into()], 2), vec!["user:9".to_string()]);
+    }
 
     #[test]
     fn withdraw_allowed_when_nobody_has_signed() {
