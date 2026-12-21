@@ -1,5 +1,5 @@
 {
-  "version": "1.1.6",
+  "version": "1.1.7",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -9,7 +9,7 @@
     "src/auth/RequireAuth.tsx": "de5768ad1b30db67866f5f8ca7b56110dc150109838e59a17555218f2af06579",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
-    "src/components/SpecTable.tsx": "3a05cc8d016b6934f681c094590321616d7622faf61e789b3f67cf50c68d9ae5",
+    "src/components/SpecTable.tsx": "9fa2858254ab13ff66f164c3bf96536357391cea354013500f960690eb1a1db3",
     "src/components/crud/CrudPage.tsx": "74c19c2196477cec80d92d0b9afdd06964c088848df390612a52f5fb73bc2758",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
@@ -29,7 +29,7 @@
     "src/components/crud/sort.ts": "b832ce166fe4995eb2e6a986c6bffa7f988c68e4d82de9173e15d4c888a0bfa6",
     "src/components/crud/table-prefs.test.ts": "65d5d9d2dd499e41297bd2be726ad878478782d67307b626141f42f1409ef8fc",
     "src/components/crud/table-prefs.ts": "56c34ad6a1fab7f5e92ae5ec4450422798612ad78a1070122392c2cb1542fbfe",
-    "src/components/crud/table-states.test.ts": "690b62bd8503454bd3cfcaf5ee85aabb02903076d5fbc2053af6c647db57adf4",
+    "src/components/crud/table-states.test.ts": "417094f7cbfaae7caadbdb17fc65f85a2af6232419757864c8d6cdf1a8ea61d9",
     "src/components/crud/tree-utils.test.ts": "336b713c8f8c8214325a6e2b666f9f0fd0404f8d5ca29a66c765d790925eb856",
     "src/components/crud/tree-utils.ts": "941ce48a266011102f361a65eaee124da0ddf5ffaad7aeacfc2d1d540e14eea8",
     "src/components/layout/AppShell.tsx": "9c336355619de6450f3517046aed6bec8e8deb731aa9cf6f6b5121e86c36533a",
@@ -112,7 +112,7 @@
     "src/login/kit.css": "e9e625bc216e09b1f27021f4977d484b4c820256e375090e84267b795ae5d3ab",
     "src/pages/NotFoundPage.tsx": "9fe35b72c6ad7a2edc2a258aa8039ecdbccc66dd99f180d1049ba9f177388dcb",
     "src/pages/ProfilePage.tsx": "8e92f2b6e8af51fa9cf66cb073e98a92b3af83d0e47d7c0cabe63a22e9e34473",
-    "src/styles/spec-table.css": "cd556a93cde7b44cd50d6d16eed8ccb28cb6864a38715fd7d6c49d8d4a51771c",
+    "src/styles/spec-table.css": "48b88fe1d4197e552050cdeef2dfc4a61058b7b39ecbadbfb3222bd0060b1548",
     "vite-plugin-scope-utilities.d.mts": "006d5d79e44298c82a6fa2df3511e49da57fb091b852062d25bbe988c5174b55",
     "vite-plugin-scope-utilities.mjs": "37c8322683b03ee02ef1c3bb1a8ed2c71414ac7b8eec8c299cd6a44b388d58a5"
   },

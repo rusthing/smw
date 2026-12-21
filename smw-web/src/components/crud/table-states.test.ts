@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import crudPage from "./CrudPage.tsx?raw";
 import specTable from "../SpecTable.tsx?raw";
+import { readFileSync } from "node:fs";
+
+/** CSS 不支持 `?raw` 导入，直接读文件：断言的是样式文件里的实际规则。 */
+const specCss = readFileSync(new URL("../../styles/spec-table.css", import.meta.url), "utf8");
 
 describe("CrudPage 表格骨架唯一", () => {
   it("列表一律走母版 SpecTable：三态、刷新、列设置都由母版负责", () => {
@@ -59,5 +63,25 @@ describe("CrudPage 表格骨架唯一", () => {
     expect(specTable).toContain('words[words.length - 1] === "id"');
     expect(specTable).toContain("ENUM_WORDS.has(keyTailWord(key))");
     expect(specTable).not.toContain("ENUM_KEY_RE");
+  });
+
+  /**
+   * 工具四件套（规范 §4）：刷新是位置固定的第一颗图标，页面没接 `onReload` 时只能置灰，
+   * 不许整颗按钮消失——少一颗图标会让相邻端之间错位。
+   */
+  it("没接刷新时渲染禁用态，按钮不消失", () => {
+    expect(specTable).toContain('aria-label="刷新数据"');
+    expect(specTable).toContain("disabled={!onReload}");
+    expect(specTable).not.toContain("{onReload && tools.includes(\"refresh\")");
+  });
+
+  /**
+   * 窄容器（规范 §1）：`data-compact-pins` 只许放弃横向钉列（left/right 归零），
+   * 一旦写成 `position: static`，窄容器里的表头就不吸顶了。
+   */
+  it("窄容器放弃钉列但不放弃吸顶", () => {
+    expect(specCss).toContain(".spec-scroll[data-compact-pins] .spec-table .spec-sticky-left");
+    expect(specCss).toContain("left: auto !important");
+    expect(specCss).not.toMatch(/compact-pins\][^{]*\{[^}]*position: static/);
   });
 });

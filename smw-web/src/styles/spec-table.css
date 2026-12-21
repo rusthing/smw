@@ -76,8 +76,28 @@ thead .spec-sticky-right {
   border-bottom: 1px solid var(--color-line);
   background: var(--color-sunken);
 }
-/* 窄容器无法同时容纳左右固定组时，左固定列退回普通横向滚动，避免遮住业务列。 */
+/*
+ * 窄容器无法同时容纳左右固定组时，左固定列退回普通横向滚动，避免遮住业务列。
+ *
+ * 只能放弃「横向钉列」，不能连「表头吸顶」一起丢：早先这里写 `position: static`，
+ * 把 `th` 从 sticky 改回 static，窄容器里的表（总览页半屏小表、抽屉里的摘要表）
+ * 表头立刻不吸顶，与规范 1「表头吸顶」直接冲突。
+ * 现在只把 `left` 归零（内联的 left:0 要用 !important 才能压掉），position 仍由
+ * `.spec-th` 的 sticky 提供；tbody 的 `td` 没有 top/left 偏移，sticky 等价于普通流。
+ */
 .spec-scroll[data-compact-pins] .spec-table .spec-sticky-left {
-  position: static;
+  left: auto !important;
   box-shadow: none;
+}
+.spec-scroll[data-compact-pins] .spec-table thead .spec-sticky-left {
+  z-index: 5;
+  background: var(--color-sunken);
+}
+.spec-scroll[data-compact-pins] .spec-table .spec-sticky-right {
+  right: auto !important;
+  box-shadow: none;
+}
+.spec-scroll[data-compact-pins] .spec-table thead .spec-sticky-right {
+  z-index: 5;
+  background: var(--color-sunken);
 }

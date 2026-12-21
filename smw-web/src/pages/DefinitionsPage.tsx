@@ -435,7 +435,7 @@ export default function DefinitionsPage() {
       render: (name: string, row) => <Button variant="ghost" size="sm" onClick={() => void openDefinition(row)} className="text-accent">{name}</Button>,
     },
     {
-      key: 'processKey', title: 'process_key', dataIndex: 'process_key', ellipsis: true,
+      key: 'processKey', title: 'process_key', dataIndex: 'process_key', width: 220, ellipsis: true,
       filter: { field: 'process_key', type: 'text', placeholder: 'process_key' },
     },
     {

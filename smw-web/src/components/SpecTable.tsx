@@ -683,8 +683,17 @@ export function SpecTable<T extends object>({
       >
         {toolbarLeft}
         <div className="ml-auto flex items-center gap-1 text-[11.5px] text-muted">
-          {onReload && tools.includes("refresh") && (
-            <Button size="xs" variant="ghost" aria-label="刷新数据" title="刷新数据" icon={<RefreshCw size={13} />} onClick={onReload} />
+          {/* 位置固定才不用找：页面没接刷新时置灰，不许整颗按钮消失（规范 3.1 工具四件套）。 */}
+          {tools.includes("refresh") && (
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-label="刷新数据"
+              title={onReload ? "刷新数据" : "该列表没有可刷新的数据源"}
+              icon={<RefreshCw size={13} />}
+              onClick={onReload}
+              disabled={!onReload}
+            />
           )}
           {tools.includes("columns") && (
             <div className="relative">
