@@ -1,5 +1,5 @@
 {
-  "version": "1.1.2",
+  "version": "1.1.3",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -9,7 +9,7 @@
     "src/auth/RequireAuth.tsx": "de5768ad1b30db67866f5f8ca7b56110dc150109838e59a17555218f2af06579",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
-    "src/components/SpecTable.tsx": "de9f14001271342db4cb65e486b29dcfe5799479e3e5433eabe77eed1438312f",
+    "src/components/SpecTable.tsx": "de3bad4c6b87c981da4282db7c08ea9f60d56652ffa47df70d0ba8315faf506b",
     "src/components/crud/CrudPage.tsx": "74c19c2196477cec80d92d0b9afdd06964c088848df390612a52f5fb73bc2758",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",

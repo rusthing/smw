@@ -391,11 +391,15 @@ export function SpecTable<T extends object>({
   const ENUM_KEY_RE = /^(status|state|type|kind|level|enabled|disabled|active|flag|category|mode|scope|result|severity|priority)(id)?$/i;
   const isEnumKey = (key: string): boolean => ENUM_KEY_RE.test(key.split(".").pop() ?? key);
 
-  /** 自动定宽的字典列：页面没表过态（无 width / minWidth / ellipsis），宽度也只放到内容够用。 */
+  /**
+   * 自动定宽的字典列（规范 §2.2）：类型 / 状态 / 级别 / 开关这些列的内容是「一个徽标几个字」，
+   * 一律按实测内容宽度定，页面写没写 `width` 都不采纳——各端历史上给状态列写过 92 之类的
+   * 死宽度，导致同一张表里「状态」能拖、别的字典列不能拖。
+   */
   const isAutoEnumColumn = (column: SpecColumn<T>, key: string): boolean => {
     if (!isEnumKey(key)) return false;
-    if (column.fitWidth === true || key === actionKey || column.toggle !== undefined) return false;
-    return column.width === undefined && column.minWidth === undefined && !column.ellipsis;
+    if (key === actionKey) return false;
+    return column.toggle === undefined || column.fitWidth === true;
   };
 
   const isStructColumn = (column: SpecColumn<T>, key: string): boolean => {
@@ -463,14 +467,21 @@ export function SpecTable<T extends object>({
     + (expandable ? EXPAND_WIDTH : 0)
     + (rowDrag ? rowDragWidth : 0);
   const visibleSum = visible.reduce((sum, item) => sum + item.width, 0);
-  const residual = viewportW > 0 ? viewportW - structuralWidth - visibleSum : 0;
+  // 表格还有 minWidth：minWidth 比列宽之和还大时，浏览器同样会把差额摊给每一列
+  const targetWidth = Math.max(viewportW, minWidth ?? 0);
+  const residual = targetWidth > 0 ? targetWidth - structuralWidth - visibleSum : 0;
   if (residual > 4) {
     const elastic = visible.filter((item) => item.pin !== "right"
       && !isStructColumn(item.column, item.key)
       && typeof item.column.width !== "number"
       && widths[item.key] === undefined);
-    const targets = elastic.length > 0 ? elastic : visible.filter((item) => item.pin !== "right");
-    const list = targets.length > 0 ? targets : visible;
+    const content = visible.filter((item) => !isStructColumn(item.column, item.key));
+    const targets = elastic.length > 0
+      ? elastic
+      : content.length > 0
+        ? [content[0]]
+        : visible.filter((item) => item.pin !== "right").slice(0, 1);
+    const list = targets.length > 0 ? targets : visible.slice(0, 1);
     const each = Math.floor(residual / list.length);
     for (const item of list) {
       const index = visible.indexOf(item);
