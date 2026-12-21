@@ -29,7 +29,7 @@
     "src/components/crud/sort.ts": "b832ce166fe4995eb2e6a986c6bffa7f988c68e4d82de9173e15d4c888a0bfa6",
     "src/components/crud/table-prefs.test.ts": "65d5d9d2dd499e41297bd2be726ad878478782d67307b626141f42f1409ef8fc",
     "src/components/crud/table-prefs.ts": "56c34ad6a1fab7f5e92ae5ec4450422798612ad78a1070122392c2cb1542fbfe",
-    "src/components/crud/table-states.test.ts": "417094f7cbfaae7caadbdb17fc65f85a2af6232419757864c8d6cdf1a8ea61d9",
+    "src/components/crud/table-states.test.ts": "7447d6657e374664160811ff6180c04cc5880280bfb8b02091fd563c030372dc",
     "src/components/crud/tree-utils.test.ts": "336b713c8f8c8214325a6e2b666f9f0fd0404f8d5ca29a66c765d790925eb856",
     "src/components/crud/tree-utils.ts": "941ce48a266011102f361a65eaee124da0ddf5ffaad7aeacfc2d1d540e14eea8",
     "src/components/layout/AppShell.tsx": "9c336355619de6450f3517046aed6bec8e8deb731aa9cf6f6b5121e86c36533a",
