@@ -402,12 +402,16 @@ export function SpecTable<T extends object>({
     return column.toggle === undefined || column.fitWidth === true;
   };
 
+  /**
+   * 结构列：按内容实测定宽、不给拖拽手柄。
+   * 只看「这一列的内容是不是固定形态」——显式 `fitWidth`、操作列、开关列、字典语义列。
+   * **不能因为「这列带筛选项」就判成结构列**：分类路径、业务编号这类列既有下拉筛选又是
+   * 长文本，判成结构列会把 110 的宽度压成内容宽度，多出来的字全被截掉。
+   */
   const isStructColumn = (column: SpecColumn<T>, key: string): boolean => {
     if (column.fitWidth === true) return true;
     if (key === actionKey) return true;
     if (column.toggle !== undefined) return true;
-    const def = column.filter && typeof column.filter === "object" ? column.filter : undefined;
-    if (def && ((def.options?.length ?? 0) > 0 || def.loadOptions)) return true;
     return isAutoEnumColumn(column, key);
   };
 
@@ -467,9 +471,7 @@ export function SpecTable<T extends object>({
     + (expandable ? EXPAND_WIDTH : 0)
     + (rowDrag ? rowDragWidth : 0);
   const visibleSum = visible.reduce((sum, item) => sum + item.width, 0);
-  // 表格还有 minWidth：minWidth 比列宽之和还大时，浏览器同样会把差额摊给每一列
-  const targetWidth = Math.max(viewportW, minWidth ?? 0);
-  const residual = targetWidth > 0 ? targetWidth - structuralWidth - visibleSum : 0;
+  const residual = viewportW > 0 ? viewportW - structuralWidth - visibleSum : 0;
   if (residual > 4) {
     const elastic = visible.filter((item) => item.pin !== "right"
       && !isStructColumn(item.column, item.key)
@@ -831,7 +833,12 @@ export function SpecTable<T extends object>({
       )}
 
       <div ref={scrollRef} className="spec-scroll min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-surface">
-        <table className="spec-table border-separate border-spacing-0 table-fixed" style={{ minWidth }}>
+        {/* minWidth 只是「横向至少要有多宽」的下限，不能大于列宽之和：
+            否则表格被撑到 minWidth，差额又会被按比例摊给每一列，序号列就不再是 56。 */}
+        <table
+          className="spec-table border-separate border-spacing-0 table-fixed"
+          style={{ minWidth: Math.min(minWidth, structuralWidth + visibleSum) }}
+        >
           <colgroup>
             {/* 行拖拽列必须占一个 <col>：漏掉它，colgroup 与表头就整体错位一格，
                 拖「组织」列改到的是「排序」列的宽度。 */}
