@@ -33,6 +33,8 @@
 {"m":"GET","p":"/smw/job/search/page","a":"authz","g":"012003001","o":"query"}
 {"m":"GET","p":"/smw/job/{id}","a":"authz","g":"012003001","o":"query"}
 {"m":"GET","p":"/smw/openapi.json","a":"authn"}
+{"m":"GET","p":"/smw/swagger-ui","a":"authn"}
+{"m":"GET","p":"/smw/swagger-ui/{*rest}","a":"authn"}
 {"m":"GET","p":"/smw/task/page","a":"authz","g":"012002002","o":"query"}
 {"m":"GET","p":"/smw/task/search/page","a":"authz","g":"012002002","o":"query"}
 {"m":"GET","p":"/smw/task/{id}","a":"authz","g":"012002002","o":"query"}
