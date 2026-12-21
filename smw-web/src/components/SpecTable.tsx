@@ -386,7 +386,7 @@ export function SpecTable<T extends object>({
    *   级别……）。这类列内容就是「一个徽标几个字」，写死 150 或均分会留出一大片空白；
    *   但页面已经量过宽度的（比如两行的活动状态差异列）按页面写的走，不被自动收窄。
    */
-  const ENUM_KEY_RE = /^(status|state|type|kind|level|enabled|disabled|active|flag|category|mode|scope|result|severity|priority)$/i;
+  const ENUM_KEY_RE = /^(status|state|type|kind|level|enabled|disabled|active|flag|category|mode|scope|result|severity|priority)(id)?$/i;
   const isEnumKey = (key: string): boolean => ENUM_KEY_RE.test(key.split(".").pop() ?? key);
 
   /** 自动定宽的字典列：页面没表过态（无 width / minWidth / ellipsis），宽度也只放到内容够用。 */
@@ -915,7 +915,7 @@ export function SpecTable<T extends object>({
                       {rowDrag.render(record, rowIndex)}
                     </td>
                   )}
-                  {seq && <td className={cn("spec-td tnum text-right text-ink-soft", "spec-sticky-left")} style={{ left: rowDrag ? rowDragWidth : 0 }}>{rowIndex + 1}</td>}
+                  {seq && <td className={cn("spec-td tnum text-right text-muted", "spec-sticky-left")} style={{ left: rowDrag ? rowDragWidth : 0 }}>{rowIndex + 1}</td>}
                   {rowSelection && (
                     <td className="spec-td text-center spec-sticky-left" style={{ left: (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} onClick={(event) => event.stopPropagation()}>
                       <input

@@ -106,6 +106,18 @@ export interface CrudColumn<T> {
   truncate?: boolean;
   /** `truncate` 时的最大宽度类，默认 `max-w-[320px]`；窄屏需要收窄时传响应式类。 */
   truncateClassName?: string;
+  /**
+   * 列宽（像素）。规范 §2.1：类型、编码这类内容长度稳定的列要写死宽度，
+   * 否则自适应布局会把剩余空间全塞给它，同屏几列忽宽忽窄。
+   */
+  width?: number;
+  /** 最小宽度：保证内容不被压扁（长按/拖拽列宽时也不会低于它）。 */
+  minWidth?: number;
+  /**
+   * 按内容实测宽度（规范 §6b）：字典列 key 不是 status/type 这类语义名时用它，
+   * 让表头加内容刚好展开，不多留空白。
+   */
+  fitWidth?: boolean;
 }
 
 /* 开关列与操作列不再写死宽度：宽度由 SpecTable 按内容实测（规范 6b），
@@ -429,6 +441,15 @@ export function CrudPage<T extends { id: string }>({
   /** 表格工具偏好键：默认就是接口前缀，同一实体只有一张表时不必额外声明。 */
   const tablePrefsKey = tableId ?? prefix;
   const [tablePrefs, setTablePrefs] = useState<TablePrefs>(() => readTablePrefs(tablePrefsKey));
+  /**
+   * 底部详情面板高度（规范 §7）：表格与详情是上下两块结构，中间必须有可拖动隔离栏，
+   * 否则详情里的长文本永远挤在固定 286px 里，表格多出来的高度也用不上。
+   */
+  const {
+    size: footerPanelHeight,
+    setSize: setFooterPanelHeight,
+    reset: resetFooterPanelHeight,
+  } = usePaneSize({ storageKey: `${prefix}-footer-panel`, initial: 286, min: 120, max: 560 });
   const [refreshing, setRefreshing] = useState(false);
 
   /** 表头点击排序状态；null 表示按页面声明的 defaultOrderBy 排。 */
@@ -1294,6 +1315,10 @@ export function CrudPage<T extends { id: string }>({
     fixed,
     align: column.align ?? (column.type === "number" ? "right" : undefined),
     className: column.className,
+    width: column.width,
+    minWidth: column.minWidth,
+    fitWidth: column.fitWidth,
+    ellipsis: column.truncate,
     sortable: headerSortEnabled && column.sortable !== false,
     filter: (() => {
       const declared = column.filter === true ? {} : column.filter;
@@ -1544,7 +1569,7 @@ export function CrudPage<T extends { id: string }>({
             toolbarLeft={filterToolbar}
             toolbarRow="panel"
             fill
-            seq={false}
+            seq={!isTreeTable && !showSortColumn}
             minWidth={760}
             columns={specColumns}
             dataSource={visibleRows}
@@ -1651,7 +1676,22 @@ export function CrudPage<T extends { id: string }>({
             }}
           />
         </section>
-        {footerPanel}
+        {footerPanel && (
+          <>
+            <ResizeHandle
+              direction="vertical"
+              onResize={(delta) => setFooterPanelHeight((current) => current - delta)}
+              onReset={resetFooterPanelHeight}
+              label="调整详情面板高度"
+            />
+            <div
+              className="flex min-h-0 shrink-0 flex-col overflow-auto"
+              style={{ height: footerPanelHeight }}
+            >
+              {footerPanel}
+            </div>
+          </>
+        )}
       </div>
 
       <Modal

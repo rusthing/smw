@@ -596,6 +596,7 @@ export function Panel({
       className={cn(
         "rounded-[var(--radius-panel)] border border-line bg-surface shadow-[var(--shadow-panel)]",
         (fill || fullscreen) && "flex min-h-0 flex-1 flex-col",
+        // 规范 §2：全屏容器 z-55，必须压在 Modal / Drawer（z-60）之下，否则全屏里开弹窗会被整块盖住。
         fullscreen && "fixed inset-0 z-[55] rounded-none border-0 shadow-none",
         className,
       )}
