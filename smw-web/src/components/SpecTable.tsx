@@ -62,6 +62,8 @@ const ROW_DRAG_WIDTH = 44;
 /** 结构列（操作、开关、枚举）按内容定宽：实测值加 2px 亚像素容错，窄列不低于 44。 */
 const FIT_EXTRA_PX = 2;
 const FIT_MIN_WIDTH = 44;
+/** 结构列实测宽度的上限：操作列按钮较多时放宽一点，但没有无限宽的说法。 */
+const FIT_MAX_WIDTH = 320;
 export const MIN_WIDTH = 72;
 export const MAX_WIDTH = 720;
 
@@ -375,17 +377,24 @@ export function SpecTable<T extends object>({
     return found;
   }, [columns]);
 
-  /** 结构列：操作列 / 开关列 / 枚举列（声明了枚举选项或 `fitWidth`）——宽度按内容实测。 */
   /**
    * 结构列判定（规范 6b）：这些列的宽度由内容决定，不参与均分剩余空间。
    * - 页面显式 `fitWidth`
    * - 操作列、开关列
    * - 声明了 `options` / `loadOptions` 的字典列
-   * - key 就是字典语义的列（状态 / 类型 / 级别……），这类列多数页面没挂筛选，
-   *   但内容同样是「一个徽标几个字」，写死 150 或均分会留出一大片空白，所以按内容定宽。
+   * - key 就是字典语义、且页面没写宽度/`minWidth`、没开 `ellipsis` 的列（状态 / 类型 /
+   *   级别……）。这类列内容就是「一个徽标几个字」，写死 150 或均分会留出一大片空白；
+   *   但页面已经量过宽度的（比如两行的活动状态差异列）按页面写的走，不被自动收窄。
    */
   const ENUM_KEY_RE = /^(status|state|type|kind|level|enabled|disabled|active|flag|category|mode|scope|result|severity|priority)$/i;
   const isEnumKey = (key: string): boolean => ENUM_KEY_RE.test(key.split(".").pop() ?? key);
+
+  /** 自动定宽的字典列：页面没表过态（无 width / minWidth / ellipsis），宽度也只放到内容够用。 */
+  const isAutoEnumColumn = (column: SpecColumn<T>, key: string): boolean => {
+    if (!isEnumKey(key)) return false;
+    if (column.fitWidth === true || key === actionKey || column.toggle !== undefined) return false;
+    return column.width === undefined && column.minWidth === undefined && !column.ellipsis;
+  };
 
   const isStructColumn = (column: SpecColumn<T>, key: string): boolean => {
     if (column.fitWidth === true) return true;
@@ -393,9 +402,11 @@ export function SpecTable<T extends object>({
     if (column.toggle !== undefined) return true;
     const def = column.filter && typeof column.filter === "object" ? column.filter : undefined;
     if (def && ((def.options?.length ?? 0) > 0 || def.loadOptions)) return true;
-    // 显式声明了 render 的字典列（徽标 / 文案映射）同样按内容定宽。
-    return isEnumKey(key);
+    return isAutoEnumColumn(column, key);
   };
+
+  /** 自动字典列的实测宽度上限：内容再长也不许把中间可滚区挤没。 */
+  const FIT_AUTO_MAX_WIDTH = 200;
 
   const fitProbeRef = useRef<HTMLDivElement>(null);
   const [fitWidths, setFitWidths] = useState<Record<string, number>>({});
@@ -487,6 +498,9 @@ export function SpecTable<T extends object>({
   useLayoutEffect(() => {
     const node = fitProbeRef.current;
     if (!node) return;
+    const autoEnumKeys = new Set(
+      visible.filter(({ column, key }) => isAutoEnumColumn(column, key)).map(({ key }) => key),
+    );
     const next: Record<string, number> = {};
     for (const block of Array.from(node.children) as HTMLElement[]) {
       const key = block.dataset.fitKey;
@@ -495,7 +509,13 @@ export function SpecTable<T extends object>({
       for (const child of Array.from(block.children) as HTMLElement[]) {
         widest = Math.max(widest, child.offsetWidth);
       }
-      if (widest > 0) next[key] = Math.max(FIT_MIN_WIDTH, Math.ceil(widest + FIT_EXTRA_PX));
+      if (widest > 0) {
+        const auto = autoEnumKeys.has(key);
+        next[key] = Math.min(
+          auto ? FIT_AUTO_MAX_WIDTH : FIT_MAX_WIDTH,
+          Math.max(FIT_MIN_WIDTH, Math.ceil(widest + FIT_EXTRA_PX)),
+        );
+      }
     }
     setFitWidths((prev) => {
       const keys = Object.keys(next);
