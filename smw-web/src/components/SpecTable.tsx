@@ -188,6 +188,12 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
     /** 不传就只展示排序列（拖拽手势由 render 里的手柄自己实现）。 */
     onReorder?: (from: number, to: number) => void;
     label?: string;
+    /**
+     * 排序列宽度，默认 44（只有一枚拖拽手柄）。
+     * 单元格里还要放序号与上移/下移时按内容定宽（规范 §1：排序列 112、树形表 150），
+     * 44 装不下就会横向挤压、把业务列挤成一条缝。
+     */
+    width?: number;
   };
   fill?: boolean;
   onReload?: () => void;
@@ -260,7 +266,7 @@ export function SpecTable<T extends object>({
   const [localWidths, setLocalWidths] = useState<Record<string, number>>(() => readJson(`${pageKey}.table.widths`, {}));
   const [localHidden, setLocalHidden] = useState<string[]>(() => readJson(`${pageKey}.table.hidden`, []));
   const [localOrder, setLocalOrder] = useState<string[]>(() => readJson(`${pageKey}.table.order`, []));
-  const rowDragWidth = ROW_DRAG_WIDTH;
+  const rowDragWidth = rowDrag?.width ?? ROW_DRAG_WIDTH;
   const density = prefs?.density ?? localDensity;
   /** 当前密度对应的图标与文案：触发按钮显示「现在是什么」，菜单里再选。 */
   const densityItem = DENSITY_ITEMS.find((item) => item.value === density) ?? DENSITY_ITEMS[0];
@@ -606,7 +612,7 @@ export function SpecTable<T extends object>({
   const selected = new Set((rowSelection?.selectedRowKeys ?? []).map(String));
   const leftOffsets = useMemo(() => {
     let offset = 0;
-    if (rowDrag) offset += ROW_DRAG_WIDTH;
+    if (rowDrag) offset += rowDragWidth;
     if (seq) { offset += SEQ_WIDTH; }
     if (rowSelection) offset += rowSelection.columnWidth ?? SELECT_WIDTH;
     if (expandable) offset += EXPAND_WIDTH;
@@ -615,7 +621,7 @@ export function SpecTable<T extends object>({
       if (left !== undefined) offset += item.width;
       return left;
     });
-  }, [visible, seq, rowSelection, expandable, rowDrag]);
+  }, [visible, seq, rowSelection, expandable, rowDrag, rowDragWidth]);
   const rightOffsets = useMemo(() => {
     let offset = 0;
     return [...visible].reverse().map((item) => {

@@ -1575,7 +1575,7 @@ export function CrudPage<T extends { id: string }>({
             dataSource={visibleRows}
             rowKey="id"
             loading={query.isLoading}
-            rowDrag={showSortColumn ? { render: (row) => renderSortCell(row) } : undefined}
+            rowDrag={showSortColumn ? { render: (row) => renderSortCell(row), width: isTreeTable ? 150 : 112 } : undefined}
             onReload={() => void refreshTable()}
             prefs={{
               hidden: tablePrefs.hidden,
