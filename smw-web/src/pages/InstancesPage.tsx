@@ -688,7 +688,7 @@ export default function InstancesPage() {
       render: (ms?: number | null) => <span className="smw-compact-time">{formatMs(ms)}</span>,
     },
     {
-      title: '操作', key: 'actions', width: 255, fixed: 'right',
+      title: '操作', key: 'actions', fixed: 'right',
       render: (_, job) => {
         const operations = compensationOperations(job.status);
         return <div className="flex flex-row flex-wrap gap-2">

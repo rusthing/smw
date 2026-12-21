@@ -447,7 +447,7 @@ export default function DefinitionsPage() {
       filter: { field: 'enabled', type: 'boolean', required: true },
       render: (enabled: boolean) => <Badge tone="neutral">{enabled ? '启用' : '停用'}</Badge>,
     },
-    { key: 'actions', title: '操作', width: 190, fixed: 'right', render: (_, row) => <div className="flex flex-row gap-2">
+    { key: 'actions', title: '操作', fixed: 'right', render: (_, row) => <div className="flex flex-row gap-2">
       <Button variant="ghost" size="sm" onClick={() => void openDefinition(row)} className="text-accent">版本</Button>
       <PermButton
         size="sm" type="text" perm={PERM.definitionEnabled}

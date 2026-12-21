@@ -356,7 +356,7 @@ export default function OpsPage() {
       render: formatMs,
     },
     {
-      title: '操作', key: 'actions', width: 180, fixed: 'right',
+      title: '操作', key: 'actions', fixed: 'right',
       render: (_, job) => <div className="flex flex-row gap-2">
         <Button variant="ghost" size="sm" disabled={commandDisabled} onClick={() => openDetail(job)} className="text-accent">详情</Button>
         {canOperate(job) && <>
@@ -409,7 +409,7 @@ export default function OpsPage() {
     { key: 'leaseUntil', title: '租约截止', dataIndex: 'lease_until_ms', width: 175, render: formatMs },
     { key: 'attempts', title: '尝试', dataIndex: 'attempt_count', width: 75 },
     {
-      key: 'actions', title: '操作', width: 105, fixed: 'right',
+      key: 'actions', title: '操作', fixed: 'right',
       render: (_, row) => <Button variant="ghost" size="sm" onClick={() => openDetail({
           ...row, kind: row.job_kind, status: row.job_status,
           max_attempts: 0, attempt_count: 0, idempotency_key: '',

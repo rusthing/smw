@@ -30,9 +30,13 @@
  * 6. **操作列**：主操作（`rowActions`，直接按钮）→ 编辑 → 删除 →「更多」
  *    （`rowMore`，`RowActionsMenu`）。「更多」永远是最后一颗，页面不得把它塞进
  *    `rowActions`。
- * 6b. **结构列宽度固定**：启用列（开关）固定 `TOGGLE_COLUMN_WIDTH`，操作列按内容实测后夹到
- *    `[ACTION_MIN_WIDTH, ACTION_MAX_WIDTH]` 并对齐 8px 网格——各页宽度看起来是一套的，
- *    不会因为多两个字就宽出一截；列太多时先收进「更多」菜单。
+ * 6b. **结构列按内容定宽**：操作列、启用/开关列、枚举（状态、类型、级别这类字典列）一律
+ *    用离屏探针量出「刚好放下自己内容」的宽度，不再写死数字、也不再夹到网格区间——
+ *    按钮多就宽、只有一个图标就窄，既不挤成两行也不白占一格。枚举列没声明
+ *    `filter.options` 时，页面写 `fitWidth: true` 即可纳入。
+ * 6c. **固定列是默认，不是可选项**：序号列（以及行选择、展开列）永远在左；序号后面那一列
+ *    默认左固定；操作列与开关列默认右固定。页面只在需要额外固定列时才写 `fixed`，
+ *    「忘了写」不会再让首列、操作列跟着横向滚动跑掉。
  * 7. **左右 / 上下结构**中间要有可拖动隔离栏，见 `ui/split-pane`：尺寸持久化、
  *    双击复位、聚焦后方向键微调。
  */
@@ -55,9 +59,9 @@ const SEQ_WIDTH = 56;
 const SELECT_WIDTH = 44;
 const EXPAND_WIDTH = 34;
 const ROW_DRAG_WIDTH = 44;
-/** 操作列宽度区间：按下限起步，最宽不超过上限，超出交给「更多」菜单。 */
-const ACTION_MIN_WIDTH = 88;
-const ACTION_MAX_WIDTH = 240;
+/** 结构列（操作、开关、枚举）按内容定宽：实测值加 2px 亚像素容错，窄列不低于 44。 */
+const FIT_EXTRA_PX = 2;
+const FIT_MIN_WIDTH = 44;
 export const MIN_WIDTH = 72;
 export const MAX_WIDTH = 720;
 
@@ -107,6 +111,11 @@ export type SpecColumn<T> = ColumnType<T> & {
   sortable?: boolean;
   /** `true` 表示按列类型推断；对象形式覆盖字段名、选项与空值口径。 */
   filter?: boolean | SpecColumnFilter;
+  /**
+   * 该列宽度按内容实测（规范 6b）。状态、类型、级别这类枚举列若没在 `filter` 里写
+   * `options`，用这个标记把它们也纳入「刚好展开内容」；操作列、开关列自动纳入。
+   */
+  fitWidth?: boolean;
 };
 
 /** 把声明了 `filter` 的列映射成列筛选所需的形状，供表格渲染与页面拼参数共用。 */
@@ -353,22 +362,30 @@ export function SpecTable<T extends object>({
   }, [pageKey, widths]);
 
   /**
-   * 操作列按内容实测宽度。
-   *
-   * 表格是 table-fixed（列宽由 <col> 决定，不随剩余空间摊分），但操作列过去只能靠
-   * 「列声明宽度」或默认 150：按钮多的页面被挤成两行，只有一个图标的页面又白占一格。
-   * 这里用一份离屏探针把表头与每行的真实内容量一遍，宽度就正好放下操作。
+   * 操作列的识别：表头写「操作」为准，其次看 key（`__actions` / `actions`）。
+   * 它决定了两件事——按内容定宽（6b）与默认右固定（6c）。
    */
   const actionKey = useMemo(() => {
-    const index = columns.findIndex((column) => String(column.title ?? "").trim() === "操作");
-    return index < 0 ? null : columnKey(columns[index], index);
+    let found: string | null = null;
+    columns.forEach((column, index) => {
+      if (found) return;
+      const key = columnKey(column, index);
+      if (String(column.title ?? "").trim() === "操作" || /^(__)?actions?$/i.test(key)) found = key;
+    });
+    return found;
   }, [columns]);
-  const actionColumn = useMemo(
-    () => (actionKey ? columns.find((column, index) => columnKey(column, index) === actionKey) ?? null : null),
-    [actionKey, columns],
-  );
-  const actionProbeRef = useRef<HTMLDivElement>(null);
-  const [actionFit, setActionFit] = useState(0);
+
+  /** 结构列：操作列 / 开关列 / 枚举列（声明了枚举选项或 `fitWidth`）——宽度按内容实测。 */
+  const isStructColumn = (column: SpecColumn<T>, key: string): boolean => {
+    if (column.fitWidth === true) return true;
+    if (key === actionKey) return true;
+    if (column.toggle !== undefined) return true;
+    const def = column.filter && typeof column.filter === "object" ? column.filter : undefined;
+    return Boolean(def && ((def.options?.length ?? 0) > 0 || def.loadOptions));
+  };
+
+  const fitProbeRef = useRef<HTMLDivElement>(null);
+  const [fitWidths, setFitWidths] = useState<Record<string, number>>({});
 
   const allColumns = useMemo(() => columns.map((column, index) => {
     const key = columnKey(column, index);
@@ -376,10 +393,19 @@ export function SpecTable<T extends object>({
     const sortField = dataIndex == null || column.sortable === false || !sortable
       ? undefined : sortFields?.[String(dataIndex)] ?? toSnake(String(dataIndex));
     const declared = typeof column.width === "number" ? column.width : 150;
-    // 操作列用实测内容宽度；用户拖过的宽度优先级最高
-    const width = widths[key] ?? (key === actionKey && actionFit > 0 ? actionFit : declared);
-    return { column, key, sortField, width, index };
-  }), [columns, widths, sortFields, sortable, actionKey, actionFit]);
+    /** 固定侧：页面声明优先；否则操作列 / 开关列默认右固定（首列的默认左固定见 `visible`）。 */
+    const pin = column.fixed === "left" || column.fixed === "right"
+      ? column.fixed
+      : column.fixed === true
+        ? "left"
+        : key === actionKey || column.toggle !== undefined
+          ? "right"
+          : undefined;
+    // 结构列用实测的内容宽度；用户拖过的宽度优先级最高，其次页面声明的宽度
+    const width = widths[key]
+      ?? (isStructColumn(column, key) && fitWidths[key] ? fitWidths[key] : declared);
+    return { column, key, sortField, width, index, pin };
+  }), [columns, widths, sortFields, sortable, actionKey, fitWidths]);
 
   /** 按用户保存的顺序排；没排过的列保持声明顺序追加在后，页面增删列不会打乱已有列。 */
   const ranked = <V extends { key: string }>(list: V[]): V[] => {
@@ -389,6 +415,14 @@ export function SpecTable<T extends object>({
   };
   // 结构列（开关列、操作列）始终显示，不参与隐藏。
   const visible = ranked(allColumns.filter(({ key, column }) => column.hideable === false || !hidden.includes(key)));
+  /**
+   * 首列默认左固定（规范 6c）：序号后面那一列跟着横向滚动跑掉是常见事故，所以不依赖
+   * 页面写 `fixed`。左右都钉会让中间可滚区域太窄，列数少于 4 时不钉。
+   */
+  if (visible.length >= 4 && !visible.some((item) => item.pin === "left")) {
+    const firstIndex = visible.findIndex((item) => item.pin !== "right");
+    if (firstIndex >= 0) visible[firstIndex].pin = "left";
+  }
 
   // 当前排序的列名，工具条下方用它显示一枚可清除的排序条件
   const sortTitle = useMemo(() => {
@@ -433,21 +467,29 @@ export function SpecTable<T extends object>({
     return result;
   }, [dataSource, expandable, rowKey]);
 
-  // 操作列宽度 = 探针里最宽的一格（表头或某一行），加 2px 亚像素容错
+  /**
+   * 结构列定宽：读离屏探针里每一块（表头 + 前 12 行）的真实宽度，取最宽值即为列宽。
+   * 只比数值、不变就返回旧引用，避免「测量 → setState → 再测量」的自激循环。
+   */
   useLayoutEffect(() => {
-    const node = actionProbeRef.current;
-    if (!node || actionKey === null) return;
-    let widest = 0;
-    for (const child of Array.from(node.children) as HTMLElement[]) {
-      widest = Math.max(widest, child.offsetWidth);
+    const node = fitProbeRef.current;
+    if (!node) return;
+    const next: Record<string, number> = {};
+    for (const block of Array.from(node.children) as HTMLElement[]) {
+      const key = block.dataset.fitKey;
+      if (!key) continue;
+      let widest = 0;
+      for (const child of Array.from(block.children) as HTMLElement[]) {
+        widest = Math.max(widest, child.offsetWidth);
+      }
+      if (widest > 0) next[key] = Math.max(FIT_MIN_WIDTH, Math.ceil(widest + FIT_EXTRA_PX));
     }
-    if (widest <= 0) return;
-    // 实测后夹到 [88, 240] 并对齐 8px 网格：既不会把按钮挤成两行，也不会因为
-    // 某个页面多写两个字就宽出一大截，各页的操作列宽度看起来是一套的。
-    const raw = Math.ceil(widest + 2);
-    const next = Math.min(ACTION_MAX_WIDTH, Math.max(ACTION_MIN_WIDTH, Math.ceil(raw / 8) * 8));
-    setActionFit((prev) => (prev === next ? prev : next));
-  }, [actionKey, rows, density]);
+    setFitWidths((prev) => {
+      const keys = Object.keys(next);
+      if (keys.length === Object.keys(prev).length && keys.every((key) => prev[key] === next[key])) return prev;
+      return next;
+    });
+  }, [columns, rows, density, fitWidths]);
 
   const page: Exclude<TablePaginationConfig, false> | null = pagination ? pagination as Exclude<TablePaginationConfig, false> : null;
   const current = page?.current ?? 1;
@@ -462,8 +504,7 @@ export function SpecTable<T extends object>({
     if (rowSelection) offset += rowSelection.columnWidth ?? SELECT_WIDTH;
     if (expandable) offset += EXPAND_WIDTH;
     return visible.map((item) => {
-      const fixed = item.column.fixed;
-      const left = fixed === "left" || fixed === true ? offset : undefined;
+      const left = item.pin === "left" ? offset : undefined;
       if (left !== undefined) offset += item.width;
       return left;
     });
@@ -471,8 +512,7 @@ export function SpecTable<T extends object>({
   const rightOffsets = useMemo(() => {
     let offset = 0;
     return [...visible].reverse().map((item) => {
-      const fixed = item.column.fixed;
-      const right = fixed === "right" || fixed === true ? offset : undefined;
+      const right = item.pin === "right" ? offset : undefined;
       if (right !== undefined) offset += item.width;
       return right;
     }).reverse();
@@ -922,17 +962,27 @@ export function SpecTable<T extends object>({
           </div>
         </div>
       )}
-      {/* 离屏探针：按真实渲染内容量操作列宽度（此表是 table-fixed，声明值不会自适应内容） */}
-      {actionColumn && (
-        <div ref={actionProbeRef} aria-hidden className="pointer-events-none fixed top-0 left-[-99999px] opacity-0">
-          <div className={cn(rowPadding, "w-max whitespace-nowrap")}>{actionColumn.title}</div>
-          {rows.slice(0, 12).map(({ record }, rowIndex) => (
-            <div key={rowIndex} className={cn(rowPadding, "w-max whitespace-nowrap")}>
-              {actionColumn.render ? actionColumn.render(valueAt(record, actionColumn.dataIndex), record, rowIndex) : null}
+      {/*
+        离屏探针：结构列（操作 / 开关 / 枚举）按真实渲染内容量宽度。
+        表是 table-fixed，声明值不会自适应内容，只能量一遍再写回 <col>。
+        表头块把排序箭头与漏斗的空位一起算进去，列名和图标不会被自己挤掉。
+      */}
+      <div ref={fitProbeRef} aria-hidden className="pointer-events-none fixed top-0 left-[-99999px] opacity-0">
+        {visible.filter(({ column, key }) => isStructColumn(column, key)).map(({ column, key, sortField }) => (
+          <div key={key} data-fit-key={key}>
+            <div className="spec-th flex w-max items-center gap-1">
+              <span className="whitespace-nowrap">{column.title}</span>
+              {sortField && onSortChange ? <span className="text-[9px]">↕</span> : null}
+              {onColumnFiltersChange && filterables.has(key) ? <span className="inline-block h-[18px] w-[18px]" /> : null}
             </div>
-          ))}
-        </div>
-      )}
+            {rows.slice(0, 12).map(({ record }, rowIndex) => (
+              <div key={rowIndex} className={cn("spec-td", rowPadding, "w-max whitespace-nowrap")}>
+                {column.render ? column.render(valueAt(record, column.dataIndex), record, rowIndex) : null}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

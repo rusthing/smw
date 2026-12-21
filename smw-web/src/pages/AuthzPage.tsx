@@ -283,7 +283,7 @@ function AppGrantPanel() {
       render: (_, row) => <AuditMeta grantedBy={row.granted_by} updateMs={row.update_ms} />,
     },
     {
-      key: 'actions', title: '操作', width: 125, fixed: 'right',
+      key: 'actions', title: '操作', fixed: 'right',
       render: (_, row) => <div className="flex flex-row gap-2">
         <PermButton
           type="text" size="sm" perm={PERM.appGrantSave}
@@ -584,7 +584,7 @@ function SubprocessGrantPanel() {
       render: (_, row) => <AuditMeta grantedBy={row.granted_by} updateMs={row.update_ms} />,
     },
     {
-      key: 'actions', title: '操作', width: 125, fixed: 'right',
+      key: 'actions', title: '操作', fixed: 'right',
       render: (_, row) => <div className="flex flex-row gap-2">
         <PermButton
           type="text" size="sm" perm={PERM.subprocessGrantSave}

@@ -108,8 +108,8 @@ export interface CrudColumn<T> {
   truncateClassName?: string;
 }
 
-/** 右固定列宽度：开关列按声明顺序叠在操作列左侧，偏移由这两个常量推算。 */
-const TOGGLE_COLUMN_WIDTH = 92;
+/* 开关列与操作列不再写死宽度：宽度由 SpecTable 按内容实测（规范 6b），
+   右固定的偏移也跟着实测宽度累积，页面不需要知道具体像素。 */
 
 /**
  * 顶部 tab 的一个选项（领域 / 应用）。`value` 为具体 id；「全部」由组件固定渲染，不在 options 里。
@@ -1290,7 +1290,6 @@ export function CrudPage<T extends { id: string }>({
   const toSpecColumn = (column: CrudColumn<T>, fixed?: "left" | "right"): SpecColumn<T> => ({
     key: column.key,
     title: column.label,
-    width: fixed === "right" ? TOGGLE_COLUMN_WIDTH : undefined,
     hideable: fixed !== "right",
     fixed,
     align: column.align ?? (column.type === "number" ? "right" : undefined),

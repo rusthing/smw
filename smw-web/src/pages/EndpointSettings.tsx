@@ -163,7 +163,7 @@ export default function EndpointSettings({ appCode }: { appCode: string }) {
       filter: { field: 'enabled', type: 'boolean' },
       render: (enabled: boolean) => <Badge tone="neutral">{enabled ? '启用' : '停用'}</Badge>,
     },
-    { key: 'actions', title: '操作', width: 90, render: (_, row) => <PermButton size="small" type="link" perm={PERM.endpointEnabled} onClick={() => toggle(row)}>{row.enabled ? '停用' : '启用'}</PermButton> },
+    { key: 'actions', title: '操作', render: (_, row) => <PermButton size="small" type="link" perm={PERM.endpointEnabled} onClick={() => toggle(row)}>{row.enabled ? '停用' : '启用'}</PermButton> },
   ];
 
   // 列筛选变化即回第一页重查；参数现算，避免把 columns 放进 effect 依赖

@@ -252,7 +252,7 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
     { key: 'assignee', title: '处理人', dataIndex: 'assignee_id', width: 170, render: (id?: string | null) => <MonoText value={id} /> },
     { key: 'due', title: '截止', dataIndex: 'due_ms', width: 170, render: (ms?: number | null) => formatMs(ms) },
     {
-      key: 'actions', title: '操作', width: 155, fixed: 'right',
+      key: 'actions', title: '操作', fixed: 'right',
       render: (_, row) => <div className="flex flex-row flex-wrap gap-2">
         <PermButton
           type="link" size="sm" perm={PERM.taskRemind}

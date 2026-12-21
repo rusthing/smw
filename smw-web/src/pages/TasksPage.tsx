@@ -672,7 +672,7 @@ export default function TasksPage() {
         </span>;
       },
     },
-    { title: '操作', key: 'actions', width: 330, fixed: 'right', render: (_, task) => {
+    { title: '操作', key: 'actions', fixed: 'right', render: (_, task) => {
       const ended = ![1, 2].includes(task.status);
       const busy = (op: TaskOperation) => busyKey === `${task.id}:${op}`;
       const commandDisabled = !!busyKey;
@@ -818,7 +818,7 @@ export default function TasksPage() {
                 { key: 'response', title: '响应', width: 90, render: (_, subject) => resultText(subject.response_result) },
                 { key: 'respondedBy', title: '办理人', dataIndex: 'responded_by', width: 100, render: (value?: string) => value || '-' },
                 { key: 'remark', title: '备注', dataIndex: 'remark', ellipsis: true, render: (value?: string) => value || '-' },
-                { key: 'actions', title: '操作', width: 80, render: (_, subject) => subject.is_current
+                { key: 'actions', title: '操作', render: (_, subject) => subject.is_current
                   && subject.response_result == null
                   && [1, 2].includes(currentTask.status)
                   ? <PermButton
