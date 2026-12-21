@@ -388,8 +388,32 @@ export function SpecTable<T extends object>({
    *   级别……）。这类列内容就是「一个徽标几个字」，写死 150 或均分会留出一大片空白；
    *   但页面已经量过宽度的（比如两行的活动状态差异列）按页面写的走，不被自动收窄。
    */
-  const ENUM_KEY_RE = /^(status|state|type|kind|level|enabled|disabled|active|flag|category|mode|scope|result|severity|priority)(id)?$/i;
-  const isEnumKey = (key: string): boolean => ENUM_KEY_RE.test(key.split(".").pop() ?? key);
+  const ENUM_WORDS = new Set([
+    "status", "state", "type", "kind", "level", "enabled", "disabled", "active",
+    "flag", "category", "mode", "scope", "result", "severity", "priority", "format",
+  ]);
+
+  /**
+   * 取 key 的**词尾单词**（规范 §2.2「…及其 `…Id` 形式」）：
+   * `alertStatus` → status、`connectorStatus` → status、`orgTypeId` → type、
+   * `vehicle_type` → type、`alert_status` → status。
+   *
+   * 早先按「整段等于 status/type」匹配，导致 `alertStatus`、`sendStatus`、
+   * `connectorStatus` 这类驼峰复合 key 全部漏判——线上表现就是同一张表里
+   * 「状态」能拖、旁边的字典列不能拖。按词尾判定既覆盖复合 key，又不会把
+   * `template` / `prototype` / `person` 误判成字典列。
+   */
+  const keyTailWord = (key: string): string => {
+    const segment = key.split(".").pop() ?? key;
+    const words = segment
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .split(/[_\s-]+/)
+      .filter(Boolean)
+      .map((word) => word.toLowerCase());
+    if (words.length > 1 && words[words.length - 1] === "id") words.pop();
+    return words[words.length - 1] ?? "";
+  };
+  const isEnumKey = (key: string): boolean => ENUM_WORDS.has(keyTailWord(key));
 
   /**
    * 自动定宽的字典列（规范 §2.2）：类型 / 状态 / 级别 / 开关这些列的内容是「一个徽标几个字」，

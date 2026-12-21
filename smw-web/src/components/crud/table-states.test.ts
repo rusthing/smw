@@ -48,4 +48,16 @@ describe("CrudPage 表格骨架唯一", () => {
     expect(specTable).toContain("const residual = viewportW > 0 ? viewportW - structuralWidth - visibleSum : 0");
     expect(specTable).toContain("typeof item.column.width !== \"number\"");
   });
+
+  /**
+   * 结构列识别（规范 §2.2）：`alertStatus` / `sendStatus` / `orgTypeId` 这类驼峰复合 key
+   * 曾经漏判成「普通内容列」，线上就出现同一张表里「状态」能拖、旁边的字典列不能拖。
+   * 口径按**词尾单词**判定，`template` / `prototype` 这类词不会被误判。
+   */
+  it("字典列按 key 词尾识别，复合 key 不漏判", () => {
+    expect(specTable).toContain("const keyTailWord = (key: string): string =>");
+    expect(specTable).toContain('words[words.length - 1] === "id"');
+    expect(specTable).toContain("ENUM_WORDS.has(keyTailWord(key))");
+    expect(specTable).not.toContain("ENUM_KEY_RE");
+  });
 });

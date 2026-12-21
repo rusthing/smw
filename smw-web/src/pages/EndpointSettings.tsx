@@ -145,15 +145,15 @@ export default function EndpointSettings({ appCode }: { appCode: string }) {
       render: (name: string, row) => <Button variant="ghost" onClick={() => edit(row)} className="text-accent">{name}</Button>,
     },
     {
-      key: 'endpoint_code', title: 'code', dataIndex: 'endpoint_code',
+      key: 'endpoint_code', title: 'code', dataIndex: 'endpoint_code', width: 160,
       filter: { field: 'endpoint_code', type: 'text', required: true, placeholder: 'endpoint_code' },
     },
     {
-      key: 'base_url', title: 'Base URL', dataIndex: 'base_url', ellipsis: true,
+      key: 'base_url', title: 'Base URL', dataIndex: 'base_url', width: 280, ellipsis: true,
       filter: { field: 'base_url', type: 'text', required: true, placeholder: 'Base URL' },
     },
     {
-      key: 'secret_ref', title: '认证引用', dataIndex: 'secret_ref', ellipsis: true,
+      key: 'secret_ref', title: '认证引用', dataIndex: 'secret_ref', width: 200, ellipsis: true,
       filter: { field: 'secret_ref', type: 'text', placeholder: '密钥引用' },
       render: (value?: string) => value || '-',
     },
