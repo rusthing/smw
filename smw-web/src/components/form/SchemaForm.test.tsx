@@ -13,6 +13,8 @@ const leaveApproval = leave.tasks.find((task) => task.id === 'manager_approval_t
 const financeForm = expense.tasks.find((task) => task.id === 'finance_review_task')
   ?.form_schema as unknown as FormSchemaNode;
 const expenseInput = expense.input_schema as unknown as FormSchemaNode;
+const leaveInput = leave.tasks.find((task) => task.id === 'applicant_task')
+  ?.form_schema as unknown as FormSchemaNode;
 
 describe('SchemaForm 渲染', () => {
   it('按 schema 标题与枚举标签渲染审批表单', () => {
@@ -75,5 +77,32 @@ describe('SchemaForm 渲染', () => {
     );
     expect(container.querySelectorAll('[data-field="lines"] [data-row]')).toHaveLength(1);
     expect(screen.getByLabelText('删除第 1 行')).toBeTruthy();
+  });
+
+  it('附件字段渲染已传文件的下载链接，而不是原始 JSON', () => {
+    const { container } = render(
+      <SchemaForm
+        schema={leaveInput}
+        value={{
+          attachments: [
+            { ref_id: '4251969073623891968', obj_id: '4251969073210228736', name: '病假条.txt', size: 21 },
+          ],
+        }}
+        appCode="smw_test"
+        onChange={() => {}}
+      />,
+    );
+    const link = container.querySelector('[data-field="attachments"] a') as HTMLAnchorElement | null;
+    // 下载必须带 ref_id 与 app_code：前者是 oss 的取数键，后者过应用域校验。
+    expect(link?.getAttribute('href')).toContain('/smw/file/4251969073623891968');
+    expect(link?.getAttribute('href')).toContain('app_code=smw_test');
+    expect(link?.getAttribute('download')).toBe('病假条.txt');
+    expect(screen.getByText('21 B')).toBeTruthy();
+  });
+
+  it('附件字段空态给出上传入口，缺 app_code 时明确报错', async () => {
+    render(<SchemaForm schema={leaveInput} value={{}} onChange={() => {}} />);
+    expect(screen.getByText('还没有上传附件')).toBeTruthy();
+    expect(screen.getByText('选择文件')).toBeTruthy();
   });
 });

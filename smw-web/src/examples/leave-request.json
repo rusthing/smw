@@ -194,6 +194,35 @@
             "type": "string",
             "minLength": 2,
             "maxLength": 500
+          },
+          "attachments": {
+            "type": "array",
+            "title": "附件",
+            "description": "病假条、诊断证明等材料；单个不超过 20MB，最多 5 个",
+            "x-widget": "upload",
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ref_id": {
+                  "type": "string",
+                  "title": "引用ID"
+                },
+                "obj_id": {
+                  "type": "string",
+                  "title": "对象ID"
+                },
+                "name": {
+                  "type": "string",
+                  "title": "文件名"
+                },
+                "size": {
+                  "type": "number",
+                  "title": "字节数"
+                }
+              }
+            }
           }
         }
       }

@@ -917,6 +917,7 @@ export default function TasksPage() {
                 value={completeValue}
                 errors={completeErrors}
                 disabled={!!busyKey}
+                appCode={appCode}
                 onChange={(next) => { setCompleteValue(next); setCompleteErrors({}); }}
               />
             </div>

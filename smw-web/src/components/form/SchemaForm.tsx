@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button, Checkbox, Field, Hint, Input, NumberInput, Select, Switch, Textarea } from "@/components/ui/primitives";
 import { OptionButtons } from "@/components/ui/OptionButtons";
 import type { FormSchemaNode } from "../../lib/form-schema";
 import { errorFor } from "../../lib/form-schema";
+import { attachmentUrl, uploadAttachment, type FileRef } from "../../api/file";
 
 interface SchemaFormProps {
   schema: FormSchemaNode;
@@ -10,6 +12,8 @@ interface SchemaFormProps {
   onChange: (next: Record<string, unknown>) => void;
   errors?: Record<string, string>;
   disabled?: boolean;
+  /** 附件上传/下载要带业务应用域：附件和单据一样归属 app_code。 */
+  appCode?: string;
 }
 
 function labelOf(name: string, schema: FormSchemaNode): string {
@@ -20,7 +24,7 @@ function labelOf(name: string, schema: FormSchemaNode): string {
  * 按 `form_schema` 渲染办理表单：schema 是唯一事实源，前端不硬编码单据字段。
  * 未识别的字段类型不静默丢弃，而是明确提示改用 JSON 模式，避免“填了没提交上去”。
  */
-export default function SchemaForm({ schema, value, onChange, errors = {}, disabled }: SchemaFormProps) {
+export default function SchemaForm({ schema, value, onChange, errors = {}, disabled, appCode }: SchemaFormProps) {
   const properties = schema.properties ?? {};
   const twoColumn = schema["x-ui"]?.layout === "two-column";
   const declared = schema["x-ui"]?.sections?.length ? schema["x-ui"].sections : undefined;
@@ -66,6 +70,7 @@ export default function SchemaForm({ schema, value, onChange, errors = {}, disab
                   value={value[name]}
                   errors={errors}
                   disabled={disabled}
+                  appCode={appCode}
                   onChange={(next) => setField(name, next)}
                 />
               ))}
@@ -85,10 +90,11 @@ interface FieldControlProps {
   value: unknown;
   errors: Record<string, string>;
   disabled?: boolean;
+  appCode?: string;
   onChange: (next: unknown) => void;
 }
 
-function FieldControl({ name, path, schema, required, value, errors, disabled, onChange }: FieldControlProps) {
+function FieldControl({ name, path, schema, required, value, errors, disabled, appCode, onChange }: FieldControlProps) {
   const error = errorFor(errors, path);
   const unit = schema["x-unit"];
   return (
@@ -99,13 +105,18 @@ function FieldControl({ name, path, schema, required, value, errors, disabled, o
         hint={schema.description}
         error={error}
       >
-        <Control path={path} schema={schema} value={value} errors={errors} disabled={disabled} onChange={onChange} />
+        <Control path={path} schema={schema} value={value} errors={errors} disabled={disabled} appCode={appCode} onChange={onChange} />
       </Field>
     </div>
   );
 }
 
-function Control({ path, schema, value, errors, disabled, onChange }: Omit<FieldControlProps, "name" | "required">) {
+function Control({ path, schema, value, errors, disabled, appCode, onChange }: Omit<FieldControlProps, "name" | "required">) {
+  // 附件字段：array + x-widget=upload，元素是上传接口返回的引用。
+  if (schema["x-widget"] === "upload") {
+    return <AttachmentField path={path} schema={schema} value={value} disabled={disabled} appCode={appCode} onChange={onChange} />;
+  }
+
   if (schema.type === "boolean") {
     if (schema["x-widget"] === "checkbox") {
       return <Checkbox checked={value === true} disabled={disabled} onChange={(next) => onChange(next)} />;
@@ -158,6 +169,7 @@ function Control({ path, schema, value, errors, disabled, onChange }: Omit<Field
             value={(value as Record<string, unknown> | undefined)?.[childName]}
             errors={errors}
             disabled={disabled}
+            appCode={appCode}
             onChange={(next) => {
               const draft = { ...((value as Record<string, unknown>) ?? {}) };
               if (next === undefined) delete draft[childName];
@@ -314,6 +326,120 @@ function ObjectRows({ path, schema, rows, errors, disabled, onChange }: ObjectRo
       >
         添加一行
       </Button>
+    </div>
+  );
+}
+
+interface AttachmentFieldProps {
+  path: string;
+  schema: FormSchemaNode;
+  value: unknown;
+  disabled?: boolean;
+  appCode?: string;
+  onChange: (next: unknown) => void;
+}
+
+/** 人可读的文件大小；附件只存引用，体积信息是为了让人判断「是不是传错了」。 */
+function formatSize(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/**
+ * 附件字段：选文件 → 上传到 oss-rs → 落引用。
+ *
+ * 不在这里做「本地暂存」：引用一拿到就已入库，提交单据只是把引用写进表单，
+ * 中途放弃会由 oss 侧的孤儿清理收走，不会留下悬空单据字段。
+ */
+function AttachmentField({ path, schema, value, disabled, appCode, onChange }: AttachmentFieldProps) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const items = (Array.isArray(value) ? value : []).filter(
+    (item): item is FileRef => !!item && typeof item === "object" && "ref_id" in (item as Record<string, unknown>),
+  );
+  const maxItems = schema.maxItems;
+  const atMax = typeof maxItems === "number" && items.length >= maxItems;
+
+  const pick = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    // 同一个文件连续选两次也要能触发 change，选完就把 input 清空。
+    event.target.value = "";
+    if (!files.length) return;
+    if (!appCode) {
+      setFailure("缺少应用域（app_code），无法上传附件");
+      return;
+    }
+    setBusy(true);
+    setFailure(null);
+    try {
+      const next = [...items];
+      for (const file of files) {
+        if (typeof maxItems === "number" && next.length >= maxItems) break;
+        next.push(await uploadAttachment(file, appCode));
+      }
+      onChange(next);
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      {items.length ? (
+        <ul className="flex flex-col gap-1">
+          {items.map((item, index) => (
+            <li key={`${item.ref_id}-${index}`} className="flex items-center gap-2 text-[12px]">
+              <a
+                className="truncate text-accent underline underline-offset-2"
+                href={attachmentUrl(item, appCode ?? "")}
+                // 一律下载而不是新开标签预览：附件可能是别人上传的内容。
+                download={item.name}
+              >
+                {item.name}
+              </a>
+              <span className="shrink-0 text-muted">{formatSize(item.size)}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={disabled || busy}
+                icon={<Trash2 className="size-3.5" />}
+                onClick={() => onChange(items.filter((_, at) => at !== index))}
+              >
+                移除
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-[12px] text-muted">还没有上传附件</p>
+      )}
+      <label className="self-start">
+        <input
+          type="file"
+          className="hidden"
+          multiple={maxItems !== 1}
+          disabled={disabled || busy || atMax}
+          onChange={(event) => void pick(event)}
+        />
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={busy}
+          disabled={disabled || busy || atMax}
+          icon={<Plus className="size-3.5" />}
+          onClick={(event) => {
+            // 阻止冒泡到 label 造成二次触发。
+            event.preventDefault();
+            (event.currentTarget.parentElement?.querySelector("input[type=file]") as HTMLInputElement | null)?.click();
+          }}
+        >
+          {busy ? "上传中…" : atMax ? `已达上限 ${maxItems} 个` : "选择文件"}
+        </Button>
+      </label>
+      {failure ? <p className="text-[12px] text-danger" data-field={path}>{failure}</p> : null}
     </div>
   );
 }
