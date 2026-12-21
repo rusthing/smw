@@ -412,7 +412,14 @@ export function SpecTable<T extends object>({
     if (column.fitWidth === true) return true;
     if (key === actionKey) return true;
     if (column.toggle !== undefined) return true;
-    return isAutoEnumColumn(column, key);
+    if (isAutoEnumColumn(column, key)) return true;
+    // 带枚举筛选项的列多半也是字典列（结束原因、人员档案），但**页面写死了宽度就听页面的**：
+    // 分类路径、业务编号这类列同样带下拉筛选，却是长文本，按内容压窄会把字截掉。
+    const def = column.filter && typeof column.filter === "object" ? column.filter : undefined;
+    if (def && ((def.options?.length ?? 0) > 0 || def.loadOptions)) {
+      return column.width === undefined && column.minWidth === undefined && !column.ellipsis;
+    }
+    return false;
   };
 
   /** 自动字典列的实测宽度上限：内容再长也不许把中间可滚区挤没。 */
