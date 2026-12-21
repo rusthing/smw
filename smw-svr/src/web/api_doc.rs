@@ -211,6 +211,9 @@ mod tests {
     fn registered_routes() -> BTreeSet<(String, String)> {
         collect_route_specs()
             .into_iter()
+            // 契约面两条是框架面（`authn` 模式下运行期声明），不算业务接口；
+            // 单测之间共享同一份运行期路由表，谁先声明谁后声明不该改变结论。
+            .filter(|route| !is_swagger_ui_route(route.template))
             .map(|route| {
                 (
                     route.method.to_ascii_uppercase(),
@@ -304,6 +307,22 @@ mod tests {
         let json = api.to_json().unwrap();
         assert!(json.contains("StartInstanceDto"));
         assert!(json.contains("CommandResultVo"));
+    }
+
+    #[test]
+    fn contract_surface_is_not_documented_as_an_operation() {
+        // 生产装配顺序就是这两步：`declare_swagger_routes(authn)` 先把契约面两条
+        // 声明成「路由事实」，随后才建文档视图。它们不该出现在 `paths` 里——那是
+        // 业务接口清单；契约面归 `x-robotech.frameworkRoutes` 自述。漏掉这条约束时
+        // 文档会凭空多两条操作、路由表里却没有，uiam 接口速查把 smw 判成「注解漂移 2」。
+        robotech::web::declare_swagger_routes("smw", robotech::web::OpenApiUiMode::Authn);
+        let api = build_openapi();
+        for path in api.paths.paths.keys() {
+            assert!(
+                !is_swagger_ui_route(path),
+                "契约面不该被当成业务接口写进 paths：{path}"
+            );
+        }
     }
 
     #[test]
