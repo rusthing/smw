@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import crudPage from "./CrudPage.tsx?raw";
+import specTable from "../SpecTable.tsx?raw";
 
 describe("CrudPage 表格骨架唯一", () => {
   it("列表一律走母版 SpecTable：三态、刷新、列设置都由母版负责", () => {
@@ -36,5 +37,15 @@ describe("CrudPage 表格骨架唯一", () => {
   it("底部详情面板带可拖动隔离栏", () => {
     expect(crudPage).toContain('label="调整详情面板高度"');
     expect(crudPage).toContain("usePaneSize({ storageKey: `${prefix}-footer-panel`");
+  });
+
+  /**
+   * 列宽余量（规范 §2.2）：列宽全写像素、总和又小于容器时，`table-layout: fixed` 会把
+   * 余量按比例摊给每一列，序号列 56 会变成 65、字典列 67 会变成 90。
+   */
+  it("容器余量只补给弹性列，序号与结构列保持像素宽", () => {
+    expect(specTable).toContain("余量归弹性列");
+    expect(specTable).toContain("const residual = viewportW > 0 ? viewportW - structuralWidth - visibleSum : 0");
+    expect(specTable).toContain("typeof item.column.width !== \"number\"");
   });
 });

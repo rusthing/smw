@@ -294,6 +294,8 @@ export function SpecTable<T extends object>({
   const [, setResizing] = useState<string | null>(null);
   const dragRef = useRef<{ key: string; startX: number; startWidth: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** 表格可视宽度：算出「像素宽之和 < 容器」的余量，见下面的「余量归弹性列」。 */
+  const [viewportW, setViewportW] = useState(0);
   /** 行拖拽的源下标；拖拽不跨表格，放在组件内即可。 */
   const dragRowRef = useRef<number | null>(null);
   const columnTriggerRef = useRef<HTMLButtonElement>(null);
@@ -426,8 +428,10 @@ export function SpecTable<T extends object>({
           ? "right"
           : undefined;
     // 结构列用实测的内容宽度；用户拖过的宽度优先级最高，其次页面声明的宽度
-    const width = widths[key]
-      ?? (isStructColumn(column, key) && fitWidths[key] ? fitWidths[key] : declared);
+    // 结构列按内容实测定宽，用户拖出来的宽度对它无效（规范 §2.2：结构列不许拖）
+    const width = isStructColumn(column, key)
+      ? fitWidths[key] ?? declared
+      : widths[key] ?? declared;
     return { column, key, sortField, width, index, pin };
   }), [columns, widths, sortFields, sortable, actionKey, fitWidths]);
 
@@ -446,6 +450,32 @@ export function SpecTable<T extends object>({
   if (visible.length >= 4 && !visible.some((item) => item.pin === "left")) {
     const firstIndex = visible.findIndex((item) => item.pin !== "right");
     if (firstIndex >= 0) visible[firstIndex].pin = "left";
+  }
+
+  /**
+   * 余量归弹性列（规范 §2.2）：列宽全写成像素、总和又小于容器时，`table-layout: fixed`
+   * 会把多出来的那几十像素**按比例摊给每一列**——序号列于是从 56 变成 65，字典列从
+   * 67 变成 90，看上去就是「列宽不受控」。这里把余量只补给没有声明宽度的弹性列
+   * （都被钉住或都写了宽度时给第一个非固定列），结构列与序号列保持自己的像素宽。
+   */
+  const structuralWidth = (seq ? SEQ_WIDTH : 0)
+    + (rowSelection ? rowSelection.columnWidth ?? SELECT_WIDTH : 0)
+    + (expandable ? EXPAND_WIDTH : 0)
+    + (rowDrag ? rowDragWidth : 0);
+  const visibleSum = visible.reduce((sum, item) => sum + item.width, 0);
+  const residual = viewportW > 0 ? viewportW - structuralWidth - visibleSum : 0;
+  if (residual > 4) {
+    const elastic = visible.filter((item) => item.pin !== "right"
+      && !isStructColumn(item.column, item.key)
+      && typeof item.column.width !== "number"
+      && widths[item.key] === undefined);
+    const targets = elastic.length > 0 ? elastic : visible.filter((item) => item.pin !== "right");
+    const list = targets.length > 0 ? targets : visible;
+    const each = Math.floor(residual / list.length);
+    for (const item of list) {
+      const index = visible.indexOf(item);
+      if (index >= 0) visible[index] = { ...item, width: item.width + each };
+    }
   }
 
   // 当前排序的列名，工具条下方用它显示一枚可清除的排序条件
@@ -581,8 +611,12 @@ export function SpecTable<T extends object>({
       scroll.toggleAttribute("data-compact-pins", shouldCompactPins(leftWidth, rightWidth, scroll.clientWidth));
     };
     sync();
+    setViewportW(scroll.clientWidth);
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(sync);
+    const observer = new ResizeObserver(() => {
+      sync();
+      setViewportW(scroll.clientWidth);
+    });
     observer.observe(scroll);
     const head = scroll.querySelector("thead tr");
     if (head) observer.observe(head);
@@ -788,6 +822,9 @@ export function SpecTable<T extends object>({
       <div ref={scrollRef} className="spec-scroll min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-surface">
         <table className="spec-table border-separate border-spacing-0 table-fixed" style={{ minWidth }}>
           <colgroup>
+            {/* 行拖拽列必须占一个 <col>：漏掉它，colgroup 与表头就整体错位一格，
+                拖「组织」列改到的是「排序」列的宽度。 */}
+            {rowDrag && <col style={{ width: rowDragWidth }} />}
             {seq && <col style={{ width: SEQ_WIDTH }} />}
             {rowSelection && <col style={{ width: rowSelection.columnWidth ?? SELECT_WIDTH }} />}
             {expandable && <col style={{ width: EXPAND_WIDTH }} />}
@@ -855,7 +892,7 @@ export function SpecTable<T extends object>({
                         </span>
                       )}
                     </span>
-                    <span
+                    {!isStructColumn(column, key) && <span
                       role="separator" aria-orientation="vertical" aria-label="调整列宽" title="拖拽调整列宽"
                       className="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none"
                       onClick={(event) => event.stopPropagation()}
@@ -864,7 +901,7 @@ export function SpecTable<T extends object>({
                         beginResize(event, key, widths[key] ?? (typeof column.width === "number" ? column.width : 150));
                       }}
                       onDoubleClick={(event) => { event.stopPropagation(); applyWidths((prev) => { const next = { ...prev }; delete next[key]; return next; }); }}
-                    />
+                    />}
                   </th>
                 );
               })}
