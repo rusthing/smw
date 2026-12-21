@@ -158,10 +158,12 @@ function BooleanBody({
   label,
   value,
   onChange,
+  labels,
 }: {
   label: string;
   value: ColumnFilterValue | undefined;
   onChange: (value: ColumnFilterValue | undefined) => void;
+  labels: { on: string; off: string };
 }) {
   const current = value?.kind === "boolean" ? value.value : "";
   return (
@@ -170,8 +172,8 @@ function BooleanBody({
         ariaLabel={`按「${label}」筛选`}
         options={[
           { value: "", label: "全部" },
-          { value: "true", label: "是" },
-          { value: "false", label: "否" },
+          { value: "true", label: labels.on },
+          { value: "false", label: labels.off },
         ]}
         value={current}
         onChange={(next) => onChange(next ? { kind: "boolean", value: next } : undefined)}
@@ -543,7 +545,7 @@ export function ColumnFilterTrigger({
               <DateBody resolved={resolved} label={label} value={value} onChange={onChange} />
             )}
             {mode === "value" && resolved.kind === "boolean" && (
-              <BooleanBody label={label} value={value} onChange={onChange} />
+              <BooleanBody label={label} value={value} onChange={onChange} labels={resolved.booleanLabels} />
             )}
             {mode !== "value" && resolved.kind !== "enum" && (
               <EmptyBody mode={mode} label={label} />

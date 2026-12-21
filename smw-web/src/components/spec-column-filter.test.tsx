@@ -26,6 +26,22 @@ describe("SpecTable 列筛选", () => {
     expect(list[0].column.label).toBe("名称");
   });
 
+  it("开关列（toggle）没写 type 也按布尔列出漏斗，启用列永远可筛", () => {
+    const toggleColumns: SpecColumn<Row>[] = [
+      { title: "名称", dataIndex: "name", filter: true },
+      { title: "启用", dataIndex: "enabled", filter: true, toggle: {}, fixed: "right" },
+      { title: "显示", key: "visible", filter: true, toggle: { labels: { on: "显示", off: "隐藏" } } },
+    ];
+    const list = specFilterableColumns(toggleColumns);
+    // 右固定的开关列也在可筛列里——固定列不是「不给筛」的理由
+    expect(list.map((item) => item.key)).toEqual(["name", "enabled", "visible"]);
+    const byKey = new Map(list.map((item) => [item.key, item.column]));
+    const visible = byKey.get("visible")!;
+    expect(visible.toggle).toBeDefined();
+    // key 当字段名时按 snake_case 走
+    expect(visible.sortKey).toBeUndefined();
+  });
+
   it("sortFields 声明的后端字段名优先于 dataIndex 推断", () => {
     const list = specFilterableColumns(columns, { updateMs: "update_at_ms" });
     expect(list[2].column.sortKey).toBe("update_at_ms");

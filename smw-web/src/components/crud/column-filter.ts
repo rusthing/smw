@@ -52,6 +52,10 @@ export interface CrudColumnFilter {
    */
   required?: boolean;
   /**
+   * 布尔列两个取值的中文文案（开关列用「启用 / 停用」这类业务词），缺省「是 / 否」。
+   */
+  booleanLabels?: { on: string; off: string };
+  /**
    * 「为空 / 不为空」的 SQL 口径，缺省按列类型推断：
    * - `blank` → `ey` / `ny`，即 `IS NULL OR = ''`，只对字符列安全；
    * - `null` → `nl` / `nn`，即 `IS NULL`，数值 / 布尔 / 时间列必须走这个口径，
@@ -82,6 +86,7 @@ export interface ResolvedColumnFilter {
   ignoreCase: boolean;
   exact: boolean;
   emptyOp: "blank" | "null";
+  booleanLabels: { on: string; off: string };
   /** 是否提供「为空 / 不为空」，由 `required` 与页面必填字段推断。 */
   allowEmpty: boolean;
   options?: CrudFilterOption[];
@@ -128,10 +133,16 @@ export function resolveColumnFilter(
           : "text";
   const numericLike = type === "number" || type === "datetime" || type === "date" || booleanLike;
   const field = def.field ?? column.sortKey ?? toSnakeCase(String(column.key));
+  /**
+   * 枚举列不给「为空 / 不为空」：取值只能落在有限集合里，写「不为空」等价于全选，
+   * 写「为空」等价于查一条脏数据，两个选项都只是给面板添乱。布尔列同理。
+   */
   const allowEmpty =
-    def.required === undefined
-      ? !(kind === "boolean" || context?.requiredFields?.has(toSnakeCase(field)))
-      : !def.required;
+    kind === "enum"
+      ? false
+      : def.required === undefined
+        ? !(kind === "boolean" || context?.requiredFields?.has(toSnakeCase(field)))
+        : !def.required;
   return {
     kind,
     allowEmpty,
@@ -140,6 +151,7 @@ export function resolveColumnFilter(
     ignoreCase: def.ignoreCase ?? true,
     exact: def.exact ?? type === "id",
     emptyOp: def.emptyOp ?? (numericLike ? "null" : "blank"),
+    booleanLabels: def.booleanLabels ?? { on: "是", off: "否" },
     options: def.options,
     loadOptions: def.loadOptions,
     placeholder: def.placeholder,

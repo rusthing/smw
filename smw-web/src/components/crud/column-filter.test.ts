@@ -61,6 +61,35 @@ describe("resolveColumnFilter", () => {
     expect(resolveColumnFilter({ key: "ownerId", filter: { required: true } })?.allowEmpty).toBe(false);
   });
 
+  it("枚举列不给空值条件：不为空等于全选、为空等于查脏数据", () => {
+    const opts = [
+      { value: "1", label: "启用" },
+      { value: "0", label: "停用" },
+    ];
+    expect(resolveColumnFilter({ key: "status", filter: { options: opts } })?.allowEmpty).toBe(false);
+    expect(
+      resolveColumnFilter({ key: "roleIds", filter: { options: opts, required: false } })?.allowEmpty,
+    ).toBe(false);
+    // 异步枚举（角色、应用这类）同理
+    expect(
+      resolveColumnFilter({ key: "roleId", filter: { loadOptions: async () => opts } })?.allowEmpty,
+    ).toBe(false);
+  });
+
+  it("布尔列取值文案可定制：开关列用「启用 / 停用」，缺省「是 / 否」", () => {
+    expect(resolveColumnFilter({ key: "enabled", type: "boolean", filter: true })?.booleanLabels).toEqual({
+      on: "是",
+      off: "否",
+    });
+    expect(
+      resolveColumnFilter({
+        key: "locked",
+        type: "boolean",
+        filter: { booleanLabels: { on: "锁定", off: "解锁" } },
+      })?.booleanLabels,
+    ).toEqual({ on: "锁定", off: "解锁" });
+  });
+
   it("未声明 filter 的列没有漏斗", () => {
     expect(resolveColumnFilter({ key: "remark" })).toBeNull();
   });

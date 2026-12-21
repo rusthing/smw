@@ -1296,13 +1296,26 @@ export function CrudPage<T extends { id: string }>({
     align: column.align ?? (column.type === "number" ? "right" : undefined),
     className: column.className,
     sortable: headerSortEnabled && column.sortable !== false,
-    filter: column.filter
-      ? {
-          ...(column.filter === true ? {} : column.filter),
-          // 表单必填即落库非空：这类列不给「为空 / 不为空」，与列筛选口径一致。
-          required: (column.filter === true ? false : column.filter.required) || requiredFilterFields.has(column.key),
-        }
-      : undefined,
+    filter: (() => {
+      const declared = column.filter === true ? {} : column.filter;
+      // 开关列（启用 / 显示 / 锁定）本身就是最常用的筛选维度，页面没写也要给：
+      // 两态布尔，口径固定等值，不提供「为空 / 不为空」。
+      if (!declared) {
+        if (!column.toggle) return undefined;
+        return {
+          required: true,
+          booleanLabels: {
+            on: column.toggle.labels?.on ?? "启用",
+            off: column.toggle.labels?.off ?? "停用",
+          },
+        };
+      }
+      return {
+        ...declared,
+        // 表单必填即落库非空：这类列不给「为空 / 不为空」，与列筛选口径一致。
+        required: Boolean(declared.required) || requiredFilterFields.has(column.key),
+      };
+    })(),
     render: (_value, row) => renderCell(column, row),
   });
 
