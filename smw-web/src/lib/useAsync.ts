@@ -55,6 +55,16 @@ export function useAsync<T>(
   const [nonce, setNonce] = useState(0);
   const [local, setLocal] = useState<{ value: T } | null>(null);
 
+  /**
+   * `initial` 只在拿到服务端数据前当占位用，但调用点几乎都写成 `useAsync(..., [], ...)`
+   * 这种内联字面量——每次渲染都是新对象。直接参与 `data` 计算就会让 `data` 的引用每帧
+   * 都变，凡是把 `data` 派生成 `useMemo`/`useEffect` 依赖的页面（alarm 事件分类的
+   * 「展开全部可见节点」）就会 setState → 重渲染 → 新引用 → 再 setState，
+   * 直接把页面打成 React #185（Maximum update depth exceeded）。
+   * 因此占位值冻结在首次渲染那一份上：占位本就没有「随渲染更新」的语义。
+   */
+  const initialRef = useRef(initial);
+
   const query = useQuery<T, ApiError>({
     queryKey: [queryKey, ...deps, nonce],
     queryFn: fetcher,
@@ -62,7 +72,7 @@ export function useAsync<T>(
     placeholderData: keepPrevious ? (previous) => previous : undefined,
   });
 
-  const data = local ? local.value : (query.data ?? initial);
+  const data = local ? local.value : (query.data ?? initialRef.current);
   // 本地改写的入参是「当前值」，用 ref 拿到最新的，避免 setState 闭包里读到旧值
   const dataRef = useRef(data);
   dataRef.current = data;

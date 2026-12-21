@@ -1,5 +1,5 @@
 {
-  "version": "1.1.10",
+  "version": "1.1.11",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -103,7 +103,7 @@
     "src/lib/u64.test.ts": "ddf62d1cd3a60e204c3f8d8d3ae355656bde9bdfaad8e6d3596f4d384359bf20",
     "src/lib/u64.ts": "472f846692fa5ef594fb89666e533f15d69f84c60eb7132de0c2b2130f8ce1d9",
     "src/lib/use-debounce.ts": "951d14c47c5471a4954615da0846fd33c93edeed522254e488ed74f0e3bb41df",
-    "src/lib/useAsync.ts": "e662d62784966c3358d636415c48cf552f3795a16564d3491ad9bcea2889bc0f",
+    "src/lib/useAsync.ts": "01d5a46c8deb66f49482adb3fa3e60ba82b7f4c47cd8d85eb1e215f3dcff7c65",
     "src/lib/usePagedQuery.test.ts": "f2344b28c23fbd4c589f7510d85a6d4635d5d22dd993d0775be9b9143929f760",
     "src/lib/usePagedQuery.ts": "881a53c909294efdb99ce46f2db27204eaff9d518e2c6a221193e2e4deb1d166",
     "src/lib/utils.test.ts": "0053c8f099bbd3c3fdb50f0bfa1547f97d9d77cbaad7cd311f0fde90a4bff8a8",
