@@ -34,6 +34,7 @@ async-nats = "0.50.0"
 bytes = "1.12.1"
 
 msg-pub = "1.0.0"
+oss-api-client = "1.7.2"
 
 wheel-rs = "1.14.0"
 idworker = "1.4.0"
@@ -51,3 +52,5 @@ idworker = { path = "../idworker" }
 robotech = { path = "../robotech-rs/robotech" }
 robotech-macros = { path = "../robotech-rs/robotech-macros" }
 msg-pub = { path = "../msg/msg-pub" }
+oss-api = { path = "../oss-rs/oss-api" }
+oss-api-client = { path = "../oss-rs/oss-api-client" }

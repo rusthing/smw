@@ -124,6 +124,14 @@ mod tests {
         if path.starts_with("/smw/command/") {
             return ("012002001", "query");
         }
+        // 表单附件：发起人与审批人都要能传/看附件，挂人工任务权限段下的
+        // 「表单附件」组，不和流程实例管理权限绑在一起。
+        if path.starts_with("/smw/file/") {
+            return (
+                "012002005",
+                if method == "GET" { "query" } else { "modify" },
+            );
+        }
         if path.starts_with("/smw/audit/") {
             return ("012004001", "query"); // 工作流审计
         }
@@ -166,7 +174,7 @@ mod tests {
         }
         // 「我发起的」是个人自助视图，和待办同属人工任务权限：业务人员不一定有
         // 流程实例管理权限（012002001），但一定有看自己单子的诉求。
-        if path == "/smw/instance/mine/page" {
+        if path.starts_with("/smw/instance/mine/") {
             return ("012002002", "query");
         }
         // 审批链是办理界面上的一部分：谁在办这单，就必须能看前面环节的意见，
@@ -177,6 +185,10 @@ mod tests {
         if path.starts_with("/smw/instance/") {
             return match (method, path) {
                 ("POST", "/smw/instance/start") => ("012002001", "add"),
+                // 撤回是发起人对本人单据的自助动作，和「我发起的」同一口径：
+                // 挂人工任务权限，不能让业务人员为了撤自己的单子去要实例管控权限。
+                ("POST", _) if path.ends_with("/withdraw") => ("012002002", "modify"),
+                // 挂起/恢复/取消/终止/改派属于运维管控，留在实例管理权限段。
                 ("POST", _) => ("012002001", "modify"),
                 _ => ("012002001", "query"),
             };

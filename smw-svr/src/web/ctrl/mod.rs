@@ -7,6 +7,7 @@ pub mod smw_definition_admin_query_ctrl;
 pub mod smw_definition_ctrl;
 pub mod smw_delegate_ctrl;
 pub mod smw_endpoint_ctrl;
+pub mod smw_file_ctrl;
 pub mod smw_inspection_ctrl;
 pub mod smw_instance_admin_ctrl;
 pub mod smw_instance_ctrl;
@@ -36,6 +37,7 @@ pub use smw_definition_admin_query_ctrl::{
     search_definitions, set_definition_enabled,
 };
 pub use smw_definition_ctrl::{diff_definition, trial_definition, validate_definition};
+pub use smw_file_ctrl::{download_file, upload_file};
 pub use smw_delegate_ctrl::{
     delegate_page, revoke_delegate_rule, save_delegate_rule, search_delegates,
 };

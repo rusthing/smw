@@ -228,6 +228,28 @@ pub struct MigrateDto {
     pub mappings: Option<MigrationMappings>,
 }
 
+/// 通用列表检索参数，各 `*/search/page` 端点共用。
+///
+/// 这些端点的筛选列由各业务自己在查询里声明（列名即参数名），所以要么把
+/// 每一列都写进文档、要么统一声明这组公共参数；选后者：列筛选是动态的，
+/// 文档只需要保证「分页 / 关键字 / 排序」三个口径可见。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListSearchParams {
+    /// 关键字，命中该端点声明的模糊匹配列
+    #[serde(rename = "_keyword", default)]
+    pub keyword: Option<String>,
+    /// 页码，从 1 开始
+    #[serde(rename = "_page", default)]
+    pub page: Option<u64>,
+    /// 每页条数
+    #[serde(rename = "_size", default)]
+    pub size: Option<u64>,
+    /// 排序表达式：`字段:asc,字段:desc`
+    #[serde(rename = "_orderBy", default)]
+    pub order_by: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, IntoParams)]
 pub struct AuditPageQuery {
     pub app_code: String,

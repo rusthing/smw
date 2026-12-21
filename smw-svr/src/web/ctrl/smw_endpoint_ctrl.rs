@@ -12,7 +12,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 use serde_json::{Value, json};
-use smw_api::dto::{EndpointEnabledDto, EndpointPageQuery, SaveEndpointDto};
+use smw_api::dto::{EndpointEnabledDto, EndpointPageQuery, ListSearchParams, SaveEndpointDto};
 use smw_api::mo::smw_endpoint;
 use smw_runtime::clock::{Clock, IdGenerator, IdWorkerGenerator, SystemClock};
 
@@ -56,6 +56,7 @@ pub async fn endpoint_page(
 #[utoipa::path(
     get,
     path = "/smw/endpoint/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_endpoints(

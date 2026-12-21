@@ -10,7 +10,9 @@ use sea_orm::sea_query::OnConflict;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use smw_api::dto::{RevokeGrantDto, SaveAppGrantDto, SaveSubprocessGrantDto};
+use smw_api::dto::{
+    ListSearchParams, RevokeGrantDto, SaveAppGrantDto, SaveSubprocessGrantDto,
+};
 use smw_api::mo::{smw_app_grant, smw_subprocess_grant};
 use smw_runtime::clock::{Clock, IdGenerator, IdWorkerGenerator, SystemClock};
 
@@ -24,7 +26,12 @@ const MAX_LIMIT: u64 = 200;
 /// 与框架 `/{crud}/search/page` 一致：表头列筛选直接拼 `字段-op` / `字段-0…`。
 /// 以前的 `app_code` / `subject` / `limit` / `offset` 业务参数不再受理 —— 它们只是
 /// 这几个列筛选条件的另一种写法，两套并存会让「筛了但没筛」这种问题重新长出来。
-#[utoipa::path(get, path = "/smw/authz/app/page", responses((status = OK, body = Ro<Value>)))]
+#[utoipa::path(
+    get,
+    path = "/smw/authz/app/page",
+    params(ListSearchParams),
+    responses((status = OK, body = Ro<Value>))
+)]
 pub async fn app_grant_page(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Ro<Value>>, CtrlError> {
@@ -161,7 +168,12 @@ pub async fn revoke_app_grant(
     ))))
 }
 
-#[utoipa::path(get, path = "/smw/authz/subprocess/page", responses((status = OK, body = Ro<Value>)))]
+#[utoipa::path(
+    get,
+    path = "/smw/authz/subprocess/page",
+    params(ListSearchParams),
+    responses((status = OK, body = Ro<Value>))
+)]
 pub async fn subprocess_grant_page(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Ro<Value>>, CtrlError> {

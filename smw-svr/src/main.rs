@@ -31,6 +31,9 @@ async fn setup(
     setup_id_worker(app_config.id_worker.clone(), changed).await?;
     setup_db_conn(app_config.db.clone(), changed).await?;
     smw_svr::subject::adm::setup(&app_config.subject).await?;
+    // 表单附件走 oss-rs：只有配置了 [api.oss] 才初始化，未配置时附件接口返回
+    // SMW_FILE_DISABLED，其余能力不受影响。
+    smw_svr::file::setup(&app_config.api, changed, &app_config.file).await?;
     // 催办要发到消息中心（msg-pub 走 robotech 的全局 NATS 客户端），
     // 所以 NATS 的初始化条件是「动作发布 / 命令消费 / 催办通知」三者之一。
     // 催办不依赖 worker 的其余部分，运维可以只开 notify 不开 worker。

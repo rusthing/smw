@@ -6,10 +6,7 @@ use robotech::web::CtrlError;
 use sea_orm::{EntityTrait, TransactionTrait};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use smw_api::dto::{
-    AppQuery, InboxCountsQuery, InboxQuery, TaskCompleteDto, TaskOperationDto, TaskReturnDto,
-    TaskVoteDto, TodoQuery,
-};
+use smw_api::dto::{AppQuery, InboxCountsQuery, InboxQuery, ListSearchParams, TaskCompleteDto, TaskOperationDto, TaskReturnDto, TaskVoteDto, TodoQuery};
 use smw_runtime::actor::ActorContext;
 use smw_runtime::clock::{Clock, IdWorkerGenerator, SystemClock};
 use smw_runtime::task_ops::{TaskCommand, TaskOperation};
@@ -54,6 +51,7 @@ pub async fn todo_page(
 #[utoipa::path(
     get,
     path = "/smw/task/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_tasks(
@@ -67,6 +65,7 @@ pub async fn search_tasks(
 #[utoipa::path(
     get,
     path = "/smw/inbox/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_inbox(

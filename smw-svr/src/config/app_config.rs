@@ -61,6 +61,40 @@ pub struct AppConfig {
     /// 催办通知（发到消息中心）。默认关闭：不开时 remind 只记录不投递。
     #[serde(default)]
     pub notify: NotifyConfig,
+    /// 表单附件（存 OSS）。只有配置了 `[api.oss]` 时上传/下载接口才可用。
+    #[serde(default)]
+    pub file: FileConfig,
+}
+
+/// 表单附件配置。
+///
+/// 附件本体存 `oss-rs`，smw 表单里只落对象引用；bucket 与大小上限在这里定。
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "kebab-case")]
+pub struct FileConfig {
+    /// OSS bucket，缺省 `smw`。
+    #[serde(default = "default_file_bucket")]
+    pub bucket: String,
+    /// 单个附件上限（字节），缺省 20MB。
+    #[serde(default = "default_file_max_bytes")]
+    pub max_bytes: u64,
+}
+
+fn default_file_bucket() -> String {
+    "smw".into()
+}
+
+fn default_file_max_bytes() -> u64 {
+    20 * 1024 * 1024
+}
+
+impl Default for FileConfig {
+    fn default() -> Self {
+        Self {
+            bucket: default_file_bucket(),
+            max_bytes: default_file_max_bytes(),
+        }
+    }
 }
 
 /// 催办通知配置：smw 只负责把「催办」这个业务事件发到消息中心，

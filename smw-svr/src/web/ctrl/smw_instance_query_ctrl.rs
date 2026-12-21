@@ -7,9 +7,7 @@ use sea_orm::EntityTrait;
 use serde_json::Value;
 use smw_api::mo::{smw_command, smw_instance};
 use std::collections::HashMap;
-use smw_api::dto::{
-    CommandDetailQuery, CommandPageQuery, HistoryQuery, InstanceQuery, MyInstanceQuery,
-};
+use smw_api::dto::{CommandDetailQuery, CommandPageQuery, HistoryQuery, InstanceQuery, ListSearchParams, MyInstanceQuery};
 use smw_runtime::approval_chain::approval_chain as load_approval_chain;
 use smw_runtime::command_query::{
     CommandFilter, command_detail, command_page, command_page_filtered,
@@ -93,6 +91,7 @@ fn instance_filter(query: &HashMap<String, String>) -> InstanceFilter {
 #[utoipa::path(
     get,
     path = "/smw/instance/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_instances(
@@ -159,6 +158,7 @@ pub async fn page_my_instances(
 #[utoipa::path(
     get,
     path = "/smw/instance/mine/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_my_instances(
@@ -232,6 +232,7 @@ pub async fn page_commands(
 #[utoipa::path(
     get,
     path = "/smw/command/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_commands(

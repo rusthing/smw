@@ -5,6 +5,7 @@ use robotech::web::{ROUTE_SPEC_SLICE, ROUTER_SLICE, RouteSpec};
 
 use crate::web::ctrl::{
     add_sign, admin_reassign, admin_return_task, app_grant_page, audit_page, cancel_instance,
+    download_file,
     claim_task, complete_task, confirm_compensation, create_compensations, definition_page,
     definition_version_detail, definition_versions, delegate_page, delegate_task,
     approval_chain, delete_definition, diff_definition, endpoint_page, get_command, get_instance, history,
@@ -20,10 +21,18 @@ use crate::web::ctrl::{
     set_definition_enabled, set_endpoint_enabled,
     skip_compensation, skip_job, start_instance, subprocess_grant_page, suspend_instance,
     task_detail, terminate_instance, todo_page, transfer_task, trial_definition, unclaim_task,
-    unstick_instance, validate_definition, withdraw_instance,
+    unstick_instance, upload_file, validate_definition, withdraw_instance,
 };
 
 const ROUTE_SPECS: &[RouteSpec] = &[
+    RouteSpec {
+        method: "POST",
+        template: "/smw/file/upload",
+    },
+    RouteSpec {
+        method: "GET",
+        template: "/smw/file/{obj_id}",
+    },
     RouteSpec {
         method: "POST",
         template: "/smw/definition/validate",
@@ -344,6 +353,8 @@ static SMW_ROUTE_SPECS: fn() -> &'static [RouteSpec] = || ROUTE_SPECS;
 #[distributed_slice(ROUTER_SLICE)]
 static SMW_ROUTES: fn() -> Router = || {
     Router::new()
+        .route("/smw/file/upload", post(upload_file))
+        .route("/smw/file/{obj_id}", get(download_file))
         .route("/smw/definition/validate", post(validate_definition))
         .route("/smw/definition/trial", post(trial_definition))
         .route("/smw/definition/diff", post(diff_definition))

@@ -6,7 +6,7 @@ use axum::http::HeaderMap;
 use robotech::api::Ro;
 use robotech::web::CtrlError;
 use serde_json::Value;
-use smw_api::dto::AuditPageQuery;
+use smw_api::dto::{AuditPageQuery, ListSearchParams};
 use smw_api::mo::smw_audit_log;
 use smw_runtime::audit_query::{self, AuditFilter};
 
@@ -50,6 +50,7 @@ pub async fn audit_page(
 #[utoipa::path(
     get,
     path = "/smw/audit/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_audit(

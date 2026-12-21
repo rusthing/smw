@@ -13,10 +13,7 @@ use sea_orm::{
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use smw_api::dto::{
-    DefinitionEnabledDto, DefinitionPageQuery, DefinitionVersionDetailQuery,
-    DefinitionVersionQuery, DeleteDefinitionDto,
-};
+use smw_api::dto::{DefinitionEnabledDto, DefinitionPageQuery, DefinitionVersionDetailQuery, DefinitionVersionQuery, DeleteDefinitionDto, ListSearchParams};
 use smw_api::mo::{smw_definition, smw_definition_version, smw_instance, smw_instance_link};
 use smw_core::model::ProcessDefinition;
 use smw_runtime::clock::{Clock, IdGenerator, SystemClock};
@@ -79,7 +76,12 @@ pub async fn definition_page_data<C: ConnectionTrait>(
 /// 表头列筛选版流程定义列表：分页、排序、列筛选都由 `SearchParams` 驱动。
 ///
 /// `app_code` 是应用域边界，单独取并强制等值；`process_key` 走 `_keyword` 的模糊列。
-#[utoipa::path(get, path = "/smw/definition/search/page", responses((status = OK, body = Ro<Value>)))]
+#[utoipa::path(
+    get,
+    path = "/smw/definition/search/page",
+    params(ListSearchParams),
+    responses((status = OK, body = Ro<Value>))
+)]
 pub async fn search_definitions(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Ro<Value>>, CtrlError> {

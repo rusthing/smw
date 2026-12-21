@@ -16,7 +16,7 @@ use sea_orm::{
     ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 use serde_json::{Value, json};
-use smw_api::dto::{DelegateRulePageQuery, RevokeDelegateRuleDto, SaveDelegateRuleDto};
+use smw_api::dto::{DelegateRulePageQuery, ListSearchParams, RevokeDelegateRuleDto, SaveDelegateRuleDto};
 use smw_api::mo::smw_delegate_rule;
 use smw_runtime::clock::{Clock, IdGenerator, IdWorkerGenerator, SystemClock};
 
@@ -93,6 +93,7 @@ pub async fn delegate_page(
 #[utoipa::path(
     get,
     path = "/smw/delegate/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_delegates(

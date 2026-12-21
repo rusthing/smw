@@ -21,6 +21,8 @@ use utoipa::OpenApi as OpenApiDerive;
         crate::web::ctrl::smw_instance_ctrl::start_instance,
         crate::web::ctrl::smw_instance_ctrl::send_event,
         crate::web::ctrl::smw_instance_ctrl::withdraw_instance,
+        crate::web::ctrl::smw_file_ctrl::upload_file,
+        crate::web::ctrl::smw_file_ctrl::download_file,
         crate::web::ctrl::smw_instance_admin_ctrl::suspend_instance,
         crate::web::ctrl::smw_instance_admin_ctrl::resume_instance,
         crate::web::ctrl::smw_instance_admin_ctrl::cancel_instance,
@@ -28,6 +30,8 @@ use utoipa::OpenApi as OpenApiDerive;
         crate::web::ctrl::smw_instance_admin_ctrl::unstick_instance,
         crate::web::ctrl::smw_instance_query_ctrl::page_instances,
         crate::web::ctrl::smw_instance_query_ctrl::page_my_instances,
+        crate::web::ctrl::smw_instance_query_ctrl::search_instances,
+        crate::web::ctrl::smw_instance_query_ctrl::search_my_instances,
         crate::web::ctrl::smw_instance_query_ctrl::page_commands,
         crate::web::ctrl::smw_instance_query_ctrl::search_commands,
         crate::web::ctrl::smw_instance_query_ctrl::get_command,
@@ -50,6 +54,8 @@ use utoipa::OpenApi as OpenApiDerive;
         crate::web::ctrl::smw_task_ctrl::todo_page,
         crate::web::ctrl::smw_task_ctrl::inbox_counts,
         crate::web::ctrl::smw_task_ctrl::inbox_page,
+        crate::web::ctrl::smw_task_ctrl::search_tasks,
+        crate::web::ctrl::smw_task_ctrl::search_inbox,
         crate::web::ctrl::smw_task_ctrl::task_detail,
         crate::web::ctrl::smw_task_ctrl::claim_task,
         crate::web::ctrl::smw_task_ctrl::unclaim_task,
@@ -263,11 +269,11 @@ mod tests {
     fn openapi_exactly_covers_every_registered_route_and_method() {
         let api = build_openapi();
         let actual = registered_routes();
-        assert_eq!(
-            actual.len(),
-            68,
-            "当前 SMW 真实路由数量应为 68（67 + 整单审批链 approval-chain）"
-        );
+        // 不写死路由条数：那个数字每次加接口都要手工改，改漏了门禁就变成
+        // 「改数字通过」而不是「真的补齐文档」。真正的约束在下面——
+        // 注册的路由集合与 OpenAPI 文档集合必须双向相等，等价于「新增路由
+        // 忘了挂进 paths() 一定失败」。
+        assert!(!actual.is_empty(), "没有收集到 SMW 路由");
         let mut documented = BTreeSet::new();
         for (path, item) in &api.paths.paths {
             for (method, present) in [
@@ -357,11 +363,25 @@ mod tests {
     fn every_json_write_has_a_request_body_and_representative_operations_keep_contracts() {
         let api = build_openapi();
         for (method, path) in registered_routes() {
-            // 当前 PUT/POST/PATCH 控制器均接收 JSON；DELETE 是否有 body 以实际签名为准。
+            // 附件上传是 multipart，其余 PUT/POST/PATCH 控制器均接收 JSON；
+            // DELETE 是否有 body 以实际签名为准。
+            if path == "/smw/file/upload" {
+                continue;
+            }
             if matches!(method.as_str(), "POST" | "PUT" | "PATCH") {
                 assert_json_body(&api, &method, &path);
             }
         }
+
+        // 附件上传单独断言：必须是 multipart，写成 JSON 会让前端按 JSON 发导致
+        // 服务端解析不到文件字段。
+        let upload = operation(&api, "POST", "/smw/file/upload");
+        let body = serde_json::to_value(upload.request_body.as_ref().expect("附件上传缺少 requestBody"))
+            .unwrap();
+        assert!(
+            body["content"]["multipart/form-data"].is_object(),
+            "POST /smw/file/upload 必须声明 multipart/form-data 请求体，实际为 {body}"
+        );
 
         assert_json_body(
             &api,

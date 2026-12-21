@@ -7,7 +7,7 @@ use robotech::api::{Ro, U64};
 use robotech::web::CtrlError;
 use sea_orm::{ActiveModelTrait, TransactionTrait};
 use serde_json::{Value, json};
-use smw_api::dto::{JobDetailQuery, JobOperationDto, JobPageQuery};
+use smw_api::dto::{JobDetailQuery, JobOperationDto, JobPageQuery, ListSearchParams};
 use smw_api::mo::smw_job;
 use smw_runtime::error::WorkflowError;
 use smw_runtime::{action_worker, job_query};
@@ -18,6 +18,7 @@ use crate::web::ctrl::list_search::list_search;
 #[utoipa::path(
     get,
     path = "/smw/job/search/page",
+    params(ListSearchParams),
     responses((status = OK, body = Ro<Value>))
 )]
 pub async fn search_jobs(
