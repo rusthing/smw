@@ -31,7 +31,7 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     },
     RouteSpec {
         method: "GET",
-        template: "/smw/file/{obj_id}",
+        template: "/smw/file/{ref_id}",
     },
     RouteSpec {
         method: "POST",
@@ -354,7 +354,7 @@ static SMW_ROUTE_SPECS: fn() -> &'static [RouteSpec] = || ROUTE_SPECS;
 static SMW_ROUTES: fn() -> Router = || {
     Router::new()
         .route("/smw/file/upload", post(upload_file))
-        .route("/smw/file/{obj_id}", get(download_file))
+        .route("/smw/file/{ref_id}", get(download_file))
         .route("/smw/definition/validate", post(validate_definition))
         .route("/smw/definition/trial", post(trial_definition))
         .route("/smw/definition/diff", post(diff_definition))

@@ -13,7 +13,7 @@
 {"m":"GET","p":"/smw/delegate/search/page","a":"authz","g":"012002004","o":"query"}
 {"m":"GET","p":"/smw/endpoint/page","a":"authz","g":"012001002","o":"query"}
 {"m":"GET","p":"/smw/endpoint/search/page","a":"authz","g":"012001002","o":"query"}
-{"m":"GET","p":"/smw/file/{obj_id}","a":"authz","g":"012002005","o":"query"}
+{"m":"GET","p":"/smw/file/{ref_id}","a":"authz","g":"012002005","o":"query"}
 {"m":"GET","p":"/smw/inbox/counts","a":"authz","g":"012002002","o":"query"}
 {"m":"GET","p":"/smw/inbox/page","a":"authz","g":"012002002","o":"query"}
 {"m":"GET","p":"/smw/inbox/search/page","a":"authz","g":"012002002","o":"query"}

@@ -81,16 +81,16 @@ pub async fn upload_file(
 /// 别人上传的内容，inline 等于把「预览」变成同域执行入口。
 #[utoipa::path(
     get,
-    path = "/smw/file/{obj_id}",
+    path = "/smw/file/{ref_id}",
     params(
-        ("obj_id" = u64, Path, description = "上传时返回的对象 ID"),
+        ("ref_id" = u64, Path, description = "上传时返回的 ref_id（对象引用 ID；oss-rs 按引用取对象）"),
         ("name" = Option<String>, Query, description = "下载时的文件名，仅用于响应头")
     ),
     responses((status = OK, body = Vec<u8>), (status = NOT_FOUND, body = Ro<serde_json::Value>))
 )]
 pub async fn download_file(
     headers: HeaderMap,
-    Path(obj_id): Path<String>,
+    Path(ref_id): Path<String>,
     Query(query): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Response, CtrlError> {
     if file::current().is_none() {
@@ -98,14 +98,14 @@ pub async fn download_file(
             "SMW_FILE_DISABLED: 未配置 [api.oss]，表单附件不可用"
         )));
     }
-    let obj_id = obj_id
+    let ref_id = ref_id
         .trim_end_matches(|c: char| !c.is_ascii_digit())
         .parse::<u64>()
-        .map_err(|_| CtrlError::Runtime(anyhow::anyhow!("SMW_FILE_NOT_FOUND: 非法对象 ID")))?;
+        .map_err(|_| CtrlError::Runtime(anyhow::anyhow!("SMW_FILE_NOT_FOUND: 非法附件引用 ID")))?;
     let actor = crate::web::auth::current_actor(&headers)
         .await
         .map_err(http_error)?;
-    let bytes = file::download(obj_id, actor.user_id)
+    let bytes = file::download(ref_id, actor.user_id)
         .await
         .map_err(|error| CtrlError::Runtime(error))?;
 
@@ -120,7 +120,7 @@ pub async fn download_file(
     let name = query
         .get("name")
         .map(|raw| file::sanitize_file_name(raw))
-        .unwrap_or_else(|| format!("attachment-{obj_id}"));
+        .unwrap_or_else(|| format!("attachment-{ref_id}"));
     let disposition = format!("attachment; filename=\"{}\"", name.replace('"', "_"));
     response.headers_mut().insert(
         header::CONTENT_DISPOSITION,

@@ -107,15 +107,18 @@ pub async fn upload(
     })
 }
 
-/// 按对象 ID 下载附件内容。
-pub async fn download(obj_id: u64, user_id: u64) -> anyhow::Result<Vec<u8>> {
+/// 按对象引用 ID 下载附件内容。
+///
+/// oss-rs 的下载接口吃的是**引用** id（`oss_obj_ref`）而不是对象 id：
+/// 同一份内容被多次引用时，对象与引用是一对多，下载必须走引用。
+pub async fn download(ref_id: u64, user_id: u64) -> anyhow::Result<Vec<u8>> {
     let client = oss_api_client::get_oss_api_client()
         .map_err(|error| anyhow!("附件服务未就绪: {error}"))?;
     client
         .file
-        .download_file(obj_id, user_id)
+        .download_file(ref_id, user_id)
         .await
-        .map_err(|error| anyhow!("下载附件 {obj_id} 失败: {error}"))
+        .map_err(|error| anyhow!("下载附件 {ref_id} 失败: {error}"))
 }
 
 /// 只保留文件名部分，去掉路径分隔符与控制字符。
