@@ -22,6 +22,8 @@ import { Drawer, useToast } from "@/components/ui/overlay";
 
 import { OptionButtons } from "@/components/ui/OptionButtons";
 
+import { DateTimeInput } from "@/components/ui/date-time-input";
+
 const APP_CODE_KEY = 'smw.tasks.appCode';
 const PAGE_SIZE = 20;
 
@@ -40,8 +42,8 @@ const CATEGORIES: Record<number, { text: string; color: string }> = {
 
 interface QueryValues {
   app_code: string;
-  /** `datetime-local` 字符串；提交时转成毫秒游标。 */
-  before_ms?: string;
+  /** 毫秒时间戳（`DateTimeInput` 的值）；作为 `before_ms` 游标直接下发。 */
+  before_ms?: number | null;
 }
 
 interface AuditFilters {
@@ -145,7 +147,7 @@ export default function AuditPage() {
       return;
     }
     const next: AuditFilters = { app_code: values.app_code.trim() };
-    const firstCursor = values.before_ms ? new Date(values.before_ms).getTime() : undefined;
+    const firstCursor = values.before_ms ?? undefined;
     setFilters(next);
     const first = firstCursor === undefined ? undefined : { beforeMs: firstCursor };
     setCursor(first);
@@ -190,8 +192,7 @@ export default function AuditPage() {
   };
 
   const resetCursor = async () => {
-    const raw = form.getFieldValue('before_ms') as string | undefined;
-    const firstCursor = raw ? new Date(raw).getTime() : undefined;
+    const firstCursor = (form.getFieldValue('before_ms') as number | null | undefined) ?? undefined;
     const result = await loadPage(filters, firstCursor, view);
     if (result) {
       setCursor(firstCursor === undefined ? undefined : { beforeMs: firstCursor });
@@ -350,7 +351,8 @@ export default function AuditPage() {
             <Input placeholder="demo" maxLength={64}/>
           </Form.Item>
           <Form.Item name="before_ms" label="发生时间早于">
-            <Input type="datetime-local" className="smw-time-input" aria-label="发生时间早于" />
+            {/* 单个时刻统一用 DateTimeInput；本地时区 → 毫秒的换算只在 lib/date-range 里。 */}
+            <DateTimeInput precision="datetime" placeholder="不设游标" />
           </Form.Item>
         </Form>
         <span className="text-muted smw-console-note">

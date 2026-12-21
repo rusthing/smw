@@ -576,6 +576,13 @@ export interface ConfirmOptions {
   content?: ReactNode;
   /** 存在引用时列出的阻断原因；非空则确认按钮禁用。 */
   blockedReasons?: string[];
+  /**
+   * 「必须明确表态」的闸门：给一段文案，用户在弹窗里勾选后才能按确认。
+   *
+   * 发布、回滚这类会重启网关的动作，光点「确定」太轻了；文案写清后果，
+   * 勾选状态随确认框生命周期复位，不跨对象沿用。
+   */
+  requireCheck?: string;
   /** 确认后要执行的动作；页面自行持有确认框时在这里提交，失败自行 toast。 */
   onConfirm?: () => void | Promise<void>;
   /** 调用方正在加载（例如阻断原因还没查回来），确认按钮转圈。 */
@@ -590,6 +597,7 @@ export interface ConfirmOptions {
  */
 export function ConfirmDialog({ options, onClose }: { options: ConfirmOptions | null; onClose: (confirmed: boolean) => void }) {
   const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [auditPassword, setAuditPassword] = useState("");
   const [auditError, setAuditError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -611,6 +619,7 @@ export function ConfirmDialog({ options, onClose }: { options: ConfirmOptions | 
       setAuditError(null);
       setVerifying(false);
       setBusy(false);
+      setChecked(false);
     }
   }, [options]);
 
@@ -622,8 +631,11 @@ export function ConfirmDialog({ options, onClose }: { options: ConfirmOptions | 
     if (!busy && !verifying) onClose(false);
   };
 
+  /** 声明了 requireCheck 就必须先勾选，否则确认按钮不可用。 */
+  const unchecked = Boolean(options.requireCheck) && !checked;
+
   const run = async () => {
-    if (blocked || busy || verifying) return;
+    if (blocked || busy || verifying || unchecked) return;
     if (options.audit) {
       setVerifying(true);
       setAuditError(null);
@@ -666,7 +678,7 @@ export function ConfirmDialog({ options, onClose }: { options: ConfirmOptions | 
           <Button
             variant={options.tone === "danger" ? "danger" : "primary"}
             loading={busy || verifying || options.loading}
-            disabled={Boolean(blocked) || verifying || (options.audit === true && !auditPassword.trim())}
+            disabled={Boolean(blocked) || verifying || unchecked || (options.audit === true && !auditPassword.trim())}
             onClick={() => void run()}
           >
             {verifying ? "校验中…" : options.confirmText ?? "确定"}
@@ -677,6 +689,18 @@ export function ConfirmDialog({ options, onClose }: { options: ConfirmOptions | 
       <div className="space-y-3">
         {typeof options.description !== "string" && options.description ? (
           <div className="text-[12.5px] leading-5 text-ink-soft">{options.description}</div>
+        ) : null}
+        {options.requireCheck ? (
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-warn/35 bg-warn-soft px-2.5 py-2 text-[12.5px] leading-5 text-ink">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-warn"
+              checked={checked}
+              onChange={(event) => setChecked(event.target.checked)}
+              disabled={busy || verifying}
+            />
+            <span>{options.requireCheck}</span>
+          </label>
         ) : null}
         {options.content}
         {options.audit ? (

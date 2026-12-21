@@ -15,7 +15,7 @@ import {
   ChevronRight,
   Copy,
   Loader2,
-  FilterX,
+  RotateCcw,
   Search,
   X,
 } from "lucide-react";
@@ -770,19 +770,15 @@ export function Divider({ className }: { className?: string }) {
 /**
  * 列表工具栏的重置按钮。
  *
- * 统一规范：筛选条件与关键字都是「改了即查」——下拉 / 日期改了就生效，关键字停顿
- * 350ms 或回车即提交，因此工具栏不再有「查询」按钮。重置紧跟在条件最后一项之后，
- * 只保留回转箭头图标 + hint，文字按钮会把条件区挤窄；禁用态表示当前没有可重置的条件。
- */
-/**
- * 筛选区「重置」：只留惯用的回转箭头图标 + hint。
- *
- * 统一规范：重置紧跟条件之后、不写字、不进「更多」；hint 同时给 title 与 aria-label。
+ * 统一规范（TABLE-TOOLS §7 第 2 条）：筛选条件与关键字都是「改了即查」——下拉 / 日期
+ * 改了就生效，关键字停顿 350ms 或回车即提交，因此工具栏不再有「查询」按钮。重置紧跟
+ * 在条件最后一项之后，只留回转箭头图标 + hint，不写字；hint 同时给 title 与 aria-label，
+ * 禁用态表示当前没有可重置的条件。
  */
 export function ResetFiltersButton({
   onReset,
   disabled,
-  label = "重置筛选条件",
+  label = "重置关键字与筛选条件",
   className,
 }: {
   onReset: () => void;
@@ -798,13 +794,12 @@ export function ResetFiltersButton({
       aria-label={label}
       title={label}
       className={cn(
-        // 图标 + 文案：只用回转箭头会和工具栏的「刷新」撞脸，这里用「过滤 + 叉」并写明「重置」。
-        "inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-line bg-surface px-2 text-[11.5px] text-muted transition-colors hover:border-accent hover:text-accent-strong disabled:cursor-default disabled:border-line/60 disabled:text-muted/40 disabled:hover:border-line/60 disabled:hover:text-muted/40",
+        // 28×28、图标 14px：与工具栏其它图标按钮同尺寸；靠 hint 区分「重置」与「刷新」。
+        "inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted transition-colors hover:bg-sunken hover:text-ink disabled:cursor-default disabled:text-muted/40 disabled:hover:bg-transparent disabled:hover:text-muted/40",
         className,
       )}
     >
-      <FilterX className="size-3.5" />
-      <span>重置</span>
+      <RotateCcw className="size-3.5" />
     </button>
   );
 }
