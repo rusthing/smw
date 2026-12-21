@@ -4,7 +4,7 @@
 //! 忘记加入 `paths(...)`。当前接口均通过 `#[utoipa::path]` 声明请求契约；
 //! 通用操作仅作为遗漏注解时的路径清单兜底，并由双向一致性测试发现遗漏。
 
-use robotech::web::{API_DOC_SLICE, collect_route_specs};
+use robotech::web::{API_DOC_SLICE, collect_route_specs, is_swagger_ui_route};
 use utoipa::openapi::path::{HttpMethod, Operation, Paths};
 use utoipa::openapi::{Info, OpenApi};
 
@@ -148,7 +148,14 @@ struct SmwTypedApiDoc;
 pub fn build_openapi() -> OpenApi {
     let mut documented = SmwTypedApiDoc::openapi();
     let mut generic_paths = Paths::new();
-    for route in collect_route_specs() {
+    // 契约面（`/{svc}/swagger-ui`）是**框架面**，不是业务接口：框架自己的文档视图
+    // 把它从 `paths` 里剔掉、只在 `x-robotech.frameworkRoutes` 里自述。这里若照样
+    // 铺一条通用操作进去，文档里就凭空多两条“接口”，而路由表里（`normalized_specs`
+    // 已过滤）没有它们，反查漂移会把同一份框架路由判成 `drift`。
+    for route in collect_route_specs()
+        .into_iter()
+        .filter(|route| !is_swagger_ui_route(route.template))
+    {
         let Some(method) = http_method(route.method) else {
             continue;
         };
