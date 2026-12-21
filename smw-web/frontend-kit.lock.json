@@ -9,7 +9,7 @@
     "src/auth/RequireAuth.tsx": "de5768ad1b30db67866f5f8ca7b56110dc150109838e59a17555218f2af06579",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
-    "src/components/SpecTable.tsx": "39c2a9ad4f57b3d29e6257667a6d3294a5890081fd10cd5856ee914400c4b37f",
+    "src/components/SpecTable.tsx": "adaccf746520adcfc4ec7b4a8cc8f96ea5a3b437f2744f318f62dc5e9f64bbed",
     "src/components/crud/CrudPage.tsx": "319db28aacb25d8d3354752232e0b995796d07096219abe059cb438e74be6328",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",

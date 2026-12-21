@@ -376,12 +376,25 @@ export function SpecTable<T extends object>({
   }, [columns]);
 
   /** 结构列：操作列 / 开关列 / 枚举列（声明了枚举选项或 `fitWidth`）——宽度按内容实测。 */
+  /**
+   * 结构列判定（规范 6b）：这些列的宽度由内容决定，不参与均分剩余空间。
+   * - 页面显式 `fitWidth`
+   * - 操作列、开关列
+   * - 声明了 `options` / `loadOptions` 的字典列
+   * - key 就是字典语义的列（状态 / 类型 / 级别……），这类列多数页面没挂筛选，
+   *   但内容同样是「一个徽标几个字」，写死 150 或均分会留出一大片空白，所以按内容定宽。
+   */
+  const ENUM_KEY_RE = /^(status|state|type|kind|level|enabled|disabled|active|flag|category|mode|scope|result|severity|priority)$/i;
+  const isEnumKey = (key: string): boolean => ENUM_KEY_RE.test(key.split(".").pop() ?? key);
+
   const isStructColumn = (column: SpecColumn<T>, key: string): boolean => {
     if (column.fitWidth === true) return true;
     if (key === actionKey) return true;
     if (column.toggle !== undefined) return true;
     const def = column.filter && typeof column.filter === "object" ? column.filter : undefined;
-    return Boolean(def && ((def.options?.length ?? 0) > 0 || def.loadOptions));
+    if (def && ((def.options?.length ?? 0) > 0 || def.loadOptions)) return true;
+    // 显式声明了 render 的字典列（徽标 / 文案映射）同样按内容定宽。
+    return isEnumKey(key);
   };
 
   const fitProbeRef = useRef<HTMLDivElement>(null);
