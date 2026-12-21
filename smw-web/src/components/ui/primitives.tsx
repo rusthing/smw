@@ -596,7 +596,7 @@ export function Panel({
       className={cn(
         "rounded-[var(--radius-panel)] border border-line bg-surface shadow-[var(--shadow-panel)]",
         (fill || fullscreen) && "flex min-h-0 flex-1 flex-col",
-        fullscreen && "fixed inset-0 z-[70] rounded-none border-0 shadow-none",
+        fullscreen && "fixed inset-0 z-[55] rounded-none border-0 shadow-none",
         className,
       )}
     >

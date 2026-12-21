@@ -966,10 +966,10 @@ export function Table<T extends object>({ columns = [], dataSource = [], rowKey,
 }) {
   const keyOf = (record: T, index: number) => typeof rowKey === "function" ? rowKey(record, index) : String(rowKey ? (record as Record<string, unknown>)[rowKey] : index);
   return <div className="max-w-full overflow-auto rounded-lg border border-line" style={{ maxHeight: scroll?.y, ...style }}>
-    <table className="w-full border-collapse text-[12px]" style={{ minWidth: scroll?.x }}>
-      <thead className="sticky top-0 z-[1] bg-sunken"><tr>
+    <table className="w-full border-separate border-spacing-0 text-[12px]" style={{ minWidth: scroll?.x }}>
+      <thead><tr>
         {columns.map((column, index) => <th key={String(column.key ?? column.dataIndex ?? index)}
-          className="whitespace-nowrap border-b border-line px-2.5 py-2 text-left font-medium text-muted"
+          className="sticky top-0 z-20 whitespace-nowrap border-b border-line-strong bg-sunken px-2.5 py-2 text-left text-[11px] font-semibold text-ink-soft"
           style={{ width: column.width }}>{column.title}</th>)}
       </tr></thead>
       <tbody>{dataSource.map((record, rowIndex) => <tr key={keyOf(record, rowIndex)} className="hover:bg-row-hover">

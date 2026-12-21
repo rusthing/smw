@@ -591,7 +591,7 @@ export function SpecTable<T extends object>({
 
   return (
     <div
-      className={cn("spec-table-root flex min-h-0 flex-col", fill && "min-h-[260px] flex-1", fullscreen && "fixed inset-0 z-[70] bg-canvas p-4", className)}
+      className={cn("spec-table-root flex min-h-0 flex-col", fill && "min-h-[260px] flex-1", fullscreen && "fixed inset-0 z-[55] bg-canvas p-4", className)}
       style={style}
       data-spec-table={pageKey}
     >
@@ -915,7 +915,7 @@ export function SpecTable<T extends object>({
                       {rowDrag.render(record, rowIndex)}
                     </td>
                   )}
-                  {seq && <td className={cn("spec-td tnum text-right text-muted", "spec-sticky-left")} style={{ left: rowDrag ? rowDragWidth : 0 }}>{rowIndex + 1}</td>}
+                  {seq && <td className={cn("spec-td tnum text-right text-ink-soft", "spec-sticky-left")} style={{ left: rowDrag ? rowDragWidth : 0 }}>{rowIndex + 1}</td>}
                   {rowSelection && (
                     <td className="spec-td text-center spec-sticky-left" style={{ left: (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} onClick={(event) => event.stopPropagation()}>
                       <input
