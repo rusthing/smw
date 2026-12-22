@@ -203,6 +203,12 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
   refreshing?: boolean;
   toolbarLeft?: ReactNode;
   /**
+   * 表格左下角、与总数同一区的业务统计（状态 / 类别 / 人 / 车等计数）。
+   * 规范 4.2：业务计数不散落工具栏右侧、卡片标题旁或表格下方说明行，统一放此槽；
+   * 不传则只显示母版自带的「共 N 条」。
+   */
+  footerStats?: ReactNode;
+  /**
    * 工具行的形态：
    * - `inline`（默认）：表格内部的一条轻量行，给只放按钮的页面用；
    * - `panel`：作为列表面板的表头行（带分隔线与内边距），配合 `toolbarLeft` 把
@@ -270,7 +276,7 @@ function keyOf<T>(record: T, rowKey: SpecTableProps<T>["rowKey"]): string {
 interface FlatRow<T> { record: T; depth: number; hasChildren: boolean; }
 
 export function SpecTable<T extends object>({
-  pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, toolbarRow = "inline",
+  pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, footerStats, toolbarRow = "inline",
   tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange,
   sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale,
   rowSelection, onRow, expandable, rowClassName, className, style,
@@ -1123,18 +1129,22 @@ export function SpecTable<T extends object>({
       </div>
 
       {!page && (
-        <div className="flex shrink-0 items-center border-t border-line px-1 py-2 text-[12px] text-muted">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-1 py-2 text-[12px] text-muted">
           <span>共 {total} 条</span>
+          {footerStats}
         </div>
       )}
 
       {page && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-1 py-2 text-[12px] text-muted">
-          <span>
-            {page?.showTotal
-              ? page.showTotal(total, [(current - 1) * pageSize + 1, Math.min(current * pageSize, total)])
-              : `共 ${total} 条`}
-            {" · "}第 {current} / {pages} 页
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              {page?.showTotal
+                ? page.showTotal(total, [(current - 1) * pageSize + 1, Math.min(current * pageSize, total)])
+                : `共 ${total} 条`}
+              {" · "}第 {current} / {pages} 页
+            </span>
+            {footerStats}
           </span>
           <div className="flex items-center gap-2">
             {page.showSizeChanger && (
