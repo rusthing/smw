@@ -306,7 +306,6 @@ function AppGrantPanel() {
     <Panel
       title="应用域授权列表"
       actions={<div className="flex flex-row flex-wrap items-center gap-2">
-        <span className="text-muted">共 {list.pageInfo?.total ?? 0} 条</span>
         <PermButton type="primary" icon={<Plus className="size-3.5" aria-hidden />} perm={PERM.appGrantSave} onClick={() => openEditor()}>新增授权</PermButton>
       </div>}
     >
@@ -607,7 +606,6 @@ function SubprocessGrantPanel() {
     <Panel
       title="跨应用子流程授权列表"
       actions={<div className="flex flex-row flex-wrap items-center gap-2">
-        <span className="text-muted">共 {list.pageInfo?.total ?? 0} 条</span>
         <PermButton type="primary" icon={<Plus className="size-3.5" aria-hidden />} perm={PERM.subprocessGrantSave} onClick={() => openEditor()}>新增授权</PermButton>
       </div>}
     >
