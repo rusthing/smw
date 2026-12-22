@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildFilterParams,
+  datePrecisionOf,
   hasActiveFilterValues,
   isFilterActive,
   keywordParamName,
@@ -23,8 +24,12 @@ const filters: CrudFilterDef[] = [
 ];
 
 describe("buildFilterParams", () => {
-  it("日期范围两端都选时输出 bt 与两个毫秒值", () => {
-    expect(buildFilterParams(filters, { create_ms: { start: "2026-11-01", end: "2026-11-02" } })).toEqual({
+  it("未声明 precision 的 _ms 字段自动按 datetime：两端都选输出 bt 与两个毫秒值", () => {
+    expect(
+      buildFilterParams(filters, {
+        create_ms: { start: "2026-11-01T00:00", end: "2026-11-02T23:59" },
+      }),
+    ).toEqual({
       "create_ms-op": "bt",
       "create_ms-0": start,
       "create_ms-1": end,
@@ -32,14 +37,35 @@ describe("buildFilterParams", () => {
   });
 
   it("只选开始 / 只选结束时分别降级为 ge / le", () => {
-    expect(buildFilterParams(filters, { create_ms: { start: "2026-11-01" } })).toEqual({
+    expect(buildFilterParams(filters, { create_ms: { start: "2026-11-01T00:00" } })).toEqual({
       "create_ms-op": "ge",
       "create_ms-0": start,
     });
-    expect(buildFilterParams(filters, { create_ms: { end: "2026-11-02" } })).toEqual({
+    expect(buildFilterParams(filters, { create_ms: { end: "2026-11-02T23:59" } })).toEqual({
       "create_ms-op": "le",
       "create_ms-0": end,
     });
+  });
+
+  it("_ms 字段不接受只有日期的值，避免整天放大", () => {
+    expect(buildFilterParams(filters, { create_ms: { start: "2026-11-01" } })).toEqual({});
+  });
+
+  it("纯日期字段（字段名不带 _ms）默认按整天，结束补到当天末毫秒", () => {
+    const dayFilters: CrudFilterDef[] = [{ type: "date-range", name: "birthday", label: "生日" }];
+    expect(buildFilterParams(dayFilters, { birthday: { start: "2026-11-01", end: "2026-11-02" } })).toEqual({
+      "birthday-op": "bt",
+      "birthday-0": start,
+      "birthday-1": end,
+    });
+  });
+
+  it("datePrecisionOf：_ms 推导为 datetime，显式声明优先", () => {
+    expect(datePrecisionOf({ name: "create_ms" })).toBe("datetime");
+    expect(datePrecisionOf({ name: "login_ms" })).toBe("datetime");
+    expect(datePrecisionOf({ name: "birthday" })).toBe("date");
+    expect(datePrecisionOf({ name: "create_ms", precision: "date" })).toBe("date");
+    expect(datePrecisionOf({ name: "birthday", precision: "datetime" })).toBe("datetime");
   });
 
   it("枚举、布尔、关联实体都按等值输出，布尔保留 false", () => {

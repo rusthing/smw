@@ -26,6 +26,7 @@ import { CellValue } from "./cells";
 import type { BooleanCellLabels, CrudCellType } from "./cells";
 import {
   buildFilterParams,
+  datePrecisionOf,
   hasActiveFilterValues,
   keywordParamName,
   keywordPlaceholder,
@@ -268,7 +269,7 @@ function FilterControl({
     return (
       <DateRangePicker
         label={def.label}
-        precision={def.precision === "datetime" ? "datetime" : "date"}
+        precision={datePrecisionOf(def)}
         value={range}
         onChange={(next) => onChange(next)}
       />
@@ -1237,7 +1238,7 @@ export function CrudPage<T extends { id: string }>({
   const updateFilter = (name: string, value: CrudFilterValue) => {
     const dateDef = filters?.find((def) => def.name === name && def.type === "date-range");
     if (dateDef?.type === "date-range" && value && typeof value === "object") {
-      if (!isValidDateRange(value, dateDef.precision ?? "date")) {
+      if (!isValidDateRange(value, datePrecisionOf(dateDef))) {
         toast.error("时间范围不完整或开始时间晚于结束时间，请检查后再查询");
         return;
       }

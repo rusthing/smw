@@ -1,5 +1,5 @@
 {
-  "version": "1.1.12",
+  "version": "1.1.13",
   "master": "adm-rs/adm-web",
   "scopeClassSuffix": "-federated",
   "packageManager": "pnpm@12.14.0",
@@ -25,11 +25,13 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "spec:lint": "node scripts/spec-lint.mjs"
   },
   "files": [
     "scripts/export-page-components.mjs",
     "scripts/frontend-kit.mjs",
+    "scripts/spec-lint.mjs",
     "src/app-navigation.ts",
     "src/auth/AuthContext.tsx",
     "src/auth/RequireAuth.tsx",

@@ -43,16 +43,20 @@ export type CrudFilterValues = Record<string, CrudFilterValue>;
  * - `boolean`：后端布尔列，发出 `true` / `false`。
  * - `date-range`：按 `name` 指定的毫秒时间戳列发出 `bt` / `ge` / `le`
  *   （两端都选 → `bt`，只选开始 → `ge`，只选结束 → `le`）。
- *   `precision` 决定控件与边界：`date`（默认）选到天，结束按当天 23:59:59.999；
+ *   `precision` 决定控件与边界：`date` 选到天，结束按当天 23:59:59.999；
  *   `datetime` 选到时分，结束按该分钟的末毫秒，适配 `*_ms` 这类毫秒时间戳业务。
+ *   **未声明 `precision` 时按字段名推导：`*_ms` 一律 `datetime`，其余 `date`**
+ *   （见 {@link datePrecisionOf}）。这条是默认值而不是建议值——`_ms` 列写成 `date`
+ *   会把「查 10:30 之后」放大成整天，所以只在确实按整天筛选时才显式写 `date`。
  * - `entity`：关联实体选择，等值查询；选项可静态给 `options`，也可给异步 `loadOptions`。
  *
- * 新增页面照抄示例：
+ * 新增页面照抄示例（`create_ms` 自动按 `datetime`，纯日期字段才写 `precision: "date"`）：
  * ```tsx
  * filters={[
  *   { type: "select", name: "status", label: "状态", options: [...] },
  *   { type: "boolean", name: "enabled", label: "启用" },
  *   { type: "date-range", name: "create_ms", label: "创建时间" },
+ *   { type: "date-range", name: "birthday", label: "生日", precision: "date" },
  *   { type: "entity", name: "user_id", label: "用户", loadOptions: loadUsers },
  * ]}
  * ```
@@ -83,7 +87,8 @@ export type CrudFilterDef =
       name: string;
       label: string;
       /**
-       * 业务时间精度，默认 `date`。
+       * 业务时间精度；省略时由 {@link datePrecisionOf} 按字段名推导：
+       * `*_ms` 为 `datetime`，其余为 `date`。
        * 纯日期字段（生日、生效日）用 `date`；`create_ms` / `login_ms` 这类毫秒时间戳用 `datetime`。
        */
       precision?: "date" | "datetime";
@@ -198,6 +203,18 @@ export function normalizeDateTimeInput(value: string): string {
  * 日期范围起点 / 终点：边界放大规则与时间范围组件共用一份实现（`lib/date-range.ts`），
  * 避免「控件显示的区间」和「实际下发的区间」各写一套后对不上。
  */
+/**
+ * 日期范围筛选的时间精度：显式声明优先，未声明时按字段名推导。
+ *
+ * 规范口径（《前端列表表格统一规范》§5）：字段名带 `_ms` 一律 `datetime`。
+ * 把这条做成默认值，页面漏写 `precision` 也不会把「10:30 之后」放大成整天；
+ * 需要按整天筛选的 `_ms` 字段显式写 `precision: "date"` 即可。
+ */
+export function datePrecisionOf(def: { name: string; precision?: "date" | "datetime" }): "date" | "datetime" {
+  if (def.precision === "date" || def.precision === "datetime") return def.precision;
+  return /_ms$/i.test(def.name) ? "datetime" : "date";
+}
+
 function rangeStart(value: string | undefined, precision: "date" | "datetime"): number | undefined {
   return rangeValueToMs(value, precision, "start");
 }
@@ -246,7 +263,7 @@ export function buildFilterParams(
       }
       case "date-range": {
         if (!isDateRange(value)) break;
-        const precision = def.precision ?? "date";
+        const precision = datePrecisionOf(def);
         const start = rangeStart(value.start, precision);
         const end = rangeEnd(value.end, precision);
         if (start !== undefined && end !== undefined) {

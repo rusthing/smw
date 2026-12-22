@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "kit:check": "node scripts/frontend-kit.mjs check",
+    "spec:lint": "node scripts/spec-lint.mjs",
     "manifest": "node scripts/export-page-components.mjs smw"
   },
   "dependencies": {
