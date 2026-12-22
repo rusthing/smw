@@ -33,6 +33,9 @@ export default defineConfig(({ mode }) => {
         },
         bundleAllCSS: true,
         manifest: true,
+        dts: false,
+        // 不生成 @mf-types 类型包：同一 workspace 内各端直接引用源码类型，运行时不消费该 zip；
+        // 构建容器里没有 zip 命令，插件只会留下 0 字节 @mf-types.zip 并让 mf-manifest 指向它。
       }),
       react(),
       tailwindcss(),
