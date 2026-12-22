@@ -177,7 +177,7 @@ pub struct SubjectConfig {
     /// 是否把本人所在组织的全部上级组织也计入主体（部门负责人看下级提交）。
     #[serde(default = "default_true")]
     pub include_org_ancestors: bool,
-    /// 动态主体 `org_leader` 对应的「部门主管」角色 ID。
+    /// 动态主体 `org_leader` 对应的「部门主管」角色 ID（ADM 角色分组「岗位」下的角色）。
     ///
     /// 不配时 `org_leader` 表达式在发起实例那一步报错（明确提示未配置），
     /// 而不是静默生成无人可办的任务。定义里写 `org_leader:<角色ID>` 可绕开本配置。

@@ -268,7 +268,7 @@ pub async fn setup(config: &SubjectConfig) -> anyhow::Result<()> {
             )));
             info!(
                 role_id,
-                "动态主体解析器=org_leader：部门主管按 ADM 岗位与组织范围解析"
+                "动态主体解析器=org_leader：部门主管按 ADM 组织岗位（组织 × 人 × 岗位）解析"
             );
         }
         None => {
