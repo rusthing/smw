@@ -43,8 +43,10 @@
 import {
   Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { AlignJustify, Check, ChevronDown, ChevronRight, Columns3, List, Maximize2, Minimize2, RefreshCw, Rows3 } from "lucide-react";
 import { Button, EmptyState, LoadingBlock } from "@/components/ui/primitives";
+import { overlayPortalTarget } from "@/components/ui/overlay";
 import type { ColumnType, TablePaginationConfig, TableProps } from "./table-types";
 import {
   activeColumnFilters, buildColumnFilterParams, filterRowsByColumnFilters,
@@ -197,6 +199,8 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
   };
   fill?: boolean;
   onReload?: () => void;
+  /** 刷新中：图标转圈并禁用，避免重复点击（规范 4）。 */
+  refreshing?: boolean;
   toolbarLeft?: ReactNode;
   /**
    * 工具行的形态：
@@ -237,6 +241,20 @@ export function toSnake(field: string): string {
 export function shouldCompactPins(leftWidth: number, rightWidth: number, availableWidth: number): boolean {
   return leftWidth + rightWidth + 160 > availableWidth;
 }
+
+/**
+ * 工具条下拉面板的定位（规范 4）：走 Portal 贴着触发按钮右对齐，
+ * 靠近视口底部放不下时向上翻，面板永远盖在固定表头之上（`z-[58]`）。
+ */
+function dropdownStyle(trigger: HTMLElement | null, width: number, height: number): CSSProperties | undefined {
+  if (!trigger || typeof window === "undefined") return undefined;
+  const rect = trigger.getBoundingClientRect();
+  const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+  const roomBelow = window.innerHeight - rect.bottom - 14;
+  const flip = roomBelow < height && rect.top - 14 > roomBelow;
+  const top = Math.max(8, flip ? rect.top - 8 - height : rect.bottom + 6);
+  return { left, top, width };
+}
 function valueAt<T>(record: T, dataIndex: ColumnType<T>["dataIndex"]): unknown {
   if (dataIndex == null) return undefined;
   const parts = Array.isArray(dataIndex) ? dataIndex : [dataIndex];
@@ -252,14 +270,14 @@ function keyOf<T>(record: T, rowKey: SpecTableProps<T>["rowKey"]): string {
 interface FlatRow<T> { record: T; depth: number; hasChildren: boolean; }
 
 export function SpecTable<T extends object>({
-  pageKey, columns, sortable = true, seq = true, fill = true, onReload, toolbarLeft, toolbarRow = "inline",
+  pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, toolbarRow = "inline",
   tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange,
   sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale,
   rowSelection, onRow, expandable, rowClassName, className, style,
   columnFilters = {}, onColumnFiltersChange,
   prefs, onPrefsChange, onSavePrefs, onResetPrefs, rowDrag,
 }: SpecTableProps<T>) {
-  const [localDensity, setLocalDensity] = useState<Density>(() => readJson<Density>(`${pageKey}.density`, "small"));
+  const [localDensity, setLocalDensity] = useState<Density>(() => readJson<Density>(`${pageKey}.density`, "default"));
   const [fullscreen, setFullscreen] = useState(false);
   const [columnMenu, setColumnMenu] = useState(false);
   const [densityMenu, setDensityMenu] = useState(false);
@@ -486,8 +504,11 @@ export function SpecTable<T extends object>({
     const rank = new Map(order.map((key, index) => [key, index]));
     return [...list].sort((a, b) => (rank.get(a.key) ?? order.length) - (rank.get(b.key) ?? order.length));
   };
-  // 结构列（开关列、操作列）始终显示，不参与隐藏。
-  const visible = ranked(allColumns.filter(({ key, column }) => column.hideable === false || !hidden.includes(key)));
+  // 结构列（开关列、操作列）始终显示；第一列业务列也不可隐藏（规范 4「至少保留一列」）。
+  const structuralKeys = new Set(allColumns.filter(({ column }) => column.hideable === false).map(({ key }) => key));
+  const firstBusinessKey = allColumns.find(({ key }) => !structuralKeys.has(key))?.key;
+  const visible = ranked(allColumns.filter(({ key, column }) =>
+    column.hideable === false || key === firstBusinessKey || !hidden.includes(key)));
   /**
    * 首列默认左固定（规范 6c）：序号后面那一列跟着横向滚动跑掉是常见事故，所以不依赖
    * 页面写 `fixed`。左右都钉会让中间可滚区域太窄，列数少于 4 时不钉。
@@ -645,7 +666,21 @@ export function SpecTable<T extends object>({
     setResizing(key);
   };
 
-  const rowPadding = density === "default" ? "px-3 py-3" : density === "middle" ? "px-3 py-2" : "px-2.5 py-1.5";
+  /** 密度只改 th/td 的上下内边距（规范 4：宽松 8px、中等 6px、紧凑 4px），由 CSS 变量统一生效。 */
+  const rowPy = density === "default" ? 8 : density === "middle" ? 6 : 4;
+  const portalTarget = typeof document === "undefined" ? null : overlayPortalTarget();
+  /** 面板跟着触发按钮走：滚动与缩放时重算位置，避免面板和按钮错位。 */
+  const [, setPanelTick] = useState(0);
+  useEffect(() => {
+    if (!columnMenu && !densityMenu) return;
+    const sync = () => setPanelTick((value) => value + 1);
+    window.addEventListener("resize", sync);
+    window.addEventListener("scroll", sync, true);
+    return () => {
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("scroll", sync, true);
+    };
+  }, [columnMenu, densityMenu]);
   const colCount = visible.length + (seq ? 1 : 0) + (rowSelection ? 1 : 0) + (expandable ? 1 : 0) + (rowDrag ? 1 : 0);
 
   useEffect(() => {
@@ -675,8 +710,8 @@ export function SpecTable<T extends object>({
 
   return (
     <div
-      className={cn("spec-table-root flex min-h-0 flex-col", fill && "min-h-[260px] flex-1", fullscreen && "fixed inset-0 z-[55] bg-canvas p-4", className)}
-      style={style}
+      className={cn("spec-table-root flex min-h-0 flex-col", fill && "min-h-[260px] flex-1", fullscreen && "fixed inset-0 z-[70] bg-canvas p-4", className)}
+      style={{ ...style, "--spec-row-py": `${rowPy}px` } as CSSProperties}
       data-spec-table={pageKey}
     >
       <div
@@ -688,18 +723,85 @@ export function SpecTable<T extends object>({
         )}
       >
         {toolbarLeft}
-        <div className="ml-auto flex items-center gap-1 text-[11.5px] text-muted">
-          {/* 位置固定才不用找：页面没接刷新时置灰，不许整颗按钮消失（规范 3.1 工具四件套）。 */}
+        <div className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-muted">
+          {/*
+            规范 4.2：右角常驻块顺序固定 —— 排序状态胶囊 → 共 N 条 → 工具四件套。
+            表头被滚出视口后，排序口径仍要看得见；条数不再只挂在页脚。
+          */}
+          {sort && onSortChange ? (
+            <button
+              type="button"
+              title="点击清除排序"
+              onClick={() => onSortChange(null)}
+              className="hidden items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-[11.5px] text-ink-soft transition-colors hover:border-accent hover:text-accent-strong sm:inline-flex"
+            >
+              排序：{sortTitle || sort.field}{sort.dir === "asc" ? " ↑" : " ↓"}
+              <span aria-hidden className="text-muted">×</span>
+            </button>
+          ) : null}
+          <span className="hidden tabular-nums sm:inline">共 {total} 条</span>
+          <span aria-hidden className="mx-0.5 hidden h-3.5 w-px bg-line sm:block" />
+          {/* 位置固定才不用找：页面没接刷新时置灰，不许整颗按钮消失（规范 4 工具四件套）。 */}
           {tools.includes("refresh") && (
             <Button
               size="xs"
               variant="ghost"
               aria-label="刷新数据"
+              aria-busy={refreshing || undefined}
               title={onReload ? "刷新数据" : "该列表没有可刷新的数据源"}
-              icon={<RefreshCw size={13} />}
+              icon={<RefreshCw size={13} className={refreshing ? "animate-spin" : undefined} />}
               onClick={onReload}
-              disabled={!onReload}
+              disabled={!onReload || refreshing}
             />
+          )}
+          {tools.includes("density") && (
+            // 密度是「一个图标 + 下拉」：平铺三颗按钮会占掉工具栏位置，也和列设置/全屏的图标语言不一致。
+            <div className="relative">
+              <button
+                ref={densityTriggerRef}
+                type="button"
+                aria-label={`表格密度：${densityLabel}`}
+                aria-haspopup="menu"
+                aria-expanded={densityMenu}
+                title={`表格密度：${densityLabel}`}
+                onClick={() => setDensityMenu((open) => !open)}
+                className="inline-flex h-7 items-center gap-0.5 rounded-md border border-transparent px-1 text-ink-soft transition-colors hover:bg-sunken"
+              >
+                <DensityIcon size={14} />
+                <ChevronDown size={10} className="opacity-55" />
+              </button>
+              {densityMenu && portalTarget ? createPortal(
+                <div
+                  ref={densityPanelRef}
+                  role="menu"
+                  aria-label="表格密度"
+                  style={dropdownStyle(densityTriggerRef.current, 112, 116)}
+                  className="fixed z-[58] w-28 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-float"
+                >
+                  {DENSITY_ITEMS.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={density === item.value}
+                      onClick={() => {
+                        applyDensity(item.value);
+                        setDensityMenu(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[12px] transition-colors hover:bg-sunken",
+                        density === item.value ? "text-accent-strong" : "text-ink-soft",
+                      )}
+                    >
+                      <item.icon size={13} />
+                      <span className="flex-1">{item.label}</span>
+                      {density === item.value && <Check size={12} />}
+                    </button>
+                  ))}
+                </div>,
+                portalTarget,
+              ) : null}
+            </div>
           )}
           {tools.includes("columns") && (
             <div className="relative">
@@ -712,30 +814,38 @@ export function SpecTable<T extends object>({
                 aria-controls={columnPanelId}
                 className="inline-flex h-7 select-none items-center size-7 justify-center rounded-md border border-transparent text-ink-soft transition-colors hover:bg-sunken cursor-pointer"
                 onClick={() => setColumnMenu((open) => !open)}
-              title="列设置"
+                title="列设置"
               ><Columns3 size={14} /></button>
-              {columnMenu && (
+              {columnMenu && portalTarget ? createPortal(
                 <div
                   ref={columnPanelRef}
                   id={columnPanelId}
                   role="dialog"
                   aria-label="列设置"
                   tabIndex={-1}
-                  className="absolute right-0 top-8 z-30 max-h-80 w-52 overflow-auto rounded-lg border border-line bg-surface p-2 shadow-float outline-none"
+                  style={dropdownStyle(columnTriggerRef.current, 208, 352)}
+                  className="fixed z-[58] max-h-80 w-52 overflow-auto rounded-lg border border-line bg-surface p-2 shadow-float outline-none"
                 >
                   {(() => {
-                    // 上下移按「全部列 key 顺序」换位：隐藏列也参与，避免恢复显示后跳到末尾。
-                    const keys = ranked(allColumns).map((item) => item.key);
-                    const move = (index: number, delta: number) => {
-                      const to = index + delta;
-                      if (to < 0 || to >= keys.length) return;
+                    // 规范 4：列设置只列业务列（结构列固定不出现）；至少保留一列，第一列不可隐藏。
+                    const rankedColumns = ranked(allColumns);
+                    const structural = new Set(rankedColumns.filter(({ column }) => column.hideable === false).map(({ key }) => key));
+                    const entries = rankedColumns.filter(({ key }) => !structural.has(key));
+                    const keys = rankedColumns.map((item) => item.key);
+                    const firstKey = entries[0]?.key;
+                    /** 上下移按「全部列 key 顺序」换位，跳过结构列：隐藏列也参与，避免恢复显示后跳到末尾。 */
+                    const move = (key: string, delta: -1 | 1) => {
+                      const from = keys.indexOf(key);
+                      let to = from + delta;
+                      while (to >= 0 && to < keys.length && structural.has(keys[to])) to += delta;
+                      if (from < 0 || to < 0 || to >= keys.length) return;
                       const next = [...keys];
-                      const [moved] = next.splice(index, 1);
+                      const [moved] = next.splice(from, 1);
                       next.splice(to, 0, moved);
                       applyOrder(next);
                     };
-                    return ranked(allColumns).map(({ key, column }, index) => {
-                      const locked = column.hideable === false;
+                    return entries.map(({ key, column }, index) => {
+                      const locked = key === firstKey;
                       return (
                         <div key={key} className="flex items-center gap-1 rounded px-1 py-1 text-[12px] text-ink-soft hover:bg-sunken">
                           <label className="flex min-w-0 flex-1 items-center gap-2 px-1">
@@ -743,7 +853,7 @@ export function SpecTable<T extends object>({
                               type="checkbox"
                               checked={locked || !hidden.includes(key)}
                               disabled={locked}
-                              title={locked ? "结构列始终显示" : undefined}
+                              title={locked ? "第一列固定显示（规范 4）" : undefined}
                               onChange={() => {
                                 applyHidden(hidden.includes(key) ? hidden.filter((item) => item !== key) : [...hidden, key]);
                               }}
@@ -754,14 +864,14 @@ export function SpecTable<T extends object>({
                             type="button"
                             aria-label={`上移「${typeof column.title === "string" ? column.title : key}」`}
                             disabled={index === 0}
-                            onClick={() => move(index, -1)}
+                            onClick={() => move(key, -1)}
                             className="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-30"
                           >↑</button>
                           <button
                             type="button"
                             aria-label={`下移「${typeof column.title === "string" ? column.title : key}」`}
-                            disabled={index === keys.length - 1}
-                            onClick={() => move(index, 1)}
+                            disabled={index === entries.length - 1}
+                            onClick={() => move(key, 1)}
                             className="inline-flex size-5 items-center justify-center rounded text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-30"
                           >↓</button>
                         </div>
@@ -785,55 +895,9 @@ export function SpecTable<T extends object>({
                       onClick={onSavePrefs}
                     >保存为我的默认</button>
                   )}
-                </div>
-              )}
-            </div>
-          )}
-          {tools.includes("density") && (
-            // 密度是「一个图标 + 下拉」：平铺三颗按钮会占掉工具栏位置，也和列设置/全屏的图标语言不一致。
-            <div className="relative">
-              <button
-                ref={densityTriggerRef}
-                type="button"
-                aria-label={`表格密度：${densityLabel}`}
-                aria-haspopup="menu"
-                aria-expanded={densityMenu}
-                title={`表格密度：${densityLabel}`}
-                onClick={() => setDensityMenu((open) => !open)}
-                className="inline-flex h-7 items-center gap-0.5 rounded-md border border-transparent px-1 text-ink-soft transition-colors hover:bg-sunken"
-              >
-                <DensityIcon size={14} />
-                <ChevronDown size={10} className="opacity-55" />
-              </button>
-              {densityMenu && (
-                <div
-                  ref={densityPanelRef}
-                  role="menu"
-                  aria-label="表格密度"
-                  className="absolute right-0 top-8 z-30 w-28 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-float"
-                >
-                  {DENSITY_ITEMS.map((item) => (
-                    <button
-                      key={item.value}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={density === item.value}
-                      onClick={() => {
-                        applyDensity(item.value);
-                        setDensityMenu(false);
-                      }}
-                      className={cn(
-                        "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[12px] transition-colors hover:bg-sunken",
-                        density === item.value ? "text-accent-strong" : "text-ink-soft",
-                      )}
-                    >
-                      <item.icon size={13} />
-                      <span className="flex-1">{item.label}</span>
-                      {density === item.value && <Check size={12} />}
-                    </button>
-                  ))}
-                </div>
-              )}
+                </div>,
+                portalTarget,
+              ) : null}
             </div>
           )}
           {tools.includes("fullscreen") && (
@@ -842,19 +906,8 @@ export function SpecTable<T extends object>({
         </div>
       </div>
 
-      {(activeFilters.length > 0 || (sort && onSortChange)) && (
+      {activeFilters.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 pb-2">
-          {sort && onSortChange && (
-            <button
-              type="button"
-              title="点击清除排序"
-              onClick={() => onSortChange(null)}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-[11.5px] text-ink-soft transition-colors hover:border-accent hover:text-accent-strong"
-            >
-              排序：{sortTitle || sort.field}{sort.dir === "asc" ? " ↑" : " ↓"}
-              <span aria-hidden className="text-muted">×</span>
-            </button>
-          )}
           {activeFilters.map((item) => (
             <button
               key={item.key}
@@ -866,15 +919,13 @@ export function SpecTable<T extends object>({
               {item.label}<span aria-hidden className="text-muted">×</span>
             </button>
           ))}
-          {activeFilters.length > 0 && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="rounded px-1 text-[11.5px] text-muted transition-colors hover:text-accent-strong"
-            >
-              清除全部
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="rounded px-1 text-[11.5px] text-muted transition-colors hover:text-accent-strong"
+          >
+            清除全部
+          </button>
         </div>
       )}
 
@@ -1049,7 +1100,7 @@ export function SpecTable<T extends object>({
                     return (
                       <td
                         key={key}
-                        className={cn("spec-td", rowPadding, column.ellipsis && "truncate", sticky)}
+                        className={cn("spec-td", column.ellipsis && "truncate", sticky)}
                         style={style}
                         title={column.ellipsis ? (value == null ? undefined : String(value)) : undefined}
                       >
@@ -1110,7 +1161,7 @@ export function SpecTable<T extends object>({
               {onColumnFiltersChange && filterables.has(key) ? <span className="inline-block h-[18px] w-[18px]" /> : null}
             </div>
             {rows.slice(0, 12).map(({ record }, rowIndex) => (
-              <div key={rowIndex} className={cn("spec-td", rowPadding, "w-max whitespace-nowrap")}>
+              <div key={rowIndex} className={cn("spec-td", "w-max whitespace-nowrap")}>
                 {column.render ? column.render(valueAt(record, column.dataIndex), record, rowIndex) : null}
               </div>
             ))}

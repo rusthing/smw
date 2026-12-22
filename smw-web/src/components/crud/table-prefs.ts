@@ -55,7 +55,8 @@ function normalizeWidths(value: unknown): Record<string, number> {
 
 /** 每次返回新对象，避免调用方直接改到模块级常量。 */
 export function defaultTablePrefs(): TablePrefs {
-  return { density: "small", hidden: [], order: [], widths: {} };
+  // 规范 §4：默认密度 8px（宽松档），紧凑 4px、中等 6px 由用户自己选。
+  return { density: "default", hidden: [], order: [], widths: {} };
 }
 
 /** 把任意来源（本地存储、旧版本结构）的数据收敛成合法偏好。 */

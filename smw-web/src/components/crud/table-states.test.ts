@@ -67,8 +67,39 @@ describe("CrudPage 表格骨架唯一", () => {
    */
   it("没接刷新时渲染禁用态，按钮不消失", () => {
     expect(specTable).toContain('aria-label="刷新数据"');
-    expect(specTable).toContain("disabled={!onReload}");
+    expect(specTable).toContain("disabled={!onReload || refreshing}");
     expect(specTable).not.toContain("{onReload && tools.includes(\"refresh\")");
+  });
+
+  /**
+   * 工具四件套的顺序与层级（规范 §4）：刷新 → 密度 → 列设置 → 全屏，页面不得改序；
+   * 下拉面板走 Portal 且 `z-58`，全屏 `fixed inset-0 z-[70]`。
+   */
+  it("工具四件套顺序固定，面板与全屏按规范层级", () => {
+    const refresh = specTable.indexOf('aria-label="刷新数据"');
+    const density = specTable.indexOf("aria-label={`表格密度：${densityLabel}`}");
+    const columns = specTable.indexOf('aria-label="列设置"');
+    const fullscreen = specTable.indexOf('aria-label={fullscreen ? "退出全屏" : "全屏"}');
+    expect(refresh).toBeGreaterThan(-1);
+    expect(refresh).toBeLessThan(density);
+    expect(density).toBeLessThan(columns);
+    expect(columns).toBeLessThan(fullscreen);
+    expect(specTable).toContain("createPortal");
+    expect(specTable).toContain('z-[58]');
+    expect(specTable).toContain('fixed inset-0 z-[70]');
+  });
+
+  /** 密度（规范 §4）：只改 th/td 的上下内边距，8 / 6 / 4，由 CSS 变量统一生效。 */
+  it("密度按 8/6/4 改上下内边距，表头与单元格同步", () => {
+    expect(specTable).toContain('const rowPy = density === "default" ? 8 : density === "middle" ? 6 : 4;');
+    expect(specTable).toContain('"--spec-row-py"');
+  });
+
+  /** 列设置（规范 §4）：只列业务列、第一列不可隐藏、至少保留一列。 */
+  it("列设置不列结构列，第一列不可隐藏", () => {
+    expect(specTable).toContain("const entries = rankedColumns.filter(({ key }) => !structural.has(key));");
+    expect(specTable).toContain("const locked = key === firstKey;");
+    expect(specTable).toContain("key === firstBusinessKey || !hidden.includes(key)");
   });
 
 });

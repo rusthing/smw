@@ -2,6 +2,8 @@
    只依赖主题变量，不要在应用里再复制一份。 */
 .spec-table-root {
   min-height: 0;
+  /* 密度只改上下内边距（规范 4：默认 8px、中等 6px、紧凑 4px），字号与列宽不动。 */
+  --spec-row-py: 8px;
 }
 .spec-scroll {
   scrollbar-gutter: stable;
@@ -17,18 +19,18 @@
   /* 滚动时列名行固定（固定列名行规范）：sticky 与固定列共用 top/left 两个偏移。 */
   position: sticky;
   top: 0;
-  height: 36px;
-  padding: 6px 10px;
+  padding: var(--spec-row-py) 10px;
   border-bottom: 1px solid var(--color-line);
   background: var(--color-sunken);
   color: var(--color-muted);
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
-  z-index: 3;
+  /* 普通表头 20：纵向滚动时盖住普通单元格（规范 2）。 */
+  z-index: 20;
 }
 .spec-td {
-  height: 34px;
+  padding: var(--spec-row-py) 10px;
   border-bottom: 1px solid var(--color-line);
   background: var(--color-surface);
   color: var(--color-ink-soft);
@@ -44,7 +46,8 @@
 .spec-sticky-left,
 .spec-sticky-right {
   position: sticky;
-  z-index: 2;
+  /* 固定单元格 15：横向滚动时盖住普通单元格。 */
+  z-index: 15;
   background: var(--color-surface);
   box-shadow: 1px 0 0 var(--color-line);
 }
@@ -53,7 +56,8 @@
 }
 thead .spec-sticky-left,
 thead .spec-sticky-right {
-  z-index: 5;
+  /* 固定列表头 40：必须同时高于普通表头(20)与固定单元格(15)。 */
+  z-index: 40;
   background: var(--color-sunken);
 }
 /* 表头阴影：横向滚动脏边与固定列名行之间留一条分隔，避免内容“贴”在表头下。 */
@@ -90,7 +94,7 @@ thead .spec-sticky-right {
   box-shadow: none;
 }
 .spec-scroll[data-compact-pins] .spec-table thead .spec-sticky-left {
-  z-index: 5;
+  z-index: 40;
   background: var(--color-sunken);
 }
 .spec-scroll[data-compact-pins] .spec-table .spec-sticky-right {
@@ -98,6 +102,6 @@ thead .spec-sticky-right {
   box-shadow: none;
 }
 .spec-scroll[data-compact-pins] .spec-table thead .spec-sticky-right {
-  z-index: 5;
+  z-index: 40;
   background: var(--color-sunken);
 }

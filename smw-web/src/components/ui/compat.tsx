@@ -23,7 +23,6 @@ import { DateRangePicker } from "./date-range-picker";
 import { TreeExpandControls } from "./tree-expand-controls";
 import { copyText, cn } from "@/lib/utils";
 import { Form } from "./form";
-import type { ColumnsType } from "../table-types";
 
 export { Form };
 export type { FormRule } from "./form";
@@ -955,34 +954,6 @@ export function Segmented<T extends string | number>({ value, onChange, options,
       className={cn("rounded-md px-3 py-1.5 text-[12px]", value === option.value ? "bg-surface font-medium text-accent shadow-sm" : "text-muted hover:text-ink")}>
       {option.label}
     </button>)}
-  </div>;
-}
-
-/** 试跑样本等轻量只读表；主列表统一使用 SpecTable。 */
-export function Table<T extends object>({ columns = [], dataSource = [], rowKey, size: _size, pagination: _pagination, scroll, style }: {
-  columns?: ColumnsType<T>;
-  dataSource?: T[]; rowKey?: string | ((record: T, index?: number) => string);
-  size?: string; pagination?: unknown; scroll?: { x?: number | string; y?: number | string }; style?: CSSProperties;
-}) {
-  const keyOf = (record: T, index: number) => typeof rowKey === "function" ? rowKey(record, index) : String(rowKey ? (record as Record<string, unknown>)[rowKey] : index);
-  return <div className="max-w-full overflow-auto rounded-lg border border-line" style={{ maxHeight: scroll?.y, ...style }}>
-    <table className="w-full border-collapse text-[12px]" style={{ minWidth: scroll?.x }}>
-      <thead className="sticky top-0 z-[1] bg-sunken"><tr>
-        {columns.map((column, index) => <th key={String(column.key ?? column.dataIndex ?? index)}
-          className="whitespace-nowrap border-b border-line px-2.5 py-2 text-left font-medium text-muted"
-          style={{ width: column.width }}>{column.title}</th>)}
-      </tr></thead>
-      <tbody>{dataSource.map((record, rowIndex) => <tr key={keyOf(record, rowIndex)} className="hover:bg-row-hover">
-        {columns.map((column, index) => {
-          const dataKey = Array.isArray(column.dataIndex) ? column.dataIndex[0] : column.dataIndex;
-          const value = dataKey != null ? (record as Record<string, unknown>)[String(dataKey)] : undefined;
-          return <td key={String(column.key ?? column.dataIndex ?? index)}
-            className="max-w-[320px] break-words border-b border-line/70 px-2.5 py-1.5 text-ink-soft">
-            {column.render ? column.render(value, record, rowIndex) : String(value ?? "--")}
-          </td>;
-        })}
-      </tr>)}</tbody>
-    </table>
   </div>;
 }
 

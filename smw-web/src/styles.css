@@ -1,22 +1,5 @@
 @import "tailwindcss";
 
-/* 窄容器无法同时容纳左右固定组时，固定列退回普通横向滚动；
-   表头保留 top 吸附，只取消 left/right 偏移，避免宽操作列遮住整张表。 */
-.crud-table-scroll[data-compact-pins] thead th.crud-pin-left,
-.crud-table-scroll[data-compact-pins] thead th.crud-pin-right {
-  left: auto !important;
-  right: auto !important;
-  box-shadow: none;
-}
-.crud-table-scroll[data-compact-pins] tbody td.crud-pin-left,
-.crud-table-scroll[data-compact-pins] tbody td.crud-pin-right {
-  position: static;
-  left: auto !important;
-  right: auto !important;
-  box-shadow: none;
-}
-
-
 /* ==========================================================================
    smw 状态机工作流 · 设计令牌
    一张「仪表盘纸面」：暖灰底 + 纯白面板 + 墨色文字，唯一强调色是深青。
