@@ -9,7 +9,8 @@ import { appConfig } from "@/app.config";
 import { Badge, Button, Field, Hint, Input, PageHeader, Panel, Spinner, Textarea } from "@/components/ui/primitives";
 import { useToast, useConfirm } from "@/components/ui/overlay";
 import { AvatarPicker } from "@/components/ui/user-avatar";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Eraser, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, UserCircle } from "lucide-react";
+import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
+import { ChevronDown, Eraser, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, UserCircle } from "lucide-react";
 
 interface ProfileForm {
   nickName: string;
@@ -289,28 +290,16 @@ export function ProfilePage() {
                       权限（{permUrnCount} 条 URN / {permGroups.length} 个主体）
                     </span>
                     {permGroups.length > 0 && (
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={expandAllResources}
-                          disabled={allResourcesOpen}
-                          aria-label="展开全部权限分组"
-                          title="展开全部权限分组"
-                          className="inline-flex h-6 w-6 items-center justify-center rounded text-accent transition-colors hover:bg-accent-soft disabled:cursor-default disabled:text-accent/35 disabled:hover:bg-transparent"
-                        >
-                          <ChevronsUpDown size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={collapseAllResources}
-                          disabled={allResourcesCollapsed}
-                          aria-label="收起全部权限分组"
-                          title="收起全部权限分组"
-                          className="inline-flex h-6 w-6 items-center justify-center rounded text-accent transition-colors hover:bg-accent-soft disabled:cursor-default disabled:text-accent/35 disabled:hover:bg-transparent"
-                        >
-                          <ChevronsDownUp size={13} />
-                        </button>
-                      </div>
+                      <TreeExpandControls
+                        allExpanded={allResourcesOpen}
+                        allCollapsed={allResourcesCollapsed}
+                        onExpandAll={expandAllResources}
+                        onCollapseAll={collapseAllResources}
+                        label="权限分组"
+                        dense
+                        size={13}
+                        className="shrink-0"
+                      />
                     )}
                   </div>
                   {permGroups.length === 0 ? (

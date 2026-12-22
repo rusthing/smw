@@ -206,6 +206,7 @@
   },
   "componentFiles": [
     "scripts/frontend-kit.mjs",
+    "scripts/spec-lint.mjs",
     "src/components/SpecTable.tsx",
     "src/components/crud/cells.test.ts",
     "src/components/crud/cells.tsx",
