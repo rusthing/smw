@@ -742,12 +742,17 @@ export function StatCard({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="truncate text-[11.5px] font-medium text-muted">{label}</div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className={cn("tnum text-[27px] leading-none font-semibold tracking-[-0.02em]", valueTone)}>{value}</span>
-            {denominator != null && (
-              <span className="tnum text-[14px] font-medium text-muted/60">/ {denominator}</span>
-            )}
-            {suffix ? <span className="text-[11.5px] text-muted">{suffix}</span> : null}
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            <span className={cn("tnum shrink-0 text-[27px] leading-none font-semibold tracking-[-0.02em]", valueTone)}>{value}</span>
+            {denominator != null ? (
+              // 「/ 分母 单位」作为一个 nowrap 整体：卡片被挤窄时整组一起换行，不让斜杠 / 分母 / 单位拆散
+              <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                <span className="tnum text-[14px] font-medium text-muted/60">/ {denominator}</span>
+                {suffix ? <span className="text-[11.5px] text-muted">{suffix}</span> : null}
+              </span>
+            ) : suffix ? (
+              <span className="whitespace-nowrap text-[11.5px] text-muted">{suffix}</span>
+            ) : null}
           </div>
         </div>
         {iconBadge}
