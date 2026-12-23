@@ -109,6 +109,8 @@ export interface SpecColumnFilter {
   emptyOp?: "blank" | "null";
   ignoreCase?: boolean;
   exact?: boolean;
+  /** 布尔列两个取值的中文文案（开关列用「启用 / 停用」），缺省「是 / 否」。 */
+  booleanLabels?: { on: string; off: string };
 }
 
 export type SpecColumn<T> = ColumnType<T> & {

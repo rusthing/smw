@@ -1361,19 +1361,22 @@ export function CrudPage<T extends { id: string }>({
     ellipsis: column.truncate,
     sortable: headerSortEnabled && column.sortable !== false,
     filter: (() => {
-      const declared = column.filter === true ? {} : column.filter;
       // 开关列（启用 / 显示 / 锁定）本身就是最常用的筛选维度，页面没写也要给：
-      // 两态布尔，口径固定等值，不提供「为空 / 不为空」。
-      if (!declared) {
-        if (!column.toggle) return undefined;
+      // 两态布尔，口径固定等值，不提供「为空 / 不为空」；文案优先用开关列的业务词
+      // （启用 / 停用、显示 / 隐藏），不能落回「是 / 否」。
+      if (column.toggle) {
+        const declared = column.filter && column.filter !== true ? column.filter : {};
         return {
-          required: true,
-          booleanLabels: {
+          ...declared,
+          booleanLabels: declared.booleanLabels ?? {
             on: column.toggle.labels?.on ?? "启用",
             off: column.toggle.labels?.off ?? "停用",
           },
+          required: true,
         };
       }
+      if (!column.filter) return undefined;
+      const declared = column.filter === true ? {} : column.filter;
       return {
         ...declared,
         // 表单必填即落库非空：这类列不给「为空 / 不为空」，与列筛选口径一致。
