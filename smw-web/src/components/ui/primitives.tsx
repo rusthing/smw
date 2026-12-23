@@ -687,6 +687,7 @@ export function Skeleton({ className }: { className?: string }) {
 export function StatCard({
   label,
   value,
+  denominator,
   suffix,
   icon,
   footer,
@@ -697,6 +698,8 @@ export function StatCard({
 }: {
   label: string;
   value: ReactNode;
+  /** 分母：恒为全表 / 全范围无条件总数（不随当前筛选收窄），弱化展示；不传则只显示分子。 */
+  denominator?: ReactNode;
   suffix?: ReactNode;
   icon?: ReactNode;
   footer?: ReactNode;
@@ -729,6 +732,9 @@ export function StatCard({
       </div>
       <div className="mt-2.5 flex items-baseline gap-1.5">
         <span className={cn("tnum text-[27px] leading-none font-semibold tracking-[-0.02em]", valueTone)}>{value}</span>
+        {denominator != null && (
+          <span className="tnum text-[14px] font-medium text-muted/60">/ {denominator}</span>
+        )}
         {suffix ? <span className="text-[11.5px] text-muted">{suffix}</span> : null}
       </div>
       {footer ? <div className="mt-3 text-[11px] text-muted">{footer}</div> : null}
@@ -784,35 +790,73 @@ export function StatCardRow({
     });
   };
 
-  // 收起态压缩成一行文字摘要：从各卡片的 props 取标签 / 数值 / 后缀，选中卡数值用强调色。
-  // 兼容本地包装件用 title 传标签的写法。
+  // 收起态压缩成一行文字摘要：从各卡片的 props 取标签 / 数值 / 分母 / 后缀 / 选中态 / 点击回调。
+  // 兼容本地包装件用 title 传标签的写法；可点卡收起后仍是可点快捷筛选入口，点图标才切换展开。
   const summary = Children.toArray(children)
     .filter(isValidElement)
     .map((el) => {
-      const p = el.props as { label?: ReactNode; title?: ReactNode; value?: ReactNode; suffix?: ReactNode; active?: boolean };
-      return { label: p.label ?? p.title, value: p.value, suffix: p.suffix, active: Boolean(p.active) };
+      const p = el.props as {
+        label?: ReactNode;
+        title?: ReactNode;
+        value?: ReactNode;
+        denominator?: ReactNode;
+        suffix?: ReactNode;
+        active?: boolean;
+        accent?: "default" | "success" | "warn" | "danger";
+        onPress?: () => void;
+      };
+      return {
+        label: p.label ?? p.title,
+        value: p.value,
+        denominator: p.denominator,
+        suffix: p.suffix,
+        active: Boolean(p.active),
+        accent: p.accent ?? "default",
+        onPress: typeof p.onPress === "function" ? p.onPress : undefined,
+      };
     });
 
-  const summaryText = (
-    <span className="truncate text-[11.5px] text-muted">
-      <span className="mr-2 text-muted/70">{title}</span>
-      {summary.map((item, index) => (
-        <span key={index} className="inline-flex items-baseline whitespace-nowrap">
-          {index > 0 && <span className="mx-2 text-line-strong">·</span>}
-          <span>{item.label}</span>
-          <span className={cn("tnum ml-1 font-medium", item.active ? "text-accent" : "text-ink")}>
-            {item.value}
-          </span>
-          {item.suffix ? <span className="ml-0.5 text-muted">{item.suffix}</span> : null}
-        </span>
-      ))}
-    </span>
-  );
+  const toneOf = (accent: "default" | "success" | "warn" | "danger") =>
+    ({ default: "text-ink", success: "text-success", warn: "text-warn", danger: "text-danger" })[accent];
+
+  const renderSummaryItem = (item: (typeof summary)[number], index: number) => {
+    const valueTone = item.active ? "text-accent" : toneOf(item.accent);
+    const inner = (
+      <>
+        <span>{item.label}</span>
+        <span className={cn("tnum ml-1 font-medium", valueTone)}>{item.value}</span>
+        {item.denominator != null && (
+          <span className="tnum ml-0.5 text-muted/60">/ {item.denominator}</span>
+        )}
+        {item.suffix ? <span className="ml-0.5 text-muted">{item.suffix}</span> : null}
+      </>
+    );
+    const base = "flex shrink-0 items-baseline whitespace-nowrap rounded px-1.5 py-0.5 text-[11.5px] text-muted";
+    if (item.onPress) {
+      return (
+        <button
+          key={index}
+          type="button"
+          aria-pressed={item.active}
+          onClick={item.onPress}
+          className={cn(base, "cursor-pointer transition-colors hover:bg-sunken hover:text-ink", item.active && "bg-accent-soft text-accent")}
+        >
+          {inner}
+        </button>
+      );
+    }
+    return (
+      <span key={index} className={base}>
+        {inner}
+      </span>
+    );
+  };
 
   if (collapsed) {
     return (
       <div className="mb-3 flex h-9 w-full shrink-0 items-center gap-2 rounded-[var(--radius-panel)] border border-line bg-surface px-3 shadow-[var(--shadow-panel)]">
-        <span className="min-w-0 flex-1">{summaryText}</span>
+        <span className="shrink-0 text-[11.5px] text-muted/70">{title}</span>
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">{summary.map(renderSummaryItem)}</div>
         <button
           type="button"
           onClick={toggle}

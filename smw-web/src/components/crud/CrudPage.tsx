@@ -1546,6 +1546,8 @@ export function CrudPage<T extends { id: string }>({
         />
       )}
 
+      {statCards}
+
       {tabs && tabs.options.length > 0 && (
         <TabBar
           ariaLabel={tabs.ariaLabel}
@@ -1558,8 +1560,6 @@ export function CrudPage<T extends { id: string }>({
           onChange={(value) => tabs.onSelect(value === ALL_TAB ? null : value)}
         />
       )}
-
-      {statCards}
 
       <div
         className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-4", splitLayout && "lg:flex-row lg:gap-0")}
