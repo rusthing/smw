@@ -53,6 +53,11 @@ export interface DateRangePickerProps {
   placeholder?: string;
   /** 业务自定义快捷项，排在通用「今天 / 昨天 / 近 7 天…」之上。 */
   presets?: DateRangePreset[];
+  /**
+   * 弹层挂载容器，缺省走全局 Portal。嵌套在别的弹层面板里时传外层面板节点，
+   * 让这个面板留在外层的 DOM 树里，外层判断「点击面板外」时才不会把它当外部点击关掉。
+   */
+  portalContainer?: HTMLElement | null;
 }
 
 type PanelPosition = Pick<CSSProperties, "top" | "left">;
@@ -81,6 +86,7 @@ export function DateRangePicker({
   style,
   placeholder = "全部时间",
   presets,
+  portalContainer,
 }: DateRangePickerProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -116,18 +122,29 @@ export function DateRangePicker({
     presets: index === 0 ? [...custom, ...builtinOf(group.presets)] : builtinOf(group.presets),
   }));
 
+  /** 按触发按钮当前位置算弹层坐标；按钮已不在视口内（滚出 / 宽高塌陷）返回 null。 */
+  const computePosition = (): PanelPosition | null => {
+    const node = triggerRef.current;
+    if (!node) return null;
+    const rect = node.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return null;
+    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) return null;
+    // 面板约 300px 高（两组快捷档横排 + 起止输入）：下方放不下、上方更宽裕时向上翻。
+    const height = 300;
+    const flip = rect.bottom + 6 + height > window.innerHeight && rect.top > height + 24;
+    const left = Math.max(8, Math.min(rect.left, Math.max(8, window.innerWidth - 420)));
+    return flip ? { top: Math.max(8, rect.top - 6 - height), left } : { top: rect.bottom + 6, left };
+  };
+
   const openPanel = () => {
     if (disabled) return;
     const node = triggerRef.current;
     if (!node) return;
     setDraft({ start: inputValueOf(value.start, precision), end: inputValueOf(value.end, precision) });
     setPreview(null);
-    const rect = node.getBoundingClientRect();
-    // 面板约 300px 高（两组快捷档横排 + 起止输入）：下方放不下、上方更宽裕时向上翻。
-    const height = 300;
-    const flip = rect.bottom + 6 + height > window.innerHeight && rect.top > height + 24;
-    const left = Math.min(rect.left, Math.max(8, window.innerWidth - 420));
-    setPosition(flip ? { top: Math.max(8, rect.top - 6 - height), left } : { top: rect.bottom + 6, left });
+    const next = computePosition();
+    if (!next) return;
+    setPosition(next);
     setOpen(true);
   };
 
@@ -172,17 +189,34 @@ export function DateRangePicker({
       event.stopPropagation();
       closeAndFocus();
     };
-    const onDismiss = () => setOpen(false);
+    // 滚动 / 改尺寸只让弹层重新贴住触发按钮；触发按钮真的滚出视口才收起。
+    // 不能一有滚动事件就关：点触发按钮时浏览器把它滚进视野、面板里输入框聚焦滚动等
+    // 都会产生滚动事件，弹层会「莫名其妙」瞬间消失。
+    let frame = 0;
+    const sync = () => {
+      frame = 0;
+      const next = computePosition();
+      if (!next) {
+        setOpen(false);
+        return;
+      }
+      setPosition((prev) => (prev && prev.top === next.top && prev.left === next.left ? prev : next));
+    };
+    const onViewportChange = (event: Event) => {
+      if (panelRef.current?.contains(event.target as Node)) return;
+      if (!frame) frame = window.requestAnimationFrame(sync);
+    };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("resize", onDismiss);
-    window.addEventListener("scroll", onDismiss, true);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
     return () => {
       window.clearTimeout(timer);
+      if (frame) window.cancelAnimationFrame(frame);
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("resize", onDismiss);
-      window.removeEventListener("scroll", onDismiss, true);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
     };
   }, [open]);
 
@@ -374,7 +408,7 @@ export function DateRangePicker({
               </div>
             </div>
           </div>,
-          overlayPortalTarget(),
+          portalContainer ?? overlayPortalTarget(),
         )}
     </>
   );

@@ -1348,6 +1348,11 @@ export function CrudPage<T extends { id: string }>({
     title: column.label,
     hideable: fixed !== "right",
     fixed,
+    // 列类型与开关标记必须透传给 SpecTable：列筛选靠 `type` 决定控件
+    // （时间列走日期区间、数字列走范围、布尔列走三态），靠 `toggle` 把没写 type 的
+    // 开关列认成布尔列。漏传会让这些列全退化成「包含」文本框。
+    type: column.type,
+    toggle: column.toggle,
     align: column.align ?? (column.type === "number" ? "right" : undefined),
     className: column.className,
     width: column.width,

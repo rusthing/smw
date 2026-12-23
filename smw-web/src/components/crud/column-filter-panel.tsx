@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ListFilter, Search, X } from "lucide-react";
@@ -21,7 +21,9 @@ import type {
  * 交互（与表格工具、时间范围选择器保持同一语汇）：
  * - 漏斗图标常显但低对比，与未激活的排序箭头一致；有值时变强调色并带一个小圆点；
  * - 点开走 Portal（表头在横向滚动容器里，原地展开会被裁掉），层级 `z-58`：
- *   在固定表头之上、Modal 之下；Esc / 面板外 / 页面滚动都会收起；
+ *   在固定表头之上、Modal 之下；Esc / 面板外收起；页面或表格滚动时面板跟着触发按钮走，
+ *   只有触发按钮被滚出视口才收起——不能一有滚动事件就关，否则点漏斗时浏览器把按钮
+ *   滚进视野（或筛选后列表回滚）产生的滚动事件会把刚打开的面板瞬间关掉；
  * - 顶部三档「按值 / 为空 / 不为空」：空值是一等条件，不是输入框里的一种特例；
  *   枚举列把空值收进同一个选项清单（「（为空）」一项 + 全选 / 清空），
  *   因为枚举的值本来就是从列表里挑，多一排档位反而多一次点击；
@@ -133,11 +135,14 @@ function DateBody({
   label,
   value,
   onChange,
+  portalContainer,
 }: {
   resolved: ResolvedColumnFilter;
   label: string;
   value: ColumnFilterValue | undefined;
   onChange: (value: ColumnFilterValue | undefined) => void;
+  /** 外层筛选面板的 DOM 节点：日期弹层挂在它里面，点日期面板才不算「点了面板外部」。 */
+  portalContainer?: HTMLElement | null;
 }) {
   const range: DateRangeValue = value?.kind === "date" ? value.range : {};
   return (
@@ -147,6 +152,7 @@ function DateBody({
         onChange={(next) => onChange({ kind: "date", range: next })}
         precision={resolved.precision}
         label={label}
+        portalContainer={portalContainer}
         className="w-full"
       />
       <PanelHint>选完即生效；只选一端表示「该时刻之后 / 之前」。</PanelHint>
@@ -393,6 +399,7 @@ export function ColumnFilterTrigger({
   const resolved = resolveColumnFilter(column, { requiredFields });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<PanelPosition | null>(null);
   const active = isColumnFilterActive(value);
@@ -403,21 +410,34 @@ export function ColumnFilterTrigger({
     triggerRef.current?.focus({ preventScroll: true });
   };
 
-  const openPanel = () => {
+  /** 按触发按钮当前的位置算面板坐标；按钮不在视口内（宽高塌陷或已滚出视口）返回 null。 */
+  const computePosition = (): PanelPosition | null => {
     const node = triggerRef.current;
-    if (!node) return;
+    if (!node) return null;
     const rect = node.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return null;
+    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) return null;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - PANEL_WIDTH - 8));
     const below = rect.bottom + 6;
     // 面板高度按 260 估：下方放不下且上方更宽裕就向上翻。
     const flip = below + 260 > window.innerHeight && rect.top > 300;
-    setPosition(
-      flip
-        ? { left, bottom: Math.max(8, window.innerHeight - rect.top + 6) }
-        : { left, top: below },
-    );
+    return flip
+      ? { left, bottom: Math.max(8, window.innerHeight - rect.top + 6) }
+      : { left, top: below };
+  };
+
+  const openPanel = () => {
+    const next = computePosition();
+    if (!next) return;
+    setPosition(next);
     setOpen(true);
   };
+
+  // 稳定引用：内联回调每次渲染都会先 null 再 node，setPanelEl 会把组件带进无限重渲染。
+  const setPanelNode = useCallback((node: HTMLDivElement | null) => {
+    panelRef.current = node;
+    setPanelEl(node);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -436,19 +456,34 @@ export function ColumnFilterTrigger({
       event.stopPropagation();
       closeAndFocus();
     };
-    const onDismiss = (event: Event) => {
+    // 滚动 / 改尺寸只重新贴住触发按钮（包括点漏斗时浏览器把按钮滚进视野、筛选后列表回滚
+    // 这类不是用户主动关面板的滚动）；触发按钮真的滚出视口才收起。
+    let frame = 0;
+    const sync = () => {
+      frame = 0;
+      const next = computePosition();
+      if (!next) {
+        setOpen(false);
+        return;
+      }
+      setPosition((prev) =>
+        prev && prev.left === next.left && prev.top === next.top && prev.bottom === next.bottom ? prev : next,
+      );
+    };
+    const onViewportChange = (event: Event) => {
       if (inside(event.target)) return;
-      setOpen(false);
+      if (!frame) frame = window.requestAnimationFrame(sync);
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("resize", onDismiss);
-    window.addEventListener("scroll", onDismiss, true);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
     return () => {
+      if (frame) window.cancelAnimationFrame(frame);
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("resize", onDismiss);
-      window.removeEventListener("scroll", onDismiss, true);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
     };
   }, [open]);
 
@@ -501,7 +536,7 @@ export function ColumnFilterTrigger({
         position &&
         createPortal(
           <div
-            ref={panelRef}
+            ref={setPanelNode}
             role="dialog"
             aria-label={`按「${label}」筛选`}
             tabIndex={-1}
@@ -542,7 +577,13 @@ export function ColumnFilterTrigger({
               <NumberBody label={label} value={value} onChange={onChange} />
             )}
             {mode === "value" && resolved.kind === "date" && (
-              <DateBody resolved={resolved} label={label} value={value} onChange={onChange} />
+              <DateBody
+                resolved={resolved}
+                label={label}
+                value={value}
+                onChange={onChange}
+                portalContainer={panelEl}
+              />
             )}
             {mode === "value" && resolved.kind === "boolean" && (
               <BooleanBody label={label} value={value} onChange={onChange} labels={resolved.booleanLabels} />
