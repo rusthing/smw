@@ -838,7 +838,11 @@ export function StatCardRow({
           key={index}
           type="button"
           aria-pressed={item.active}
-          onClick={item.onPress}
+          onClick={(event) => {
+            // 阻止冒泡到摘要条：点统计项只走快捷筛选，不触发条上的展开。
+            event.stopPropagation();
+            item.onPress?.();
+          }}
           className={cn(base, "cursor-pointer transition-colors hover:bg-sunken hover:text-ink", item.active && "bg-accent-soft text-accent")}
         >
           {inner}
@@ -854,12 +858,18 @@ export function StatCardRow({
 
   if (collapsed) {
     return (
-      <div className="mb-3 flex h-9 w-full shrink-0 items-center gap-2 rounded-[var(--radius-panel)] border border-line bg-surface px-3 shadow-[var(--shadow-panel)]">
+      <div
+        onClick={toggle}
+        className="mb-3 flex h-9 w-full shrink-0 cursor-pointer items-center gap-2 rounded-[var(--radius-panel)] border border-line bg-surface px-3 shadow-[var(--shadow-panel)]"
+      >
         <span className="shrink-0 text-[11.5px] text-muted/70">{title}</span>
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">{summary.map(renderSummaryItem)}</div>
         <button
           type="button"
-          onClick={toggle}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggle();
+          }}
           aria-expanded={false}
           title="展开统计卡片"
           aria-label="展开统计卡片"
