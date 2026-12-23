@@ -246,6 +246,8 @@ interface CrudPageProps<T extends { id: string }> {
    * 供页面统计卡逐桶 count 与列表同源叠加；不含分页、排序。
    */
   onStatFiltersChange?: (query: PageQuery) => void;
+  /** 左侧分组栏当前收窄条件变化时回传（供统计卡分母按范围收窄计算）。 */
+  onScopeChange?: (query: PageQuery) => void;
   /** 表格与分页之下的详情/联动区域；不影响其他页面布局。 */
   footerPanel?: ReactNode;
   /** 新建表单的额外预填值（如当前 tab 选中的应用），优先级低于行内「添加子级」带来的预填。 */
@@ -435,6 +437,7 @@ export function CrudPage<T extends { id: string }>({
   statCards,
   onResetFilters,
   onStatFiltersChange,
+  onScopeChange,
   footerPanel,
   createDefaults,
   treeDefaultCollapsed = true,
@@ -569,6 +572,10 @@ export function CrudPage<T extends { id: string }>({
       ? scope.queryFor?.(effectiveScope) ?? { [scope.param]: effectiveScope }
       : {};
   const scopeKey = JSON.stringify(scopeParams);
+  useEffect(() => {
+    onScopeChange?.(scopeParams);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
 
   /** 当前活跃筛选条件（供统计卡逐桶 count 与列表同源叠加；不含分页 / 排序）。 */
   const statFilters = useMemo<PageQuery>(

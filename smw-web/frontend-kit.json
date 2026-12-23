@@ -1,5 +1,5 @@
 {
-  "version": "1.1.26",
+  "version": "1.1.27",
   "master": "adm-rs/adm-web",
   "scopeClassSuffix": "-federated",
   "packageManager": "pnpm@12.14.0",
@@ -46,6 +46,7 @@
     "src/components/crud/column-filter.ts",
     "src/components/crud/column-sort.test.ts",
     "src/components/crud/column-sort.ts",
+    "src/components/crud/crud-stats.tsx",
     "src/components/crud/fields.test.ts",
     "src/components/crud/fields.ts",
     "src/components/crud/filters.test.ts",
@@ -215,6 +216,7 @@
     "src/components/crud/column-filter.ts",
     "src/components/crud/column-sort.test.ts",
     "src/components/crud/column-sort.ts",
+    "src/components/crud/crud-stats.tsx",
     "src/components/crud/fields.test.ts",
     "src/components/crud/fields.ts",
     "src/components/crud/filters.test.ts",
