@@ -131,5 +131,7 @@ export function useCrudStatCards({
     onResetFilters: () => setBucketKey(null),
     bucketKey,
     setBucketKey,
+    /** 是否有选中桶（传给 CrudPage.extraFilterActive）。 */
+    extraFilterActive: bucketKey !== null,
   };
 }

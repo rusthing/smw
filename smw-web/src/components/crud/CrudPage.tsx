@@ -241,6 +241,8 @@ interface CrudPageProps<T extends { id: string }> {
   statCards?: ReactNode;
   /** 条件区「重置」触发时回调：页面借此一并清空统计卡选中桶等外部筛选态。 */
   onResetFilters?: () => void;
+  /** 外部筛选（如统计卡选中桶）是否生效：影响重置按钮可用态与空态文案。 */
+  extraFilterActive?: boolean;
   /**
    * 当前活跃筛选条件（页面外部收窄 / 关键字 / 条件行 / 表头列筛选 / 分组栏）变化时回传，
    * 供页面统计卡逐桶 count 与列表同源叠加；不含分页、排序。
@@ -436,6 +438,7 @@ export function CrudPage<T extends { id: string }>({
   filterBarExtra,
   statCards,
   onResetFilters,
+  extraFilterActive,
   onStatFiltersChange,
   onScopeChange,
   footerPanel,
@@ -693,6 +696,8 @@ export function CrudPage<T extends { id: string }>({
     Boolean(appliedKeyword) ||
     hasActiveFilterValues(filters, filterValues) ||
     hasActiveColumnFilters(columns, columnFilters);
+  /** 含外部筛选（统计卡选中桶）的「条件区是否可重置」口径。 */
+  const canResetFilters = hasActiveFilters || Boolean(extraFilterActive);
 
 
   // tab / 左侧面板等外部收窄（extraQuery）变化时回到第一页，避免停在旧范围的越界页码上。
@@ -1505,7 +1510,7 @@ export function CrudPage<T extends { id: string }>({
 
         {/* 重置常驻在条件行末尾：位置固定，才不用每次去找；没有条件时置灰。 */}
         <ResetFiltersButton
-          disabled={!hasActiveFilters}
+          disabled={!canResetFilters}
           onReset={() => {
             clearKeyword();
             clearFilters();
@@ -1703,7 +1708,7 @@ export function CrudPage<T extends { id: string }>({
                 <ErrorBlock title="列表加载失败" error={query.error} onRetry={() => void query.refetch()} />
               ) : (
                 <EmptyState
-                  title={hasActiveFilters || activeScopeLabel ? "没有匹配的记录" : "暂无数据"}
+                  title={canResetFilters || activeScopeLabel ? "没有匹配的记录" : "暂无数据"}
                   description={
                     hasActiveFilters
                       ? [
