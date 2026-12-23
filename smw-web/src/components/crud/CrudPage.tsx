@@ -234,6 +234,13 @@ interface CrudPageProps<T extends { id: string }> {
   onRowSelect?: (row: T | null) => void;
   /** 筛选行末尾的业务扩展控件（如领域/组织/用户选择器）。 */
   filterBarExtra?: ReactNode;
+  /**
+   * 表格上方的统计卡片行：由页面包好母版 `StatCardRow` 传入（可收起、可点联动）。
+   * 渲染在页头 / 顶部 tab 之下、表格主体之上；不传则不占位。
+   */
+  statCards?: ReactNode;
+  /** 条件区「重置」触发时回调：页面借此一并清空统计卡选中桶等外部筛选态。 */
+  onResetFilters?: () => void;
   /** 表格与分页之下的详情/联动区域；不影响其他页面布局。 */
   footerPanel?: ReactNode;
   /** 新建表单的额外预填值（如当前 tab 选中的应用），优先级低于行内「添加子级」带来的预填。 */
@@ -420,6 +427,8 @@ export function CrudPage<T extends { id: string }>({
   selectedRowId,
   onRowSelect,
   filterBarExtra,
+  statCards,
+  onResetFilters,
   footerPanel,
   createDefaults,
   treeDefaultCollapsed = true,
@@ -1460,6 +1469,7 @@ export function CrudPage<T extends { id: string }>({
           onReset={() => {
             clearKeyword();
             clearFilters();
+            onResetFilters?.();
           }}
         />
       </div>
@@ -1524,6 +1534,8 @@ export function CrudPage<T extends { id: string }>({
           onChange={(value) => tabs.onSelect(value === ALL_TAB ? null : value)}
         />
       )}
+
+      {statCards}
 
       <div
         className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-4", splitLayout && "lg:flex-row lg:gap-0")}

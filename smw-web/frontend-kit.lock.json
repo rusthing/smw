@@ -1,5 +1,5 @@
 {
-  "version": "1.1.15",
+  "version": "1.1.16",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -11,7 +11,7 @@
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
     "src/components/SpecTable.tsx": "07086147b1c370f432397c6d7a1f2319a9acbee5e26373f94d6445662ed9cde2",
-    "src/components/crud/CrudPage.tsx": "36c6f4ef2a69cf5cd9e935ee5864f74a5581c37f5347618b38274af421b3d64b",
+    "src/components/crud/CrudPage.tsx": "dc356280bb754e50a3a2a61a2437966d4ec2d801021028cd4dfb2ad098a2fac7",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
     "src/components/crud/column-filter-panel.tsx": "8bd79d36c86bf7304c7afc7ec589634321a199243dba1429d74e69ccad97558c",
@@ -78,7 +78,7 @@
     "src/lib/avatar.ts": "00277ccb05aa06490d1855d184d2036e822968b57238a326c137dec8c921ea54",
     "src/lib/color.test.ts": "3f36487359e226fa86ed500e904bca10d5d32be1a4d4c17f076a44916d199f9e",
     "src/lib/color.ts": "9b5ba7e9ee24659cc0aff2e8009e50a849513bc5c3a696e99f23a30b81f76c10",
-    "src/lib/crud-api.ts": "814479502e860f052b61ad398f3ba4b201612dbd25c21a1d5f7a1e44445c4523",
+    "src/lib/crud-api.ts": "488cb38e4d9d0207309280b2082435bbc3449718037e628345260862d03d7627",
     "src/lib/date-range.test.ts": "4c782cdaf958e558823a00079072a5a432c4667fbe160f48a32b4a86664b22ad",
     "src/lib/date-range.ts": "33351469bb25b8450d568655b5074c58631691109233a7e921a84945d7169954",
     "src/lib/dayjs.test.ts": "7913047fe279bf8d92367b65c0509a8093db09b5e523eb6e1c295f536a373687",

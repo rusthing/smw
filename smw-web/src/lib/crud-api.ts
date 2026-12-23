@@ -15,6 +15,8 @@ export interface CrudApi<T> {
   /** `{prefix}/search/list`，一次返回全部命中行，供树表使用。 */
   searchList: (query?: PageQuery) => Promise<T[]>;
   list: (query?: PageQuery) => Promise<T[]>;
+  /** `{prefix}/count`，按与列表一致的查询条件统计命中数（服务端计数，数字与列表同源）。 */
+  count: (query?: PageQuery) => Promise<number>;
   get: (id: string) => Promise<T | undefined>;
   add: (body: Record<string, unknown>) => Promise<T | undefined>;
   modify: (body: Record<string, unknown>) => Promise<unknown>;
@@ -40,6 +42,11 @@ export function crudApi<T>(prefix: string): CrudApi<T> {
     searchList: async (query) =>
       (await request<T[]>(`${prefix}/search/list${toQueryString(query)}`)) ?? [],
     list: async (query) => (await request<T[]>(`${prefix}/list${toQueryString(query)}`)) ?? [],
+    count: async (query) => {
+      const extra = await request<string | number>(`${prefix}/count${toQueryString(query)}`);
+      const n = Number(extra ?? 0);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    },
     get: (id) => request<T>(`${prefix}/${encodeURIComponent(id)}`),
     add: (body) => request<T>(`${prefix}`, { method: "POST", body }),
     modify: (body) => request(`${prefix}`, { method: "PUT", body }),
