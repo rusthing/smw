@@ -15,7 +15,15 @@ export interface CrudApi<T> {
   /** `{prefix}/search/list`，一次返回全部命中行，供树表使用。 */
   searchList: (query?: PageQuery) => Promise<T[]>;
   list: (query?: PageQuery) => Promise<T[]>;
-  /** `{prefix}/count`，按与列表一致的查询条件统计命中数（服务端计数，数字与列表同源）。 */
+  /**
+   * 按与列表一致的检索条件统计命中数（服务端计数，数字与列表同源）。
+   *
+   * 走 `{prefix}/search/page`（`_size=1` 取 `total`），不走 `{prefix}/count`：
+   * 框架生成的 `/count` 基于 QueryDto，只认 DTO 声明字段的等值条件，不解析
+   * Bean Searcher 动态条件（`字段-op` / `字段-0` 多值、`id-op=il` 等），
+   * 领域/组织收窄与列筛选在 `/count` 上会整条丢失、数字恒为全量；
+   * `/search/page` 与列表是同一接口、同一套条件解析，`total` 天然与列表一致。
+   */
   count: (query?: PageQuery) => Promise<number>;
   get: (id: string) => Promise<T | undefined>;
   add: (body: Record<string, unknown>) => Promise<T | undefined>;
@@ -43,8 +51,10 @@ export function crudApi<T>(prefix: string): CrudApi<T> {
       (await request<T[]>(`${prefix}/search/list${toQueryString(query)}`)) ?? [],
     list: async (query) => (await request<T[]>(`${prefix}/list${toQueryString(query)}`)) ?? [],
     count: async (query) => {
-      const extra = await request<string | number>(`${prefix}/count${toQueryString(query)}`);
-      const n = Number(extra ?? 0);
+      const data = await request<PageRx<T>>(
+        `${prefix}/search/page${toQueryString({ ...query, _page: 1, _size: 1 })}`,
+      );
+      const n = Number(data?.total ?? 0);
       return Number.isFinite(n) && n > 0 ? n : 0;
     },
     get: (id) => request<T>(`${prefix}/${encodeURIComponent(id)}`),

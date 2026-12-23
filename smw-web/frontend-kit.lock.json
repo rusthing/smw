@@ -1,5 +1,5 @@
 {
-  "version": "1.1.20",
+  "version": "1.1.21",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -78,7 +78,7 @@
     "src/lib/avatar.ts": "00277ccb05aa06490d1855d184d2036e822968b57238a326c137dec8c921ea54",
     "src/lib/color.test.ts": "3f36487359e226fa86ed500e904bca10d5d32be1a4d4c17f076a44916d199f9e",
     "src/lib/color.ts": "9b5ba7e9ee24659cc0aff2e8009e50a849513bc5c3a696e99f23a30b81f76c10",
-    "src/lib/crud-api.ts": "488cb38e4d9d0207309280b2082435bbc3449718037e628345260862d03d7627",
+    "src/lib/crud-api.ts": "adde40cb9ba4abaa2fdf293d1c198a577c729e7bec027e9bf142156ff3c394c9",
     "src/lib/date-range.test.ts": "4c782cdaf958e558823a00079072a5a432c4667fbe160f48a32b4a86664b22ad",
     "src/lib/date-range.ts": "33351469bb25b8450d568655b5074c58631691109233a7e921a84945d7169954",
     "src/lib/dayjs.test.ts": "7913047fe279bf8d92367b65c0509a8093db09b5e523eb6e1c295f536a373687",
