@@ -241,6 +241,11 @@ interface CrudPageProps<T extends { id: string }> {
   statCards?: ReactNode;
   /** 条件区「重置」触发时回调：页面借此一并清空统计卡选中桶等外部筛选态。 */
   onResetFilters?: () => void;
+  /**
+   * 当前活跃筛选条件（关键字 / 条件行 / 表头列筛选 / 分组栏）变化时回传，
+   * 供页面统计卡逐桶 count 与列表同源叠加；不含分页、排序与页面外部 `extraQuery`。
+   */
+  onStatFiltersChange?: (query: PageQuery) => void;
   /** 表格与分页之下的详情/联动区域；不影响其他页面布局。 */
   footerPanel?: ReactNode;
   /** 新建表单的额外预填值（如当前 tab 选中的应用），优先级低于行内「添加子级」带来的预填。 */
@@ -429,6 +434,7 @@ export function CrudPage<T extends { id: string }>({
   filterBarExtra,
   statCards,
   onResetFilters,
+  onStatFiltersChange,
   footerPanel,
   createDefaults,
   treeDefaultCollapsed = true,
@@ -563,6 +569,23 @@ export function CrudPage<T extends { id: string }>({
       ? scope.queryFor?.(effectiveScope) ?? { [scope.param]: effectiveScope }
       : {};
   const scopeKey = JSON.stringify(scopeParams);
+
+  /** 当前活跃筛选条件（供统计卡逐桶 count 与列表同源叠加；不含分页 / 排序 / 外部 extraQuery）。 */
+  const statFilters = useMemo<PageQuery>(
+    () => ({
+      [keywordName]: appliedKeyword || undefined,
+      ...filterParams,
+      ...columnFilterParams,
+      ...scopeParams,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [keywordName, appliedKeyword, filterKey, columnFilterKey, scopeKey],
+  );
+  const statFiltersKey = JSON.stringify(statFilters);
+  useEffect(() => {
+    onStatFiltersChange?.(statFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statFiltersKey]);
 
   const cancelKeywordTimer = () => {
     if (keywordTimerRef.current !== null) {
@@ -1320,6 +1343,7 @@ export function CrudPage<T extends { id: string }>({
   /** 业务列 → SpecColumn：固定、宽度、对齐、排序、列筛选与单元格渲染一次映射完。 */
   const toSpecColumn = (column: CrudColumn<T>, fixed?: "left" | "right"): SpecColumn<T> => ({
     key: column.key,
+    dataIndex: column.sortKey ?? column.key,
     title: column.label,
     hideable: fixed !== "right",
     fixed,
@@ -1559,7 +1583,7 @@ export function CrudPage<T extends { id: string }>({
         )}
         {sidePanel && (
           <>
-            <div className="flex min-h-0 flex-col lg:w-[var(--side-w)] lg:shrink-0">{sidePanel}</div>
+            <div className="flex min-h-0 h-full flex-col lg:w-[var(--side-w)] lg:shrink-0">{sidePanel}</div>
             <ResizeHandle
               className="lg:mx-2"
               label="调整详情栏宽度"

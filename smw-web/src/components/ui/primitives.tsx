@@ -16,9 +16,10 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Copy,
+  Eraser,
   Loader2,
-  RotateCcw,
   Search,
   X,
 } from "lucide-react";
@@ -792,47 +793,53 @@ export function StatCardRow({
       return { label: p.label ?? p.title, value: p.value, suffix: p.suffix, active: Boolean(p.active) };
     });
 
+  const summaryText = (
+    <span className="truncate text-[11.5px] text-muted">
+      <span className="mr-2 text-muted/70">{title}</span>
+      {summary.map((item, index) => (
+        <span key={index} className="inline-flex items-baseline whitespace-nowrap">
+          {index > 0 && <span className="mx-2 text-line-strong">·</span>}
+          <span>{item.label}</span>
+          <span className={cn("tnum ml-1 font-medium", item.active ? "text-accent" : "text-ink")}>
+            {item.value}
+          </span>
+          {item.suffix ? <span className="ml-0.5 text-muted">{item.suffix}</span> : null}
+        </span>
+      ))}
+    </span>
+  );
+
   if (collapsed) {
     return (
-      <button
-        type="button"
-        onClick={toggle}
-        aria-expanded={false}
-        title="展开统计卡片"
-        className="mb-3 flex h-9 w-full shrink-0 items-center gap-2 rounded-[var(--radius-panel)] border border-line bg-surface px-3 text-left shadow-[var(--shadow-panel)] transition-colors hover:border-accent/40"
-      >
-        <ChevronRight className="size-3.5 shrink-0 text-muted" />
-        <span className="truncate text-[11.5px] text-muted">
-          <span className="mr-2 text-muted/70">{title}</span>
-          {summary.map((item, index) => (
-            <span key={index} className="inline-flex items-baseline whitespace-nowrap">
-              {index > 0 && <span className="mx-2 text-line-strong">·</span>}
-              <span>{item.label}</span>
-              <span className={cn("tnum ml-1 font-medium", item.active ? "text-accent" : "text-ink")}>
-                {item.value}
-              </span>
-              {item.suffix ? <span className="ml-0.5 text-muted">{item.suffix}</span> : null}
-            </span>
-          ))}
-        </span>
-      </button>
+      <div className="mb-3 flex h-9 w-full shrink-0 items-center gap-2 rounded-[var(--radius-panel)] border border-line bg-surface px-3 shadow-[var(--shadow-panel)]">
+        <span className="min-w-0 flex-1">{summaryText}</span>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={false}
+          title="展开统计卡片"
+          aria-label="展开统计卡片"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-sunken hover:text-ink"
+        >
+          <ChevronDown className="size-4" />
+        </button>
+      </div>
     );
   }
 
   return (
-    <div className="mb-4 shrink-0">
-      <div className="mb-2 flex items-center justify-end">
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={true}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11.5px] text-muted transition-colors hover:text-ink"
-        >
-          <ChevronDown className="size-3.5" />
-          <span>收起</span>
-        </button>
-      </div>
-      <div className={cn("grid gap-3", cols)}>{children}</div>
+    <div className="mb-4 flex shrink-0 items-stretch gap-3">
+      <div className={cn("grid min-w-0 flex-1 gap-3", cols)}>{children}</div>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={true}
+        title="收起统计卡片"
+        aria-label="收起统计卡片"
+        className="flex w-9 shrink-0 items-center justify-center self-stretch rounded-[var(--radius-panel)] border border-line bg-surface text-muted transition-colors hover:border-accent/40 hover:text-ink"
+      >
+        <ChevronUp className="size-4" />
+      </button>
     </div>
   );
 }
@@ -918,7 +925,7 @@ export function ResetFiltersButton({
         className,
       )}
     >
-      <RotateCcw className="size-3.5" />
+      <Eraser className="size-3.5" />
     </button>
   );
 }

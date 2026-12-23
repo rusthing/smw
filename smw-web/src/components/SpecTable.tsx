@@ -745,8 +745,7 @@ export function SpecTable<T extends object>({
               <span aria-hidden className="text-muted">×</span>
             </button>
           ) : null}
-          <span className="hidden tabular-nums sm:inline">共 {total} 条</span>
-          <span aria-hidden className="mx-0.5 hidden h-3.5 w-px bg-line sm:block" />
+          {/* 总数只在左下角分页栏展示（规范 4.2），工具栏右侧不再重复放「共 N 条」。 */}
           {/* 位置固定才不用找：页面没接刷新时置灰，不许整颗按钮消失（规范 4 工具四件套）。 */}
           {tools.includes("refresh") && (
             <Button
