@@ -1,5 +1,5 @@
 {
-  "version": "1.1.21",
+  "version": "1.1.22",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -23,9 +23,9 @@
     "src/components/crud/fields.ts": "14f7433b6d696a9c2d3af81cb3c213081e2f3c88d649063519efd5f7eb98d0d1",
     "src/components/crud/filters.test.ts": "3832b10017a0aec66e983d55a5a3c955b69f54a3ba8fb0d1b5f1bd7d36aa5fcf",
     "src/components/crud/filters.ts": "4aefc19bc47c94dc8fd37a71fac2e8cf1394f8eb5c244667ce4bd0722f82a1a7",
-    "src/components/crud/scope-panel.tsx": "cd5030c34cc2fb6dd6a1fbb1779cc464841abb617d34296a096870fbafd7e95b",
+    "src/components/crud/scope-panel.tsx": "77c40a307a9abc01fe7b70f923c241b9c073520af16ec5d1b7cbec85b3fb4d41",
     "src/components/crud/scope.test.ts": "ff2bd1f95c52b568e12586708cc954b361e14d843aad2a55c1a60a7229526828",
-    "src/components/crud/scope.ts": "1c9d940ba803f0a2ce0281f1c911373f90f0aa1ffa2fac04effdbba0b3ade385",
+    "src/components/crud/scope.ts": "b17217a3706df47804fdf85b9f88469550b08845b1bcd9d44514aee4ac3f6b1d",
     "src/components/crud/sort.test.ts": "05ea411852eb108c76e0f4ad689873e5eeb56b5ecf550c30f69e679049278a11",
     "src/components/crud/sort.ts": "b832ce166fe4995eb2e6a986c6bffa7f988c68e4d82de9173e15d4c888a0bfa6",
     "src/components/crud/table-prefs.test.ts": "65d5d9d2dd499e41297bd2be726ad878478782d67307b626141f42f1409ef8fc",
@@ -59,7 +59,7 @@
     "src/components/ui/form.test.tsx": "76277a7d95894ae59438f46dc86723e1251de6308577256b82eb2ab4c5f41da9",
     "src/components/ui/form.tsx": "ed577804a04fc6859e10b1631adc9016e0e6ec36285bf5847c9929fd2c0f1cbd",
     "src/components/ui/overlay.tsx": "2bbb9eda4ad39c328dc09faae83976b27a74cab65578cfc80f424fad62ced798",
-    "src/components/ui/primitives.tsx": "51e73c89857c50c699d49993f44177042fa5e4e99d107b227400ecf5a754531a",
+    "src/components/ui/primitives.tsx": "8f67e488b60645a9e4d5102dd3cd90af4907db07e8752e666caed6b3b0d1fea2",
     "src/components/ui/row-actions-menu.tsx": "87b1392cbd766595e5614758ad1b0eda627a323384d666b8869bcc5c458cd641",
     "src/components/ui/status-tag.test.tsx": "3c28060636641d5db804acb2235ba9cc54fd036f5193c235360d1c51072c849c",
     "src/components/ui/status-tag.tsx": "0b19d74903cafe04d8ebb1d1f87008cc1130a8c8d869563771edf3540ec66986",

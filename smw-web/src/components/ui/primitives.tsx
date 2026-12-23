@@ -716,26 +716,48 @@ export function StatCard({
     warn: "text-warn",
     danger: "text-danger",
   }[accent];
+  // 图标徽章：大号彩色圆角方块，按主色（默认蓝 / 成功绿 / 警示橙 / 危险红）浅底深图标；
+  // 内嵌 svg 一律放大到 24px（覆盖各页传入的 14~16px size，保证整站统计卡观感统一）。
+  const iconTone = {
+    default: "bg-accent-soft text-accent ring-accent/15",
+    success: "bg-success-soft text-success ring-success/25",
+    warn: "bg-warn-soft text-warn ring-warn/25",
+    danger: "bg-danger-soft text-danger ring-danger/25",
+  }[accent];
   const clickable = typeof onPress === "function";
   const cardClass = cn(
-    "flex flex-col justify-between rounded-[var(--radius-panel)] border px-4 py-3.5 shadow-[var(--shadow-panel)] text-left",
+    "flex flex-col justify-between gap-0 rounded-[var(--radius-panel)] border px-4 py-3.5 shadow-[var(--shadow-panel)] text-left",
     active ? "border-accent/60 bg-accent-soft" : "border-line bg-surface",
     clickable && !active && "cursor-pointer hover:border-accent/40 hover:bg-sunken",
     clickable && "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent/50",
     className,
   );
+  const iconBadge = icon ? (
+    <span
+      aria-hidden
+      className={cn(
+        "flex size-12 shrink-0 items-center justify-center rounded-2xl ring-1 ring-inset transition-shadow [&_svg]:size-6",
+        iconTone,
+        active && "shadow-[0_0_0_2px_var(--color-accent)]",
+      )}
+    >
+      {icon}
+    </span>
+  ) : null;
   const body = (
     <>
-      <div className="flex items-start justify-between gap-2">
-        <span className="text-[11.5px] font-medium text-muted">{label}</span>
-        {icon ? <span className="text-muted/70">{icon}</span> : null}
-      </div>
-      <div className="mt-2.5 flex items-baseline gap-1.5">
-        <span className={cn("tnum text-[27px] leading-none font-semibold tracking-[-0.02em]", valueTone)}>{value}</span>
-        {denominator != null && (
-          <span className="tnum text-[14px] font-medium text-muted/60">/ {denominator}</span>
-        )}
-        {suffix ? <span className="text-[11.5px] text-muted">{suffix}</span> : null}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[11.5px] font-medium text-muted">{label}</div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className={cn("tnum text-[27px] leading-none font-semibold tracking-[-0.02em]", valueTone)}>{value}</span>
+            {denominator != null && (
+              <span className="tnum text-[14px] font-medium text-muted/60">/ {denominator}</span>
+            )}
+            {suffix ? <span className="text-[11.5px] text-muted">{suffix}</span> : null}
+          </div>
+        </div>
+        {iconBadge}
       </div>
       {footer ? <div className="mt-3 text-[11px] text-muted">{footer}</div> : null}
     </>

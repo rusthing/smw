@@ -30,7 +30,10 @@ export interface CrudScopeDef {
   hideWhenSingle?: boolean;
   loading?: boolean;
   emptyText?: string;
-  /** 分组栏底部说明。 */
+  /**
+   * @deprecated 分组栏不再渲染底部注释（「全部」固定在滚动区上方，树滚动区不再夹带说明文字）；
+   * 字段保留只为各端既有 scope 定义不报类型错误，新页面不用再传。
+   */
   hint?: string;
   /**
    * 自定义筛选参数，默认 `{ [param]: value }`。

@@ -80,7 +80,8 @@ export function ScopePanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+      {/* 「全部」固定在滚动区外：组织 / 分组树滚到哪，回到不限制都始终可见。 */}
+      <div className="shrink-0 border-b border-line px-1.5 py-1.5">
         <button
           type="button"
           onClick={() => onSelect(null)}
@@ -95,7 +96,9 @@ export function ScopePanel({
           全部
           <span className="ml-auto text-[11px] font-normal text-muted">不限制</span>
         </button>
+      </div>
 
+      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {scope.loading ? (
           <Spinner label="分组加载中…" />
         ) : scope.options.length === 0 ? (
@@ -103,7 +106,7 @@ export function ScopePanel({
             {scope.emptyText ?? "还没有分组，请先创建。"}
           </p>
         ) : (
-          <div className="mt-1 flex flex-col gap-0.5">
+          <div className="flex flex-col gap-0.5">
             {scope.options.map((option) => {
               if (isHidden(option.treeCode)) return null;
               const active = selected === option.value;
@@ -155,10 +158,6 @@ export function ScopePanel({
             })}
           </div>
         )}
-      </div>
-
-      <div className="shrink-0 border-t border-line px-3.5 py-2 text-[11px] leading-relaxed text-muted">
-        {scope.hint ?? "选中分组后，列表只显示该分组的数据，新建时也会自动归入该分组。"}
       </div>
     </aside>
   );
