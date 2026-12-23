@@ -242,8 +242,8 @@ interface CrudPageProps<T extends { id: string }> {
   /** 条件区「重置」触发时回调：页面借此一并清空统计卡选中桶等外部筛选态。 */
   onResetFilters?: () => void;
   /**
-   * 当前活跃筛选条件（关键字 / 条件行 / 表头列筛选 / 分组栏）变化时回传，
-   * 供页面统计卡逐桶 count 与列表同源叠加；不含分页、排序与页面外部 `extraQuery`。
+   * 当前活跃筛选条件（页面外部收窄 / 关键字 / 条件行 / 表头列筛选 / 分组栏）变化时回传，
+   * 供页面统计卡逐桶 count 与列表同源叠加；不含分页、排序。
    */
   onStatFiltersChange?: (query: PageQuery) => void;
   /** 表格与分页之下的详情/联动区域；不影响其他页面布局。 */
@@ -570,16 +570,17 @@ export function CrudPage<T extends { id: string }>({
       : {};
   const scopeKey = JSON.stringify(scopeParams);
 
-  /** 当前活跃筛选条件（供统计卡逐桶 count 与列表同源叠加；不含分页 / 排序 / 外部 extraQuery）。 */
+  /** 当前活跃筛选条件（供统计卡逐桶 count 与列表同源叠加；不含分页 / 排序）。 */
   const statFilters = useMemo<PageQuery>(
     () => ({
+      ...(extraQuery ?? {}),
       [keywordName]: appliedKeyword || undefined,
       ...filterParams,
       ...columnFilterParams,
       ...scopeParams,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [keywordName, appliedKeyword, filterKey, columnFilterKey, scopeKey],
+    [extraKey, keywordName, appliedKeyword, filterKey, columnFilterKey, scopeKey],
   );
   const statFiltersKey = JSON.stringify(statFilters);
   useEffect(() => {
