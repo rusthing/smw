@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Badge, Spinner } from "@/components/ui/primitives";
+import { Spinner } from "@/components/ui/primitives";
 import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
 import { cn } from "@/lib/utils";
 import { ChevronDown, ChevronRight, CornerDownRight, FolderOpen, Layers3 } from "lucide-react";
@@ -66,7 +66,6 @@ export function ScopePanel({
           <Layers3 size={13} className="text-muted" /> {scope.title}
         </h2>
         <div className="flex items-center gap-1">
-          <Badge tone="neutral">{scope.options.length}</Badge>
           {parentCodes.size > 0 && (
             <TreeExpandControls
               label="分组"
@@ -158,6 +157,11 @@ export function ScopePanel({
             })}
           </div>
         )}
+      </div>
+
+      {/* 统计数量固定在面板底部偏左，不随树滚动（原先挂在标题行右上，改到下部）。 */}
+      <div className="shrink-0 border-t border-line px-3.5 py-2 text-left text-[11.5px] text-muted">
+        共 <span className="tnum font-medium text-ink-soft">{scope.options.length}</span> 个{scope.title}
       </div>
     </aside>
   );

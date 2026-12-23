@@ -716,13 +716,13 @@ export function StatCard({
     warn: "text-warn",
     danger: "text-danger",
   }[accent];
-  // 图标徽章：大号彩色圆角方块，按主色（默认蓝 / 成功绿 / 警示橙 / 危险红）浅底深图标；
-  // 内嵌 svg 一律放大到 24px（覆盖各页传入的 14~16px size，保证整站统计卡观感统一）。
+  // 图标：无底色、无描边、无框图，纯彩色大图标（默认蓝 / 成功绿 / 警示橙 / 危险红）；
+  // 内嵌 svg 统一放大到 40px（覆盖各页传入的 14~16px size，整站统计卡观感统一）。
   const iconTone = {
-    default: "bg-accent-soft text-accent ring-accent/15",
-    success: "bg-success-soft text-success ring-success/25",
-    warn: "bg-warn-soft text-warn ring-warn/25",
-    danger: "bg-danger-soft text-danger ring-danger/25",
+    default: "text-accent",
+    success: "text-success",
+    warn: "text-warn",
+    danger: "text-danger",
   }[accent];
   const clickable = typeof onPress === "function";
   const cardClass = cn(
@@ -733,14 +733,7 @@ export function StatCard({
     className,
   );
   const iconBadge = icon ? (
-    <span
-      aria-hidden
-      className={cn(
-        "flex size-12 shrink-0 items-center justify-center rounded-2xl ring-1 ring-inset transition-shadow [&_svg]:size-6",
-        iconTone,
-        active && "shadow-[0_0_0_2px_var(--color-accent)]",
-      )}
-    >
+    <span aria-hidden className={cn("flex shrink-0 items-center justify-center [&_svg]:size-10", iconTone)}>
       {icon}
     </span>
   ) : null;
