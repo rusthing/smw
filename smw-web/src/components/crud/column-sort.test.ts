@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { formatOrderBy, nextColumnSort, toSnakeCase } from "./column-sort";
+import type { ColumnSort } from "./column-sort";
+import {
+  formatOrderBy,
+  formatOrderByList,
+  nextColumnSort,
+  removeColumnSort,
+  toSnakeCase,
+  toggleColumnSort,
+} from "./column-sort";
 
 describe("toSnakeCase", () => {
   it("VO 的 camelCase 字段转数据库列名", () => {
@@ -48,5 +56,66 @@ describe("formatOrderBy", () => {
     expect(formatOrderBy({ key: "updateMs", direction: "asc" }, "update_ms", "update_ms:desc")).toBe(
       "update_ms:asc",
     );
+  });
+});
+
+describe("toggleColumnSort / removeColumnSort", () => {
+  it("多列依次点击追加，不覆盖已有排序", () => {
+    let sorts = toggleColumnSort([], "name");
+    expect(sorts).toEqual([{ key: "name", direction: "asc" }]);
+    sorts = toggleColumnSort(sorts, "code");
+    expect(sorts).toEqual([
+      { key: "name", direction: "asc" },
+      { key: "code", direction: "asc" },
+    ]);
+  });
+
+  it("同一列升序 → 降序 → 移除，只影响该列", () => {
+    let sorts: ColumnSort[] = [
+      { key: "name", direction: "asc" },
+      { key: "code", direction: "asc" },
+    ];
+    sorts = toggleColumnSort(sorts, "code");
+    expect(sorts).toEqual([
+      { key: "name", direction: "asc" },
+      { key: "code", direction: "desc" },
+    ]);
+    sorts = toggleColumnSort(sorts, "code");
+    expect(sorts).toEqual([{ key: "name", direction: "asc" }]);
+  });
+
+  it("removeColumnSort 只删除指定列", () => {
+    const sorts: ColumnSort[] = [
+      { key: "name", direction: "asc" },
+      { key: "code", direction: "desc" },
+    ];
+    expect(removeColumnSort(sorts, "name")).toEqual([{ key: "code", direction: "desc" }]);
+  });
+});
+
+describe("formatOrderByList", () => {
+  it("按顺序拼多个排序字段并把默认排序作为末尾次级键", () => {
+    const fieldOf = (key: string) => (key === "name" ? "name" : key === "code" ? "code" : undefined);
+    expect(
+      formatOrderByList(
+        [
+          { key: "name", direction: "asc" },
+          { key: "code", direction: "desc" },
+        ],
+        fieldOf,
+        "update_ms:desc",
+      ),
+    ).toBe("name:asc,code:desc,update_ms:desc");
+  });
+
+  it("默认排序字段已存在时不重复", () => {
+    const fieldOf = (key: string) => (key === "updateMs" ? "update_ms" : undefined);
+    expect(
+      formatOrderByList([{ key: "updateMs", direction: "asc" }], fieldOf, "update_ms:desc"),
+    ).toBe("update_ms:asc");
+  });
+
+  it("没有用户排序时回落到默认排序", () => {
+    expect(formatOrderByList([], () => undefined, "sort_order:asc")).toBe("sort_order:asc");
   });
 });

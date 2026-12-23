@@ -16,7 +16,7 @@ import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
 import { ResizeHandle, usePaneSize } from "@/components/ui/split-pane";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { readTablePrefs, writeTablePrefs, type TablePrefs } from "./table-prefs";
-import { formatOrderBy, toSnakeCase } from "./column-sort";
+import { formatOrderByList, removeColumnSort, toSnakeCase } from "./column-sort";
 import type { ColumnSort } from "./column-sort";
 import { AuditPasswordField, verifyAuditPassword } from "@/components/ui/audit-password";
 import { ScopePanel } from "./scope-panel";
@@ -474,14 +474,14 @@ export function CrudPage<T extends { id: string }>({
   } = usePaneSize({ storageKey: `${prefix}-footer-panel`, initial: 286, min: 120, max: 560 });
   const [refreshing, setRefreshing] = useState(false);
 
-  /** 表头点击排序状态；null 表示按页面声明的 defaultOrderBy 排。 */
-  const [columnSort, setColumnSort] = useState<ColumnSort | null>(null);
+  /** 表头点击排序状态（按点击顺序支持多字段）；空数组表示按页面声明的 defaultOrderBy 排。 */
+  const [columnSorts, setColumnSorts] = useState<ColumnSort[]>([]);
   /** 列宽拖拽：拖拽中只走本地状态，松手才落 localStorage，避免每一帧都写存储。 */
 
   // 同一路由切换实体（组件复用）时重新读偏好，避免把上一张表的列设置串过来。
   useEffect(() => {
     setTablePrefs(readTablePrefs(tablePrefsKey));
-    setColumnSort(null);
+    setColumnSorts([]);
   }, [tablePrefsKey]);
 
 
@@ -623,15 +623,24 @@ export function CrudPage<T extends { id: string }>({
    */
   const headerSortEnabled = sortable?.kind !== "tree";
   /** 列排序激活时收起手动排序列；清掉排序（再点一次表头）后恢复。 */
-  const showSortColumn = Boolean(sortable) && !columnSort;
+  const showSortColumn = Boolean(sortable) && columnSorts.length === 0;
 
-  /** 实际下发的 `_orderBy`：点了表头用列排序，并把页面默认排序作为次级键保证分页稳定。 */
+  /** 实际下发的 `_orderBy`：按点击顺序拼接多列排序，并把页面默认排序作为末尾次级键保证分页稳定。 */
   const orderBy = useMemo(() => {
-    if (!columnSort) return defaultOrderBy;
-    const column = columns.find((item) => item.key === columnSort.key);
-    if (!column || column.sortable === false) return defaultOrderBy;
-    return formatOrderBy(columnSort, column.sortKey ?? toSnakeCase(column.key), defaultOrderBy);
-  }, [columnSort, columns, defaultOrderBy]);
+    const validSorts = columnSorts.filter((sort) => {
+      const column = columns.find((item) => item.key === sort.key);
+      return Boolean(column && column.sortable !== false);
+    });
+    if (validSorts.length === 0) return defaultOrderBy;
+    return formatOrderByList(
+      validSorts,
+      (key) => {
+        const column = columns.find((item) => item.key === key);
+        return column ? (column.sortKey ?? toSnakeCase(column.key)) : undefined;
+      },
+      defaultOrderBy,
+    );
+  }, [columnSorts, columns, defaultOrderBy]);
 
 
   /** 提交列宽偏好（松手 / 双击复位时调用一次）。 */
@@ -720,7 +729,7 @@ export function CrudPage<T extends { id: string }>({
   // 列排序切换时丢弃未提交的拖拽预览：两种顺序不能同时生效。
   useEffect(() => {
     setSortPreview({});
-  }, [columnSort]);
+  }, [columnSorts]);
 
   const sortListQuery = useQuery({
     queryKey: [prefix, "sort-all", sortable?.kind, sortable?.listOrderBy ?? defaultOrderBy],
@@ -859,7 +868,7 @@ export function CrudPage<T extends { id: string }>({
   };
 
   // 有筛选条件或正在按列排序时禁止手动排序：避免只对子集提交完整顺序、或与列排序互相覆盖。
-  const sortEnabled = Boolean(sortable) && !columnSort && !hasActiveFilters && !sortSaving;
+  const sortEnabled = Boolean(sortable) && columnSorts.length === 0 && !hasActiveFilters && !sortSaving;
 
   const orderOf = (group: string): string[] => sortPreview[group] ?? baseOrderMap.get(group) ?? [];
 
@@ -1508,6 +1517,31 @@ export function CrudPage<T extends { id: string }>({
           </button>
         ))}
 
+        {/* 排序条件标签：紧跟列筛选标签、在重置按钮之前；按点击顺序展示多字段排序，
+            每枚胶囊的 X 只移除自己这一列，不影响其它排序与筛选。 */}
+        {columnSorts.map((sort) => {
+          const label = columns.find((column) => column.key === sort.key)?.label ?? sort.key;
+          return (
+            <button
+              key={`sort-${sort.key}`}
+              type="button"
+              onClick={() => {
+                setColumnSorts((prev) => removeColumnSort(prev, sort.key));
+                setPage(1);
+              }}
+              title={`清除排序：${label}`}
+              aria-label={`清除排序：${label}`}
+              className="inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
+            >
+              {sort.direction === "asc" ? <ArrowUp size={10} className="shrink-0" /> : <ArrowDown size={10} className="shrink-0" />}
+              <span className="truncate">
+                {label} {sort.direction === "asc" ? "升序" : "降序"}
+              </span>
+              <X size={10} className="shrink-0 opacity-60" />
+            </button>
+          );
+        })}
+
         {/* 重置常驻在条件行末尾：位置固定，才不用每次去找；没有条件时置灰。 */}
         <ResetFiltersButton
           disabled={!canResetFilters}
@@ -1528,21 +1562,6 @@ export function CrudPage<T extends { id: string }>({
             onExpandAll={expandAllTree}
             onCollapseAll={collapseAllTree}
           />
-        )}
-        {columnSort && (
-          <button
-            type="button"
-            onClick={() => setColumnSort(null)}
-            title="取消列排序，回到页面默认顺序"
-            className="inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
-          >
-            {columnSort.direction === "asc" ? <ArrowUp size={10} /> : <ArrowDown size={10} />}
-            <span className="truncate">
-              按「{columns.find((column) => column.key === columnSort.key)?.label ?? columnSort.key}」
-              {columnSort.direction === "asc" ? "升序" : "降序"}
-            </span>
-            <X size={10} className="shrink-0 opacity-60" />
-          </button>
         )}
       </div>
     </>
@@ -1655,9 +1674,12 @@ export function CrudPage<T extends { id: string }>({
             }}
             onSavePrefs={saveColumnPrefs}
             onResetPrefs={resetColumnPrefs}
-            sort={columnSort ? { field: columnSort.key, dir: columnSort.direction } : null}
-            onSortChange={(next) => {
-              setColumnSort(next ? ({ key: next.field, direction: next.dir } as ColumnSort) : null);
+            sorts={columnSorts.map((sort) => ({ field: sort.key, dir: sort.direction }))}
+            onSortsChange={(next) => {
+              // SpecTable 的 field 是列的 sortKey/snake_case 字段名，这里反查回列 key 保存。
+              const toColumnKey = (field: string) =>
+                columns.find((column) => (column.sortKey ?? toSnakeCase(column.key)) === field || column.key === field)?.key ?? field;
+              setColumnSorts(next.map((item) => ({ key: toColumnKey(item.field), direction: item.dir })));
               setPage(1);
             }}
             sortable={headerSortEnabled}

@@ -220,6 +220,9 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
   tools?: SpecTool[];
   sort?: SpecSort | null;
   onSortChange?: (next: SpecSort | null) => void;
+  /** 多字段排序（按数组顺序作为优先级）；与旧 `sort` 二选一，传了它优先用多字段回调。 */
+  sorts?: SpecSort[];
+  onSortsChange?: (next: SpecSort[]) => void;
   sortFields?: Record<string, string>;
   minWidth?: number;
   pagination?: TablePaginationConfig;
@@ -279,7 +282,7 @@ interface FlatRow<T> { record: T; depth: number; hasChildren: boolean; }
 
 export function SpecTable<T extends object>({
   pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, footerStats, toolbarRow = "inline",
-  tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange,
+  tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange, sorts, onSortsChange,
   sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale,
   rowSelection, onRow, expandable, rowClassName, className, style,
   columnFilters = {}, onColumnFiltersChange,
@@ -557,7 +560,27 @@ export function SpecTable<T extends object>({
     }
   }
 
-  // 当前排序的列名，工具条下方用它显示一枚可清除的排序条件
+  // 多字段排序（数组）与旧单字段 sort 共用一套激活态；新页面传 sorts / onSortsChange。
+  const activeSorts: SpecSort[] = sorts ?? (sort ? [sort] : []);
+  const sortableApi = Boolean(onSortsChange || onSortChange);
+  const applySortClick = (field: string) => {
+    const current = activeSorts.find((item) => item.field === field);
+    if (onSortsChange) {
+      if (!current) onSortsChange([...activeSorts, { field, dir: "asc" }]);
+      else if (current.dir === "asc") {
+        onSortsChange(activeSorts.map((item) => (item.field === field ? { ...item, dir: "desc" } : item)));
+      } else {
+        onSortsChange(activeSorts.filter((item) => item.field !== field));
+      }
+      return;
+    }
+    if (!onSortChange) return;
+    if (!current) onSortChange({ field, dir: "asc" });
+    else if (current.dir === "asc") onSortChange({ field, dir: "desc" });
+    else onSortChange(null);
+  };
+
+  // 当前排序的列名，工具条下方用它显示一枚可清除的排序条件（仅旧单字段调用方使用）
   const sortTitle = useMemo(() => {
     if (!sort) return "";
     const hit = allColumns.find((item) => item.sortField && item.sortField === sort.field);
@@ -736,7 +759,7 @@ export function SpecTable<T extends object>({
             规范 4.2：右角常驻块顺序固定 —— 排序状态胶囊 → 共 N 条 → 工具四件套。
             表头被滚出视口后，排序口径仍要看得见；条数不再只挂在页脚。
           */}
-          {sort && onSortChange ? (
+          {sort && onSortChange && !sorts ? (
             <button
               type="button"
               title="点击清除排序"
@@ -967,14 +990,13 @@ export function SpecTable<T extends object>({
               )}
               {expandable && <th className="spec-th spec-sticky-left" style={{ left: (seq ? SEQ_WIDTH : 0) + (rowSelection ? SELECT_WIDTH : 0) }} />}
               {visible.map(({ column, key, sortField, width }, index) => {
-                const active = sort && sortField && sort.field === sortField;
-                const state = active ? sort.dir : null;
-                const sortable = Boolean(sortField && onSortChange);
+                const activeSort = sortField ? activeSorts.find((item) => item.field === sortField) : undefined;
+                const active = Boolean(activeSort);
+                const state = activeSort ? activeSort.dir : null;
+                const sortable = Boolean(sortField && sortableApi);
                 const activateSort = () => {
-                  if (!sortField || !onSortChange) return;
-                  if (state == null) onSortChange({ field: sortField, dir: "asc" });
-                  else if (state === "asc") onSortChange({ field: sortField, dir: "desc" });
-                  else onSortChange(null);
+                  if (!sortField || !sortableApi) return;
+                  applySortClick(sortField);
                 };
                 const style: CSSProperties = {
                   // 用户拖拽宽度优先于列声明；与 <col> 使用同一值，避免刷新后 th 覆盖 col。
@@ -1002,7 +1024,7 @@ export function SpecTable<T extends object>({
                   >
                     <span className="flex min-w-0 items-center gap-1">
                       <span className="min-w-0 flex-1 truncate">{column.title}</span>
-                      {sortField && onSortChange && <span className={cn("text-[9px]", active ? "text-accent" : "text-muted/40")}>{state === "asc" ? "▲" : state === "desc" ? "▼" : "↕"}</span>}
+                      {sortField && sortableApi && <span className={cn("text-[9px]", active ? "text-accent" : "text-muted/40")}>{state === "asc" ? "▲" : state === "desc" ? "▼" : "↕"}</span>}
                       {/* 漏斗自己吃掉点击：表头本身就绑了排序 */}
                       {onColumnFiltersChange && filterables.has(key) && (
                         <span className="shrink-0" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
@@ -1168,7 +1190,7 @@ export function SpecTable<T extends object>({
           <div key={key} data-fit-key={key}>
             <div className="spec-th flex w-max items-center gap-1">
               <span className="whitespace-nowrap">{column.title}</span>
-              {sortField && onSortChange ? <span className="text-[9px]">↕</span> : null}
+              {sortField && sortableApi ? <span className="text-[9px]">↕</span> : null}
               {onColumnFiltersChange && filterables.has(key) ? <span className="inline-block h-[18px] w-[18px]" /> : null}
             </div>
             {rows.slice(0, 12).map(({ record }, rowIndex) => (
