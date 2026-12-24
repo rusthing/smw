@@ -66,9 +66,10 @@ describe("SpecTable 排序表头", () => {
 });
 
 describe("shouldCompactPins", () => {
-  it("左右固定组留不出 160px 内容区时收敛左固定列", () => {
-    expect(shouldCompactPins(100, 80, 339)).toBe(true);
-    expect(shouldCompactPins(100, 80, 340)).toBe(false);
+  it("只有左右固定组把容器占满、留不出内容区时才收敛固定列", () => {
+    expect(shouldCompactPins(100, 80, 227)).toBe(true);
+    expect(shouldCompactPins(100, 80, 228)).toBe(false);
+    expect(shouldCompactPins(250, 232, 554)).toBe(false);
     expect(shouldCompactPins(56, 170, 1118)).toBe(false);
   });
 });

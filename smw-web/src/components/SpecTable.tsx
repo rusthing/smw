@@ -34,9 +34,9 @@
  *    用离屏探针量出「刚好放下自己内容」的宽度，不再写死数字、也不再夹到网格区间——
  *    按钮多就宽、只有一个图标就窄，既不挤成两行也不白占一格。枚举列没声明
  *    `filter.options` 时，页面写 `fitWidth: true` 即可纳入。
- * 6c. **固定列是默认，不是可选项**：序号列（以及行选择、展开列）永远在左；序号后面那一列
- *    默认左固定；操作列与开关列默认右固定。页面只在需要额外固定列时才写 `fixed`，
- *    「忘了写」不会再让首列、操作列跟着横向滚动跑掉。
+ * 6c. **固定列是默认，不是可选项**：多选列永远在最左，其后依次是行拖拽、序号、展开列，
+ *    全部左固定；序号后面那一列默认左固定；操作列与开关列默认右固定。页面只在需要额外
+ *    固定列时才写 `fixed`，「忘了写」不会再让首列、操作列跟着横向滚动跑掉。
  * 7. **左右 / 上下结构**中间要有可拖动隔离栏，见 `ui/split-pane`：尺寸持久化、
  *    双击复位、聚焦后方向键微调。
  */
@@ -253,8 +253,10 @@ function columnKey<T>(column: ColumnType<T>, index: number): string {
 export function toSnake(field: string): string {
   return field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 }
+/** 固定列之外至少保留的可滚动内容宽度；小窗口/高缩放时也不轻易整体关掉默认固定列。 */
+const PIN_MIN_CONTENT_WIDTH = 48;
 export function shouldCompactPins(leftWidth: number, rightWidth: number, availableWidth: number): boolean {
-  return leftWidth + rightWidth + 160 > availableWidth;
+  return leftWidth + rightWidth + PIN_MIN_CONTENT_WIDTH > availableWidth;
 }
 
 /**
@@ -539,8 +541,9 @@ export function SpecTable<T extends object>({
    * 67 变成 90，看上去就是「列宽不受控」。这里把余量只补给没有声明宽度的弹性列
    * （都被钉住或都写了宽度时给第一个非固定列），结构列与序号列保持自己的像素宽。
    */
-  const structuralWidth = (seq ? SEQ_WIDTH : 0)
-    + (rowSelection ? rowSelection.columnWidth ?? SELECT_WIDTH : 0)
+  const selectWidth = rowSelection ? rowSelection.columnWidth ?? SELECT_WIDTH : 0;
+  const structuralWidth = selectWidth
+    + (seq ? SEQ_WIDTH : 0)
     + (expandable ? EXPAND_WIDTH : 0)
     + (rowDrag ? rowDragWidth : 0);
   const visibleSum = visible.reduce((sum, item) => sum + item.width, 0);
@@ -671,16 +674,16 @@ export function SpecTable<T extends object>({
   const someSelected = selectedOnPage > 0 && !allSelected;
   const leftOffsets = useMemo(() => {
     let offset = 0;
+    if (rowSelection) offset += selectWidth;
     if (rowDrag) offset += rowDragWidth;
-    if (seq) { offset += SEQ_WIDTH; }
-    if (rowSelection) offset += rowSelection.columnWidth ?? SELECT_WIDTH;
+    if (seq) offset += SEQ_WIDTH;
     if (expandable) offset += EXPAND_WIDTH;
     return visible.map((item) => {
       const left = item.pin === "left" ? offset : undefined;
       if (left !== undefined) offset += item.width;
       return left;
     });
-  }, [visible, seq, rowSelection, expandable, rowDrag, rowDragWidth]);
+  }, [visible, seq, rowSelection, selectWidth, expandable, rowDrag, rowDragWidth]);
   const rightOffsets = useMemo(() => {
     let offset = 0;
     return [...visible].reverse().map((item) => {
@@ -994,22 +997,16 @@ export function SpecTable<T extends object>({
           <colgroup>
             {/* 行拖拽列必须占一个 <col>：漏掉它，colgroup 与表头就整体错位一格，
                 拖「组织」列改到的是「排序」列的宽度。 */}
+            {rowSelection && <col style={{ width: selectWidth }} />}
             {rowDrag && <col style={{ width: rowDragWidth }} />}
             {seq && <col style={{ width: SEQ_WIDTH }} />}
-            {rowSelection && <col style={{ width: rowSelection.columnWidth ?? SELECT_WIDTH }} />}
             {expandable && <col style={{ width: EXPAND_WIDTH }} />}
             {visible.map(({ key, width }) => <col key={key} style={{ width }} />)}
           </colgroup>
           <thead className="spec-head">
             <tr>
-              {rowDrag && (
-                <th className="spec-th spec-sticky-left text-center" style={{ left: 0, width: rowDragWidth }}>
-                  {rowDrag.label ?? "排序"}
-                </th>
-              )}
-              {seq && <th className={cn("spec-th text-right", rowSelection?.fixed !== false && "spec-sticky-left")} style={{ left: rowDrag ? rowDragWidth : 0, width: SEQ_WIDTH }}>序号</th>}
               {rowSelection && (
-                <th className="spec-th text-center spec-sticky-left" style={{ left: (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0), width: rowSelection.columnWidth ?? SELECT_WIDTH }}>
+                <th className="spec-th text-center spec-sticky-left" style={{ left: 0, width: selectWidth }}>
                   {rowSelection.type === "checkbox" ? (
                     <input
                       type="checkbox"
@@ -1032,7 +1029,13 @@ export function SpecTable<T extends object>({
                   ) : null}
                 </th>
               )}
-              {expandable && <th className="spec-th spec-sticky-left" style={{ left: (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) + (rowSelection ? rowSelection.columnWidth ?? SELECT_WIDTH : 0) }} />}
+              {rowDrag && (
+                <th className="spec-th spec-sticky-left text-center" style={{ left: selectWidth, width: rowDragWidth }}>
+                  {rowDrag.label ?? "排序"}
+                </th>
+              )}
+              {seq && <th className="spec-th spec-sticky-left text-right" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0), width: SEQ_WIDTH }}>序号</th>}
+              {expandable && <th className="spec-th spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} />}
               {visible.map(({ column, key, sortField, width }, index) => {
                 const activeSort = sortField ? activeSorts.find((item) => item.field === sortField) : undefined;
                 const active = Boolean(activeSort);
@@ -1127,10 +1130,28 @@ export function SpecTable<T extends object>({
                   style={rowProps?.style}
                   onClick={rowProps?.onClick}
                 >
+                  {rowSelection && (
+                    <td className="spec-td text-center spec-sticky-left" style={{ left: 0, width: selectWidth }} onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type={rowSelection.type === "checkbox" ? "checkbox" : "radio"}
+                        aria-label="选择当前行"
+                        checked={selected.has(id)}
+                        onChange={() => {
+                          const next = rowSelection.type === "checkbox"
+                            ? (selected.has(id) ? [...selected].filter((key) => key !== id) : [...selected, id])
+                            : [id];
+                          const nextRows = rows
+                            .filter(({ record: item }) => next.includes(keyOf(item, rowKey)))
+                            .map(({ record: item }) => item);
+                          rowSelection.onChange?.(next, nextRows);
+                        }}
+                      />
+                    </td>
+                  )}
                   {rowDrag && (
                     <td
                       className="spec-td spec-sticky-left whitespace-nowrap"
-                      style={{ left: 0, width: rowDragWidth }}
+                      style={{ left: selectWidth, width: rowDragWidth }}
                       draggable={Boolean(rowDrag.onReorder)}
                       onDragStart={(event) => {
                         if (!rowDrag.onReorder) return;
@@ -1153,27 +1174,9 @@ export function SpecTable<T extends object>({
                       {rowDrag.render(record, rowIndex)}
                     </td>
                   )}
-                  {seq && <td className={cn("spec-td tnum text-right text-muted", "spec-sticky-left")} style={{ left: rowDrag ? rowDragWidth : 0 }}>{rowIndex + 1}</td>}
-                  {rowSelection && (
-                    <td className="spec-td text-center spec-sticky-left" style={{ left: (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} onClick={(event) => event.stopPropagation()}>
-                      <input
-                        type={rowSelection.type === "checkbox" ? "checkbox" : "radio"}
-                        aria-label="选择当前行"
-                        checked={selected.has(id)}
-                        onChange={() => {
-                          const next = rowSelection.type === "checkbox"
-                            ? (selected.has(id) ? [...selected].filter((key) => key !== id) : [...selected, id])
-                            : [id];
-                          const nextRows = rows
-                            .filter(({ record: item }) => next.includes(keyOf(item, rowKey)))
-                            .map(({ record: item }) => item);
-                          rowSelection.onChange?.(next, nextRows);
-                        }}
-                      />
-                    </td>
-                  )}
+                  {seq && <td className="spec-td tnum text-right text-muted spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) }}>{rowIndex + 1}</td>}
                   {expandable && (
-                    <td className="spec-td spec-sticky-left" style={{ left: (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) + (rowSelection ? SELECT_WIDTH : 0) }}>
+                    <td className="spec-td spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }}>
                       {hasChildren ? (
                         <button type="button" aria-label={expandable.expandedRowKeys?.includes(id) ? "收起子级" : "展开子级"} onClick={(event) => { event.stopPropagation(); toggleExpand(record); }}>
                           {expandable.expandedRowKeys?.includes(id) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
