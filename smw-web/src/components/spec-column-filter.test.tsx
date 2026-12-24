@@ -89,14 +89,24 @@ describe("SpecTable 列筛选", () => {
     expect(withFilter).not.toContain("按「操作」筛选");
   });
 
-  it("有激活条件时在表头下方显示条件标签与清除全部", () => {
+  it("有激活条件时在表头下方显示条件标签，不再重复放清除全部", () => {
     const html = renderToStaticMarkup(createElement(SpecTable<Row>, {
       pageKey: "spec-filter-chips", rowKey: "id", dataSource: [], columns,
       columnFilters: { name: { kind: "text", text: "火焰" } },
       onColumnFiltersChange: vi.fn(),
     }));
     expect(html).toContain("名称包含「火焰」");
-    expect(html).toContain("清除全部");
+    expect(html).not.toContain("清除全部");
+  });
+
+  it("CrudPage 已在条件行内渲染列筛选标签时可关闭表头下方标签行", () => {
+    const html = renderToStaticMarkup(createElement(SpecTable<Row>, {
+      pageKey: "spec-filter-chips-off", rowKey: "id", dataSource: [], columns,
+      columnFilters: { name: { kind: "text", text: "火焰" } },
+      onColumnFiltersChange: vi.fn(),
+      showActiveFilterChips: false,
+    }));
+    expect(html).not.toContain("名称包含「火焰」");
   });
 });
 

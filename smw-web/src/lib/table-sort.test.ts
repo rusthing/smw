@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextSort, orderByParam, sortRows, type SortState } from "./table-sort";
+import { nextSort, orderByParam, removeSort, sortRows, toggleSort, type SortState } from "./table-sort";
 
 interface Row {
   name: string;
@@ -66,5 +66,48 @@ describe("sortRows", () => {
       asMs((row as Record<string, string>)[field]),
     );
     expect(sorted.map((row) => row.update_ms)).toEqual(["2026-12-9", "2026-12-20"]);
+  });
+});
+
+describe("多字段排序", () => {
+  it("toggleSort / removeSort 追加、切换、单独移除", () => {
+    let sorts = toggleSort([], "value");
+    expect(sorts).toEqual([{ field: "value", dir: "asc" }]);
+    sorts = toggleSort(sorts, "name");
+    expect(sorts).toEqual([
+      { field: "value", dir: "asc" },
+      { field: "name", dir: "asc" },
+    ]);
+    sorts = toggleSort(sorts, "name");
+    expect(sorts[1]).toEqual({ field: "name", dir: "desc" });
+    expect(toggleSort(sorts, "name")).toEqual([{ field: "value", dir: "asc" }]);
+    expect(removeSort(sorts, "value")).toEqual([{ field: "name", dir: "desc" }]);
+  });
+
+  it("orderByParam 支持数组并追加不重复的默认次级键", () => {
+    expect(
+      orderByParam(
+        [
+          { field: "name", dir: "asc" },
+          { field: "code", dir: "desc" },
+        ],
+        "update_ms:desc",
+      ),
+    ).toBe("name:asc,code:desc,update_ms:desc");
+    expect(orderByParam([{ field: "update_ms", dir: "asc" }], "update_ms:desc")).toBe("update_ms:asc");
+    expect(orderByParam([], "id:desc")).toBe("id:desc");
+  });
+
+  it("sortRows 按数组顺序多字段比较", () => {
+    const items = [
+      { group: "b", name: "x" },
+      { group: "a", name: "z" },
+      { group: "a", name: "a" },
+    ];
+    const sorted = sortRows(items, [
+      { field: "group", dir: "asc" },
+      { field: "name", dir: "desc" },
+    ]);
+    expect(sorted.map((item) => `${item.group}${item.name}`)).toEqual(["az", "aa", "bx"]);
   });
 });

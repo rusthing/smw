@@ -625,6 +625,15 @@ export function CrudPage<T extends { id: string }>({
   /** 列排序激活时收起手动排序列；清掉排序（再点一次表头）后恢复。 */
   const showSortColumn = Boolean(sortable) && columnSorts.length === 0;
 
+  /**
+   * 列 key → 下发给后端的排序字段名。必须与 `toSpecColumn` 的 `dataIndex` 在 SpecTable
+   * 里推导出的 `sortField` 完全一致（都走 snake_case），否则 camelCase 列点击表头后
+   * 高亮态和 `_orderBy` 会各自对不上。
+   */
+  const sortFieldOf = (key: string) => {
+    const column = columns.find((item) => item.key === key);
+    return toSnakeCase(String(column?.sortKey ?? column?.key ?? key));
+  };
   /** 实际下发的 `_orderBy`：按点击顺序拼接多列排序，并把页面默认排序作为末尾次级键保证分页稳定。 */
   const orderBy = useMemo(() => {
     const validSorts = columnSorts.filter((sort) => {
@@ -632,14 +641,9 @@ export function CrudPage<T extends { id: string }>({
       return Boolean(column && column.sortable !== false);
     });
     if (validSorts.length === 0) return defaultOrderBy;
-    return formatOrderByList(
-      validSorts,
-      (key) => {
-        const column = columns.find((item) => item.key === key);
-        return column ? (column.sortKey ?? toSnakeCase(column.key)) : undefined;
-      },
-      defaultOrderBy,
-    );
+    return formatOrderByList(validSorts, sortFieldOf, defaultOrderBy);
+    // sortFieldOf 只读 columns，列变化时重算即可
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columnSorts, columns, defaultOrderBy]);
 
 
@@ -706,7 +710,7 @@ export function CrudPage<T extends { id: string }>({
     hasActiveFilterValues(filters, filterValues) ||
     hasActiveColumnFilters(columns, columnFilters);
   /** 含外部筛选（统计卡选中桶）的「条件区是否可重置」口径。 */
-  const canResetFilters = hasActiveFilters || Boolean(extraFilterActive);
+  const canResetFilters = hasActiveFilters || Boolean(extraFilterActive) || columnSorts.length > 0;
 
 
   // tab / 左侧面板等外部收窄（extraQuery）变化时回到第一页，避免停在旧范围的越界页码上。
@@ -1477,7 +1481,8 @@ export function CrudPage<T extends { id: string }>({
    */
   const filterToolbar = (
     <>
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
         <SearchInput
           value={keyword}
           onChange={setKeyword}
@@ -1542,12 +1547,17 @@ export function CrudPage<T extends { id: string }>({
           );
         })}
 
-        {/* 重置常驻在条件行末尾：位置固定，才不用每次去找；没有条件时置灰。 */}
+        </div>
+
+        {/* 重置固定在条件滚动区之外右侧：条件再多也不会把它撑出可视区；
+            点击一并清空关键字、筛选行、列筛选、统计桶和列排序。 */}
         <ResetFiltersButton
           disabled={!canResetFilters}
           onReset={() => {
             clearKeyword();
             clearFilters();
+            setColumnSorts([]);
+            setPage(1);
             onResetFilters?.();
           }}
         />
@@ -1674,11 +1684,11 @@ export function CrudPage<T extends { id: string }>({
             }}
             onSavePrefs={saveColumnPrefs}
             onResetPrefs={resetColumnPrefs}
-            sorts={columnSorts.map((sort) => ({ field: sort.key, dir: sort.direction }))}
+            sorts={columnSorts.map((sort) => ({ field: sortFieldOf(sort.key), dir: sort.direction }))}
             onSortsChange={(next) => {
               // SpecTable 的 field 是列的 sortKey/snake_case 字段名，这里反查回列 key 保存。
               const toColumnKey = (field: string) =>
-                columns.find((column) => (column.sortKey ?? toSnakeCase(column.key)) === field || column.key === field)?.key ?? field;
+                columns.find((column) => sortFieldOf(column.key) === field || column.key === field)?.key ?? field;
               setColumnSorts(next.map((item) => ({ key: toColumnKey(item.field), direction: item.dir })));
               setPage(1);
             }}
@@ -1703,6 +1713,7 @@ export function CrudPage<T extends { id: string }>({
             }
             columnFilters={columnFilters}
             onColumnFiltersChange={setColumnFilters}
+            showActiveFilterChips={false}
             rowClassName={(row) =>
               cn(
                 "group transition-colors duration-150 hover:bg-row-hover",

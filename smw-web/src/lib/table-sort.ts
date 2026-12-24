@@ -39,9 +39,49 @@ export function nextSort(current: SortState | null, field: string): SortState | 
   return current.dir === "asc" ? { field, dir: "desc" } : null;
 }
 
-/** 拼 `_orderBy` 参数；未排序时退回页面默认口径。 */
-export function orderByParam(current: SortState | null, fallback: string): string {
-  return current ? `${current.field}:${current.dir}` : fallback;
+/** 多字段排序：未排序的列追加到末尾（升序），已排序列在升序 → 降序 → 移除间切换。 */
+export function toggleSort(sorts: readonly SortState[], field: string): SortState[] {
+  const index = sorts.findIndex((item) => item.field === field);
+  if (index < 0) return [...sorts, { field, dir: "asc" }];
+  if (sorts[index].dir === "asc") {
+    return sorts.map((item, i) => (i === index ? { ...item, dir: "desc" } : item));
+  }
+  return sorts.filter((item) => item.field !== field);
+}
+
+/** 只移除指定列的排序，保留其它排序字段与顺序。 */
+export function removeSort(sorts: readonly SortState[], field: string): SortState[] {
+  return sorts.filter((item) => item.field !== field);
+}
+
+/**
+ * 拼 `_orderBy` 参数；未排序时退回页面默认口径。
+ * 传数组时按点击顺序拼接多字段，默认口径里未出现过的字段作为末尾次级键，
+ * 与 `column-sort.ts` 的 `formatOrderByList` 同口径。
+ */
+export function orderByParam(current: SortState | readonly SortState[] | null, fallback: string): string {
+  if (Array.isArray(current)) {
+    const sorts = current as readonly SortState[];
+    if (sorts.length === 0) return fallback;
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    for (const item of sorts) {
+      if (seen.has(item.field)) continue;
+      seen.add(item.field);
+      parts.push(`${item.field}:${item.dir}`);
+    }
+    for (const segment of fallback.split(",")) {
+      const trimmed = segment.trim();
+      if (!trimmed) continue;
+      const field = trimmed.split(":")[0]?.trim();
+      if (!field || seen.has(field)) continue;
+      seen.add(field);
+      parts.push(trimmed);
+    }
+    return parts.join(",");
+  }
+  const single = current as SortState | null;
+  return single ? `${single.field}:${single.dir}` : fallback;
 }
 
 /**
@@ -51,21 +91,25 @@ export function orderByParam(current: SortState | null, fallback: string): strin
  */
 export function sortRows<T>(
   rows: readonly T[],
-  sort: SortState | null,
+  sort: SortState | readonly SortState[] | null,
   getter?: (field: string, row: T) => unknown,
 ): T[] {
-  if (!sort) return [...rows];
+  const sorts = Array.isArray(sort) ? (sort as readonly SortState[]) : sort ? [sort as SortState] : [];
+  if (sorts.length === 0) return [...rows];
   const pick = getter ?? ((field: string, row: T) => (row as Record<string, unknown>)[field]);
   return [...rows].sort((left, right) => {
-    const a = pick(sort.field, left);
-    const b = pick(sort.field, right);
-    const aEmpty = isEmpty(a);
-    const bEmpty = isEmpty(b);
-    if (aEmpty && bEmpty) return 0;
-    // 空值恒沉底：与升降序无关
-    if (aEmpty) return 1;
-    if (bEmpty) return -1;
-    const result = compare(a, b);
-    return sort.dir === "asc" ? result : -result;
+    for (const item of sorts) {
+      const a = pick(item.field, left);
+      const b = pick(item.field, right);
+      const aEmpty = isEmpty(a);
+      const bEmpty = isEmpty(b);
+      if (aEmpty && bEmpty) continue;
+      // 空值恒沉底：与升降序无关
+      if (aEmpty) return 1;
+      if (bEmpty) return -1;
+      const result = compare(a, b);
+      if (result !== 0) return item.dir === "asc" ? result : -result;
+    }
+    return 0;
   });
 }

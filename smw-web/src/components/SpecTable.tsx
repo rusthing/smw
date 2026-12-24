@@ -228,6 +228,8 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
   pagination?: TablePaginationConfig;
   /** 当前列筛选值（按列 key 索引）。 */
   columnFilters?: ColumnFilterValues;
+  /** 是否由 SpecTable 自己渲染表头下方的列筛选标签行；CrudPage 已在条件行内渲染标签，传 false 避免重复。 */
+  showActiveFilterChips?: boolean;
   /**
    * 列筛选变化。传了才会出现表头漏斗；参数请用 `specColumnFilterParams(columns, values)` 拼，
    * 与表头显示的条件保持同一口径。
@@ -283,7 +285,7 @@ interface FlatRow<T> { record: T; depth: number; hasChildren: boolean; }
 export function SpecTable<T extends object>({
   pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, footerStats, toolbarRow = "inline",
   tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange, sorts, onSortsChange,
-  sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale,
+  sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale, showActiveFilterChips = true,
   rowSelection, onRow, expandable, rowClassName, className, style,
   columnFilters = {}, onColumnFiltersChange,
   prefs, onPrefsChange, onSavePrefs, onResetPrefs, rowDrag,
@@ -605,7 +607,6 @@ export function SpecTable<T extends object>({
     else delete copy[key];
     onColumnFiltersChange(copy);
   };
-  const clearFilters = () => onColumnFiltersChange?.({});
 
   const rows = useMemo<Array<FlatRow<T>>>(() => {
     if (!expandable) return dataSource.map((record) => ({ record, depth: 0, hasChildren: false }));
@@ -936,7 +937,7 @@ export function SpecTable<T extends object>({
         </div>
       </div>
 
-      {activeFilters.length > 0 && (
+      {showActiveFilterChips && (activeFilters.length > 0 || activeSorts.length > 0) && (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 pb-2">
           {activeFilters.map((item) => (
             <button
@@ -949,13 +950,27 @@ export function SpecTable<T extends object>({
               {item.label}<span aria-hidden className="text-muted">×</span>
             </button>
           ))}
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="rounded px-1 text-[11.5px] text-muted transition-colors hover:text-accent-strong"
-          >
-            清除全部
-          </button>
+          {activeSorts.map((item) => {
+            const hit = allColumns.find((entry) => entry.sortField === item.field);
+            const label = hit && typeof hit.column.title === "string" ? hit.column.title : item.field;
+            return (
+              <button
+                key={`sort-${item.field}`}
+                type="button"
+                title={`清除排序：${label}`}
+                aria-label={`清除排序：${label}`}
+                onClick={() => {
+                  if (onSortsChange) onSortsChange(activeSorts.filter((entry) => entry.field !== item.field));
+                  else if (onSortChange && sort?.field === item.field) onSortChange(null);
+                }}
+                className="inline-flex max-w-[220px] items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
+              >
+                {item.dir === "asc" ? "↑" : "↓"}
+                <span className="truncate">{label} {item.dir === "asc" ? "升序" : "降序"}</span>
+                <span aria-hidden className="shrink-0 opacity-60">×</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
