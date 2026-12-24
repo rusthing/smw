@@ -1200,7 +1200,11 @@ export function SpecTable<T extends object>({
         表是 table-fixed，声明值不会自适应内容，只能量一遍再写回 <col>。
         表头块把排序箭头与漏斗的空位一起算进去，列名和图标不会被自己挤掉。
       */}
-      <div ref={fitProbeRef} aria-hidden className="pointer-events-none fixed top-0 left-[-99999px] opacity-0">
+      {/* 探针自身必须 0 高并裁剪：联邦窗口的 `.federation-app` 带 transform，会成为 fixed
+          后代的包含块；这一整列测量内容（可高达上千 px）会把 `.win-body` 的滚动区撑开，
+          窗口就能滚到下方大片空白。height:0 + overflow:hidden 不影响子元素布局尺寸，
+          offsetWidth 照常可量。 */}
+      <div ref={fitProbeRef} aria-hidden className="pointer-events-none fixed top-0 left-[-99999px] opacity-0" style={{ height: 0, overflow: "hidden" }}>
         {visible.filter(({ column, key }) => isStructColumn(column, key)).map(({ column, key, sortField }) => (
           <div key={key} data-fit-key={key}>
             <div className="spec-th flex w-max items-center gap-1">
