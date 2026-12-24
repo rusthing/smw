@@ -1,5 +1,5 @@
 {
-  "version": "1.1.35",
+  "version": "1.1.36",
   "master": "adm-rs/adm-web",
   "scopeClassSuffix": "-federated",
   "packageManager": "pnpm@12.14.0",
@@ -47,6 +47,7 @@
     "src/components/crud/column-sort.test.ts",
     "src/components/crud/column-sort.ts",
     "src/components/crud/crud-stats.tsx",
+    "src/components/crud/export-menu.tsx",
     "src/components/crud/fields.test.ts",
     "src/components/crud/fields.ts",
     "src/components/crud/filters.test.ts",

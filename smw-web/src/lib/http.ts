@@ -199,3 +199,88 @@ export function createClient(base: string): ServiceClient {
     delete: <T>(path: string) => send<T>(`${root}${path}`, { method: "DELETE" }),
   };
 }
+
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string;
+  contentType: string;
+}
+
+function filenameFromContentDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      /* 编码异常时回落到普通 filename */
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain?.[1]?.trim() || null;
+}
+
+/**
+ * 发起文件下载请求（POST JSON，响应为二进制附件流）。
+ *
+ * 与 `request` 共用认证头、401 失效广播和统一错误拆包；不同之处是成功响应不是
+ * `Ro` JSON，而是 `Content-Disposition` + 文件字节，由调用方保存为本地文件。
+ */
+export async function downloadFile(
+  path: string,
+  options: { method?: string; body?: unknown; fallbackName?: string } = {},
+): Promise<DownloadedFile> {
+  const url = `${API_BASE}${path}`;
+  const headers = new Headers({ Accept: "application/octet-stream, application/json" });
+  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+  for (const [name, value] of Object.entries(authHeaders())) headers.set(name, value);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: options.method ?? "POST",
+      credentials: "include",
+      headers,
+      body: options.body === undefined ? undefined : restoreU64(JSON.stringify(options.body)),
+    });
+  } catch (error) {
+    throw new ApiError("网络异常，无法连接服务，请检查网络后重试", {
+      status: 0,
+      detail: `${url}：${error instanceof Error ? error.message : "网络错误"}`,
+    });
+  }
+  if (response.status === 401) notifyUnauthorized();
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!response.ok || contentType.toLowerCase().includes("application/json")) {
+    const text = await response.text();
+    let payload: Ro<unknown> | null = null;
+    try {
+      payload = text ? (JSON.parse(text) as Ro<unknown>) : null;
+    } catch {
+      payload = null;
+    }
+    if (payload?.code === "ADM00005") notifyUnauthorized();
+    const statusHint =
+      response.status === 401
+        ? "登录状态已失效，请重新登录"
+        : response.status === 403
+          ? "当前账号没有执行该操作的权限"
+          : response.status >= 500
+            ? "服务暂时不可用，请稍后重试"
+            : `导出失败（HTTP ${response.status}）`;
+    throw new ApiError(payload?.msg || statusHint, {
+      status: response.status,
+      result: payload?.result,
+      code: payload?.code,
+      detail: payload?.detail,
+    });
+  }
+
+  const blob = await response.blob();
+  const filename =
+    filenameFromContentDisposition(response.headers.get("content-disposition")) ??
+    options.fallbackName ??
+    "导出文件";
+  return { blob, filename, contentType };
+}

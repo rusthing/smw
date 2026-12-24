@@ -204,6 +204,8 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
   /** 刷新中：图标转圈并禁用，避免重复点击（规范 4）。 */
   refreshing?: boolean;
   toolbarLeft?: ReactNode;
+  /** 工具栏右角、在常驻工具四件套之前插入的业务操作（如导出、批量操作条）。 */
+  toolbarRight?: ReactNode;
   /**
    * 表格左下角、与总数同一区的业务统计（状态 / 类别 / 人 / 车等计数）。
    * 规范 4.2：业务计数不散落工具栏右侧、卡片标题旁或表格下方说明行，统一放此槽；
@@ -283,7 +285,7 @@ function keyOf<T>(record: T, rowKey: SpecTableProps<T>["rowKey"]): string {
 interface FlatRow<T> { record: T; depth: number; hasChildren: boolean; }
 
 export function SpecTable<T extends object>({
-  pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, footerStats, toolbarRow = "inline",
+  pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, toolbarRight, footerStats, toolbarRow = "inline",
   tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange, sorts, onSortsChange,
   sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale, showActiveFilterChips = true,
   rowSelection, onRow, expandable, rowClassName, className, style,
@@ -663,6 +665,10 @@ export function SpecTable<T extends object>({
   const total = page?.total ?? dataSource.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const selected = new Set((rowSelection?.selectedRowKeys ?? []).map(String));
+  const selectableIds = rows.map(({ record }) => keyOf(record, rowKey));
+  const selectedOnPage = selectableIds.filter((id) => selected.has(id)).length;
+  const allSelected = selectableIds.length > 0 && selectedOnPage === selectableIds.length;
+  const someSelected = selectedOnPage > 0 && !allSelected;
   const leftOffsets = useMemo(() => {
     let offset = 0;
     if (rowDrag) offset += rowDragWidth;
@@ -773,6 +779,8 @@ export function SpecTable<T extends object>({
             </button>
           ) : null}
           {/* 总数只在左下角分页栏展示（规范 4.2），工具栏右侧不再重复放「共 N 条」。 */}
+          {/* 业务操作（导出 / 批量条）在常驻工具四件套之前，位置固定且不挤压条件栏。 */}
+          {toolbarRight}
           {/* 位置固定才不用找：页面没接刷新时置灰，不许整颗按钮消失（规范 4 工具四件套）。 */}
           {tools.includes("refresh") && (
             <Button
@@ -1001,11 +1009,30 @@ export function SpecTable<T extends object>({
               )}
               {seq && <th className={cn("spec-th text-right", rowSelection?.fixed !== false && "spec-sticky-left")} style={{ left: rowDrag ? rowDragWidth : 0, width: SEQ_WIDTH }}>序号</th>}
               {rowSelection && (
-                <th className="spec-th text-center spec-sticky-left" style={{ left: seq ? SEQ_WIDTH : 0 }}>
-                  {rowSelection.type === "checkbox" ? "选择" : ""}
+                <th className="spec-th text-center spec-sticky-left" style={{ left: (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0), width: rowSelection.columnWidth ?? SELECT_WIDTH }}>
+                  {rowSelection.type === "checkbox" ? (
+                    <input
+                      type="checkbox"
+                      aria-label="全选当前页"
+                      title={allSelected ? "取消全选当前页" : "全选当前页"}
+                      checked={allSelected}
+                      ref={(element) => {
+                        if (element) element.indeterminate = someSelected;
+                      }}
+                      onChange={() => {
+                        const next = allSelected
+                          ? [...selected].filter((id) => !selectableIds.includes(id))
+                          : Array.from(new Set([...selected, ...selectableIds]));
+                        const nextRows = rows
+                          .filter(({ record }) => next.includes(keyOf(record, rowKey)))
+                          .map(({ record }) => record);
+                        rowSelection.onChange?.(next, nextRows);
+                      }}
+                    />
+                  ) : null}
                 </th>
               )}
-              {expandable && <th className="spec-th spec-sticky-left" style={{ left: (seq ? SEQ_WIDTH : 0) + (rowSelection ? SELECT_WIDTH : 0) }} />}
+              {expandable && <th className="spec-th spec-sticky-left" style={{ left: (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) + (rowSelection ? rowSelection.columnWidth ?? SELECT_WIDTH : 0) }} />}
               {visible.map(({ column, key, sortField, width }, index) => {
                 const activeSort = sortField ? activeSorts.find((item) => item.field === sortField) : undefined;
                 const active = Boolean(activeSort);
@@ -1133,7 +1160,15 @@ export function SpecTable<T extends object>({
                         type={rowSelection.type === "checkbox" ? "checkbox" : "radio"}
                         aria-label="选择当前行"
                         checked={selected.has(id)}
-                        onChange={() => rowSelection.onChange?.(rowSelection.type === "checkbox" ? [id] : [id], [record])}
+                        onChange={() => {
+                          const next = rowSelection.type === "checkbox"
+                            ? (selected.has(id) ? [...selected].filter((key) => key !== id) : [...selected, id])
+                            : [id];
+                          const nextRows = rows
+                            .filter(({ record: item }) => next.includes(keyOf(item, rowKey)))
+                            .map(({ record: item }) => item);
+                          rowSelection.onChange?.(next, nextRows);
+                        }}
                       />
                     </td>
                   )}

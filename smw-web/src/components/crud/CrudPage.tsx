@@ -4,9 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, Plus, ShieldAlert, SquarePen, Trash2, X } from "lucide-react";
 import { crudApi } from "@/lib/crud-api";
 import type { CrudApi } from "@/lib/crud-api";
-import { ApiError } from "@/lib/http";
+import { ApiError, downloadFile } from "@/lib/http";
 import type { FormValues, PageQuery, TreeDeletePreview } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/auth/AuthContext";
+import { ExportMenu } from "./export-menu";
+import type { ExportFormat } from "./export-menu";
+import type { TableRowSelection } from "@/components/table-types";
 import { SpecTable } from "@/components/SpecTable";
 import type { SpecColumn } from "@/components/SpecTable";
 import { Button, EmptyState, ErrorBlock, Field, Input, PageHeader, PasswordInput, ResetFiltersButton, SearchInput, Select, Switch, Textarea } from "@/components/ui/primitives";
@@ -169,6 +173,19 @@ export interface CrudRowHelpers<T = unknown> {
   canCreate: boolean;
 }
 
+/** 列表多选与批量操作条配置；传入即开启行多选。 */
+export interface CrudSelection<T> {
+  /** 返回批量操作按钮节点；已选条数、清空与刷新由母版工具栏承载。 */
+  batchActions?: (context: {
+    keys: string[];
+    rows: T[];
+    clear: () => void;
+    reload: () => void;
+  }) => ReactNode;
+  /** 翻页时保留已选（默认 true），批量操作按选中 ID 作用于跨页结果。 */
+  preserveSelectedRowKeys?: boolean;
+}
+
 interface CrudPageProps<T extends { id: string }> {
   title: string;
   subtitle?: ReactNode;
@@ -252,6 +269,10 @@ interface CrudPageProps<T extends { id: string }> {
   onStatFiltersChange?: (query: PageQuery) => void;
   /** 左侧分组栏当前收窄条件变化时回传（供统计卡分母按范围收窄计算）。 */
   onScopeChange?: (query: PageQuery) => void;
+  /** 审计日志导出端点（如 `/adm/op-log/export`）；传入且当前账号有导出权限时工具栏出现「导出」。 */
+  exportEndpoint?: string;
+  /** 多选与批量操作配置；不传则不显示勾选列。 */
+  selection?: CrudSelection<T>;
   /** 表格与分页之下的详情/联动区域；不影响其他页面布局。 */
   footerPanel?: ReactNode;
   /** 新建表单的额外预填值（如当前 tab 选中的应用），优先级低于行内「添加子级」带来的预填。 */
@@ -443,6 +464,8 @@ export function CrudPage<T extends { id: string }>({
   extraFilterActive,
   onStatFiltersChange,
   onScopeChange,
+  exportEndpoint,
+  selection,
   footerPanel,
   createDefaults,
   treeDefaultCollapsed = true,
@@ -452,12 +475,16 @@ export function CrudPage<T extends { id: string }>({
   const isTreeTable = sortable?.kind === "tree";
   const queryClient = useQueryClient();
   const toast = useToast();
+  const { hasPerm } = useAuth();
   const formId = useId();
   /** 关键字防抖定时器：Enter / Esc / 清空时立即取消，避免旧 timer 覆盖即时结果。 */
   const keywordTimerRef = useRef<number | null>(null);
 
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(20);
+  const [exporting, setExporting] = useState<ExportFormat | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const selectedRowsRef = useRef<Map<string, T>>(new Map());
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
@@ -1119,6 +1146,125 @@ export function CrudPage<T extends { id: string }>({
     }
   };
 
+  // 筛选条件变化时清空多选，避免批量操作误伤已经不在当前筛选结果里的旧选中行。
+  useEffect(() => {
+    setSelectedKeys([]);
+    selectedRowsRef.current.clear();
+  }, [statFiltersKey]);
+
+  useEffect(() => {
+    if (selectedKeys.length === 0) return;
+    const wanted = new Set(selectedKeys);
+    for (const row of rows) {
+      if (wanted.has(row.id)) selectedRowsRef.current.set(row.id, row);
+    }
+  }, [rows, selectedKeys]);
+
+  const clearSelection = () => {
+    setSelectedKeys([]);
+    selectedRowsRef.current.clear();
+  };
+
+  const canExport = Boolean(exportEndpoint) && hasPerm(`POST:${exportEndpoint}`);
+  /** 按当前显示顺序与隐藏状态收集导出列；开关列放最后，和表格视觉顺序一致。 */
+  const exportColumnKeys = (): string[] => {
+    const hiddenSet = new Set(tablePrefs.hidden ?? []);
+    const byKey = new Map(regularColumns.map((column) => [column.key, column]));
+    const ordered: string[] = [];
+    for (const key of tablePrefs.order ?? []) {
+      if (!byKey.has(key) || hiddenSet.has(key)) continue;
+      ordered.push(key);
+      byKey.delete(key);
+    }
+    for (const key of byKey.keys()) {
+      if (!hiddenSet.has(key)) ordered.push(key);
+    }
+    for (const column of toggleColumns) {
+      if (!hiddenSet.has(column.key)) ordered.push(column.key);
+    }
+    return ordered;
+  };
+
+  const handleExport = async (format: ExportFormat) => {
+    if (!exportEndpoint || exporting) return;
+    const columns = exportColumnKeys();
+    if (columns.length === 0) {
+      toast.error("当前没有可见列，请先在列设置中至少保留一列再导出");
+      return;
+    }
+    const query: Record<string, string> = {};
+    const source: PageQuery = { ...statFilters, _orderBy: orderBy };
+    for (const [key, value] of Object.entries(source)) {
+      if (value === undefined || value === null || value === "") continue;
+      if (Array.isArray(value)) {
+        value.forEach((item, index) => {
+          if (item === undefined || item === null || item === "") return;
+          query[`${key}-${index}`] = String(item);
+        });
+      } else {
+        query[key] = String(value);
+      }
+    }
+    setExporting(format);
+    try {
+      const { blob, filename } = await downloadFile(exportEndpoint, {
+        body: { format, columns, query },
+        fallbackName: `${title}.${format}`,
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.rel = "noopener";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      toast.success(`已导出「${filename}」`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "导出失败，请稍后重试");
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const rowSelection: TableRowSelection<T> | undefined = selection
+    ? {
+        type: "checkbox",
+        selectedRowKeys: selectedKeys,
+        preserveSelectedRowKeys: selection.preserveSelectedRowKeys !== false,
+        onChange: (keys) => setSelectedKeys(keys.map(String)),
+      }
+    : undefined;
+
+  const selectedRows = selectedKeys
+    .map((id) => selectedRowsRef.current.get(id))
+    .filter((row): row is T => Boolean(row));
+  const hasSelectionBar = Boolean(selection) && selectedKeys.length > 0;
+  const toolbarRight = canExport || hasSelectionBar ? (
+    <div className="mr-1 flex items-center gap-1.5">
+      {hasSelectionBar && selection ? (
+        <div className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[12px] text-accent-strong">
+          <span className="whitespace-nowrap">
+            已选 <b className="tnum">{selectedKeys.length}</b> 条
+          </span>
+          {selection.batchActions?.({ keys: selectedKeys, rows: selectedRows, clear: clearSelection, reload: () => void refreshTable() })}
+          <button
+            type="button"
+            onClick={clearSelection}
+            className="rounded px-1 text-[12px] text-muted transition-colors hover:bg-surface hover:text-ink"
+            title="清空已选"
+          >
+            清空
+          </button>
+        </div>
+      ) : null}
+      {canExport && exportEndpoint ? (
+        <ExportMenu onExport={(format) => void handleExport(format)} exporting={exporting} />
+      ) : null}
+    </div>
+  ) : undefined;
+
   const saveColumnPrefs = () => {
     writeTablePrefs(tablePrefsKey, tablePrefs);
     toast.success("列设置已保存", "下次打开这张表沿用当前列顺序与显示列");
@@ -1704,6 +1850,7 @@ export function CrudPage<T extends { id: string }>({
           <SpecTable<T>
             pageKey={`${prefix}-${isTreeTable ? "tree" : "page"}`}
             toolbarLeft={filterToolbar}
+            toolbarRight={toolbarRight}
             toolbarRow="panel"
             fill
             seq={!isTreeTable && !showSortColumn}
@@ -1764,6 +1911,7 @@ export function CrudPage<T extends { id: string }>({
             columnFilters={columnFilters}
             onColumnFiltersChange={setColumnFilters}
             showActiveFilterChips={false}
+            rowSelection={rowSelection}
             rowClassName={(row) =>
               cn(
                 "group transition-colors duration-150 hover:bg-row-hover",
