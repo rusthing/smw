@@ -1482,7 +1482,7 @@ export function CrudPage<T extends { id: string }>({
   const filterToolbar = (
     <>
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+        <div className="flex min-w-0 flex-initial items-center gap-2 overflow-x-auto">
         <SearchInput
           value={keyword}
           onChange={setKeyword}
@@ -1549,7 +1549,8 @@ export function CrudPage<T extends { id: string }>({
 
         </div>
 
-        {/* 重置固定在条件滚动区之外右侧：条件再多也不会把它撑出可视区；
+        {/* 条件区按内容自适应宽度（flex: 0 1 auto）：条件少时重置紧跟最后一项左侧，
+            条件超出可用宽度时条件区收缩并横向滚动，重置仍保持在可视区内。
             点击一并清空关键字、筛选行、列筛选、统计桶和列排序。 */}
         <ResetFiltersButton
           disabled={!canResetFilters}
