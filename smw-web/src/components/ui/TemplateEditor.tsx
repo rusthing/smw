@@ -155,7 +155,7 @@ export default function TemplateEditor({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span className="text-[12px] font-medium text-ink-soft">模板类型</span>
+        <span className="text-[12.5px] font-medium text-ink-soft">模板类型</span>
         <OptionButtons<string>
           ariaLabel="模板类型"
           value={parts.engine}
@@ -173,11 +173,11 @@ export default function TemplateEditor({
       </div>
 
       {showTypeHelp && current && (
-        <div className="text-[12px] leading-relaxed text-muted">
+        <div className="text-[12.5px] leading-relaxed text-muted">
           <div>{current.description}</div>
           {current.syntax && (
             <div className="mt-0.5">
-              <code className="msg-mono rounded bg-sunken px-1 py-0.5 text-[12px]">{current.syntax}</code>
+              <code className="msg-mono rounded bg-sunken px-1 py-0.5 text-[12.5px]">{current.syntax}</code>
             </div>
           )}
         </div>
@@ -264,16 +264,16 @@ export default function TemplateEditor({
           </Button>
         )}
         {formatError ? (
-          <span className="text-[12px] leading-relaxed text-danger">{formatError}</span>
+          <span className="text-[12.5px] leading-relaxed text-danger">{formatError}</span>
         ) : (
           (isJsonTemplate || jsonLike) &&
           !readOnly && (
-            <span className="text-[12px] text-muted">占位符会原样保留</span>
+            <span className="text-[12.5px] text-muted">占位符会原样保留</span>
           )
         )}
         <span style={{ marginLeft: 'auto' }} />
         {showCount && maxLength !== undefined && (
-          <span className={totalLength > maxLength ? 'text-[12px] text-danger' : 'text-[12px] text-muted'}>
+          <span className={totalLength > maxLength ? 'text-[12.5px] text-danger' : 'text-[12.5px] text-muted'}>
             {totalLength} / {maxLength}
           </span>
         )}

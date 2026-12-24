@@ -88,7 +88,7 @@ export function JsonEditor({
         />
         <div className="mt-1 flex min-h-6 items-center justify-between gap-2">
           <span
-            className={showError ? "text-[11.5px] font-medium text-danger" : "text-[11.5px] text-muted"}
+            className={showError ? "text-[12px] font-medium text-danger" : "text-[12px] text-muted"}
             role={showError ? "status" : undefined}
           >
             {showError ? `JSON 语法错误 · ${error}，检查逗号与引号` : (hint ?? "留空表示不配置")}
@@ -100,7 +100,7 @@ export function JsonEditor({
       </div>
 
       {replaced && (
-        <div className="mt-1 flex items-center gap-2 text-[11.5px] text-muted" role="status">
+        <div className="mt-1 flex items-center gap-2 text-[12px] text-muted" role="status">
           <span>已填入「{replaced.label}」</span>
           <button
             type="button"

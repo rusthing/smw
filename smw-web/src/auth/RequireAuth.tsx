@@ -47,9 +47,9 @@ export function RequirePerm({ perm, children }: { perm: string; children: ReactN
       <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-warn-soft text-warn">
         <ShieldAlert size={26} />
       </div>
-      <h1 className="mt-5 text-[20px] font-semibold text-ink">没有访问权限</h1>
+      <h1 className="mt-5 text-[21px] font-semibold text-ink">没有访问权限</h1>
       <p className="mt-2 text-[13px] leading-relaxed text-muted">
-        当前账号没有权限 URN 前缀 <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12px] text-ink-soft">{perm}</code>
+        当前账号没有权限 URN 前缀 <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[12.5px] text-ink-soft">{perm}</code>
         。请让管理员在「角色 → 授权」里分配对应权限。
       </p>
       {/* 用 Link 而不是硬编码 "/"：部署在 /adm-web/ 子路径时不会跳出应用 */}

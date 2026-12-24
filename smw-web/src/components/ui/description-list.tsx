@@ -47,7 +47,7 @@ export function Description({
       className={cn("min-w-0", className)}
       style={span >= 2 ? { gridColumn: `span ${span} / span ${span}` } : undefined}
     >
-      <dt className="text-[11.5px] text-muted">{label}</dt>
+      <dt className="text-[12px] text-muted">{label}</dt>
       <dd className="mt-0.5 min-w-0 break-words text-[12.5px] leading-5 text-ink">{children ?? "--"}</dd>
     </div>
   );

@@ -10,7 +10,7 @@
  * 服务端在响应里用 `pswdKind` 告知本次实际校验的类型，仅用于提示文案。
  */
 import { useId } from "react";
-import { Field, Input } from "@/components/ui/primitives";
+import { Field, PasswordInput } from "@/components/ui/primitives";
 
 /** 服务端回执：只约定弹窗需要用到的字段。 */
 export interface AuditVerifyResult {
@@ -54,14 +54,13 @@ export function AuditPasswordField({
   return (
     <Field
       label="审核口令（未设置时使用登录口令）"
-      htmlFor={id}
+      htmlFor={inputId}
       required
       hint="删除属于高风险操作，需要输入审核口令确认；没有设置审核口令时，输入登录口令即可。"
       error={error}
     >
-      <Input
+      <PasswordInput
         id={inputId}
-        type="password"
         autoComplete="off"
         autoFocus={autoFocus}
         value={value}

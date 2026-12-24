@@ -113,10 +113,11 @@ async function send<T>(url: string, options: SendOptions = {}): Promise<T | unde
       body: body === undefined ? undefined : restoreU64(JSON.stringify(body)),
     });
   } catch (error) {
-    throw new ApiError(
-      `无法连接接口（${url}）：${error instanceof Error ? error.message : "网络错误"}`,
-      { status: 0 },
-    );
+    // 面向用户的文案说人话；URL 与底层错误留 detail，排查时展开 / 看控制台。
+    throw new ApiError("网络异常，无法连接服务，请检查网络后重试", {
+      status: 0,
+      detail: `${url}：${error instanceof Error ? error.message : "网络错误"}`,
+    });
   }
 
   // 先处理 401 再解析响应体：网关/登录页可能返回空体或 HTML，不能让 JSON 解析
@@ -142,7 +143,9 @@ async function send<T>(url: string, options: SendOptions = {}): Promise<T | unde
         ? "登录状态已失效，请重新登录"
         : response.status === 403
           ? "当前账号没有执行该操作的权限"
-          : `请求失败（HTTP ${response.status}）`;
+          : response.status >= 500
+            ? "服务暂时不可用，请稍后重试"
+            : `请求失败（HTTP ${response.status}）`;
     throw new ApiError(payload?.msg || statusHint, {
       status: response.status,
       result: payload?.result,

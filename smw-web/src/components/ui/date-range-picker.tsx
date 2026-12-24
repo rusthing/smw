@@ -232,7 +232,7 @@ export function DateRangePicker({
       onBlur={() => setPreview((currentPreview) => (currentPreview && sameRange(currentPreview, preset.value) ? null : currentPreview))}
       onClick={() => apply(preset.value)}
       className={cn(
-        "truncate rounded-md border px-1 py-1.5 text-center text-[11.5px] transition-colors",
+        "truncate rounded-md border px-1 py-1.5 text-center text-[12px] transition-colors",
         selected
           ? "border-accent/50 bg-accent-soft text-accent-strong"
           : "border-line text-ink-soft hover:border-accent/40 hover:bg-sunken hover:text-ink",
@@ -248,7 +248,7 @@ export function DateRangePicker({
   return (
     <>
       <div className={cn("inline-flex shrink-0 items-center", className)} style={style}>
-        {label && <span className="mr-1.5 whitespace-nowrap text-[11.5px] text-muted">{label}</span>}
+        {label && <span className="mr-1.5 whitespace-nowrap text-[12px] text-muted">{label}</span>}
         <button
           ref={triggerRef}
           type="button"
@@ -301,7 +301,7 @@ export function DateRangePicker({
           >
             <div className="mb-1.5 flex items-baseline justify-between px-0.5">
               <span className="text-[11px] font-semibold text-muted">快捷选择</span>
-              <span className="text-[10.5px] text-muted">点选立即生效</span>
+              <span className="text-[11px] text-muted">点选立即生效</span>
             </div>
 
             {/* 快捷档按组横排（6 列一行）：档位从 6 个加到 12 个后仍只占两三行，
@@ -310,8 +310,8 @@ export function DateRangePicker({
               {groups.map((group, index) => (
                 <div key={group.label}>
                   <div className="mb-1 flex items-center gap-1.5 px-0.5">
-                    <span className="text-[10.5px] text-muted">{group.label}</span>
-                    {index === 0 && <span className="text-[10px] text-muted/60">按当前时刻折算</span>}
+                    <span className="text-[11px] text-muted">{group.label}</span>
+                    {index === 0 && <span className="text-[11px] text-muted/60">按当前时刻折算</span>}
                   </div>
                   <div className="grid grid-cols-6 gap-1">
                     {group.presets.map((preset) => renderPreset(preset, activeKey === preset.key))}
@@ -323,7 +323,7 @@ export function DateRangePicker({
             <div className="my-2 border-t border-line/70" />
 
             <div className="flex flex-col gap-1.5">
-              <label className="flex items-center gap-2 text-[11.5px] text-muted">
+              <label className="flex items-center gap-2 text-[12px] text-muted">
                 <span className="w-8 shrink-0">开始</span>
                 <input
                   type={inputType}
@@ -339,7 +339,7 @@ export function DateRangePicker({
                 />
               </label>
               <div className="flex items-center gap-1.5">
-                <label className="flex min-w-0 flex-1 items-center gap-2 text-[11.5px] text-muted">
+                <label className="flex min-w-0 flex-1 items-center gap-2 text-[12px] text-muted">
                   <span className="w-8 shrink-0">结束</span>
                   <input
                     type={inputType}
@@ -362,13 +362,13 @@ export function DateRangePicker({
                     setDraft((currentDraft) => ({ ...currentDraft, end: nowValue(precision) }));
                   }}
                   title="把结束时间设为当前时刻"
-                  className="h-8 shrink-0 rounded-md border border-line-strong px-2 text-[11.5px] text-ink-soft transition-colors hover:border-accent/50 hover:text-ink"
+                  className="h-8 shrink-0 rounded-md border border-line-strong px-2 text-[12px] text-ink-soft transition-colors hover:border-accent/50 hover:text-ink"
                 >
                   现在
                 </button>
               </div>
 
-              <div className={cn("min-h-[18px] text-[11.5px]", invalid ? "text-danger" : "text-muted")}>
+              <div className={cn("min-h-[18px] text-[12px]", invalid ? "text-danger" : "text-muted")}>
                 {invalid ? "结束时间不能早于开始时间" : "只填一端表示单边条件"}
               </div>
 
@@ -379,7 +379,7 @@ export function DateRangePicker({
                     setDraft({ start: "", end: "" });
                     setPreview(null);
                   }}
-                  className="rounded-md px-2 py-1 text-[12px] text-muted transition-colors hover:bg-sunken hover:text-ink"
+                  className="rounded-md px-2 py-1 text-[12.5px] text-muted transition-colors hover:bg-sunken hover:text-ink"
                 >
                   清除
                 </button>
@@ -387,7 +387,7 @@ export function DateRangePicker({
                   <button
                     type="button"
                     onClick={closeAndFocus}
-                    className="rounded-md border border-line-strong px-2.5 py-1 text-[12px] text-ink-soft transition-colors hover:bg-sunken"
+                    className="rounded-md border border-line-strong px-2.5 py-1 text-[12.5px] text-ink-soft transition-colors hover:bg-sunken"
                   >
                     取消
                   </button>
@@ -396,7 +396,7 @@ export function DateRangePicker({
                     disabled={invalid}
                     onClick={() => apply(current)}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors",
+                      "rounded-md px-2.5 py-1 text-[12.5px] font-medium transition-colors",
                       invalid
                         ? "cursor-not-allowed bg-sunken text-muted"
                         : "bg-accent text-white hover:bg-accent-strong",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
@@ -26,6 +26,47 @@ export interface PaletteAction {
   /** 额外的匹配关键词（英文 / 别名），不参与展示 */
   keywords?: string;
   run: () => void;
+}
+
+/**
+ * 页面级动作注册表：命令面板挂在 AppShell（全站一份），而「新建用户」这类主操作
+ * 属于当前页面。AppShell 提供 registry（按 owner 前缀去重），页面用 usePaletteActions
+ * 声明自己的动作，离开页面自动撤下。
+ */
+export interface PaletteRegistry {
+  /** 用 `actions` 整体替换 `owner` 名下的动作；传空数组等于注销。 */
+  register: (owner: string, actions: PaletteAction[]) => void;
+}
+
+export const PaletteRegistryContext = createContext<PaletteRegistry | null>(null);
+
+const OWNER_SEP = "\u0001";
+
+/**
+ * 把当前页面的主操作接进命令面板（⌘K）。`owner` 用「模块:标识」命名，如 `crud:users`。
+ * 每次渲染可传新数组：内部按 id+label 签名比较，内容没变不触发上层重渲染；
+ * 动作的 run 在调用时取最新闭包，页面状态变了不需要重新注册。
+ */
+export function usePaletteActions(owner: string, actions: PaletteAction[]) {
+  const register = useContext(PaletteRegistryContext)?.register;
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const signature = actions
+    .map((action) => `${action.id}${OWNER_SEP}${action.label}`)
+    .join("\u0002");
+  useEffect(() => {
+    if (!register || !owner) return;
+    register(
+      owner,
+      actionsRef.current.map((action) => ({
+        ...action,
+        run: () => actionsRef.current.find((item) => item.id === action.id)?.run(),
+      })),
+    );
+    return () => register(owner, []);
+    // signature 已涵盖 actions 的 id / label；动作闭包变化由 actionsRef 兜住。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [register, owner, signature]);
 }
 
 export function CommandPalette({
@@ -207,9 +248,9 @@ export function CommandPalette({
               }
             }}
             placeholder="跳转页面、执行动作…"
-            className="h-11 flex-1 bg-transparent text-[13.5px] text-ink placeholder:text-muted/70 focus:outline-none"
+            className="h-11 flex-1 bg-transparent text-[14px] text-ink placeholder:text-muted/70 focus:outline-none"
           />
-          <kbd className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[10px] text-muted">
+          <kbd className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-muted">
             ESC
           </kbd>
         </div>
@@ -236,7 +277,7 @@ export function CommandPalette({
                 />
                 <span className="min-w-0 flex-1 truncate text-[13px]">{action.label}</span>
                 {action.hint && (
-                  <span className="max-w-[220px] shrink-0 truncate font-mono text-[10.5px] text-muted">
+                  <span className="max-w-[220px] shrink-0 truncate font-mono text-[11px] text-muted">
                     {action.hint}
                   </span>
                 )}
@@ -246,7 +287,7 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="flex items-center gap-3 border-t border-line bg-sunken/60 px-3.5 py-1.5 text-[10.5px] text-muted">
+        <div className="flex items-center gap-3 border-t border-line bg-sunken/60 px-3.5 py-1.5 text-[11px] text-muted">
           <span>↑↓ 选择</span>
           <span>↵ 执行</span>
           <span className="ml-auto font-mono">{brand}</span>

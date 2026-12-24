@@ -1,24 +1,26 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, Plus, SquarePen, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, Plus, ShieldAlert, SquarePen, Trash2, X } from "lucide-react";
 import { crudApi } from "@/lib/crud-api";
 import type { CrudApi } from "@/lib/crud-api";
+import { ApiError } from "@/lib/http";
 import type { FormValues, PageQuery, TreeDeletePreview } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
 import { SpecTable } from "@/components/SpecTable";
 import type { SpecColumn } from "@/components/SpecTable";
-import { Button, EmptyState, ErrorBlock, Field, Input, PageHeader, ResetFiltersButton, SearchInput, Select, Switch, Textarea } from "@/components/ui/primitives";
+import { Button, EmptyState, ErrorBlock, Field, Input, PageHeader, PasswordInput, ResetFiltersButton, SearchInput, Select, Switch, Textarea } from "@/components/ui/primitives";
 import { TabBar } from "@/components/ui/tabs";
 import { Modal, useToast } from "@/components/ui/overlay";
 import { OptionButtons } from "@/components/ui/OptionButtons";
 import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
-import { ResizeHandle, usePaneSize } from "@/components/ui/split-pane";
+import { ResizeHandle, usePaneRatio, usePaneSize } from "@/components/ui/split-pane";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { readTablePrefs, writeTablePrefs, type TablePrefs } from "./table-prefs";
 import { formatOrderByList, removeColumnSort, toSnakeCase } from "./column-sort";
 import type { ColumnSort } from "./column-sort";
 import { AuditPasswordField, verifyAuditPassword } from "@/components/ui/audit-password";
+import { usePaletteActions } from "@/components/layout/CommandPalette";
 import { ScopePanel } from "./scope-panel";
 import { effectiveScopeValue, scopeCreateValue, scopePanelVisible } from "./scope";
 import type { CrudScopeDef } from "./scope";
@@ -296,7 +298,7 @@ function FilterControl({
     // 启用 / 显示这类布尔条件统一用下拉：按钮组在筛选行里占宽且和多选筛选控件不同构，
     // 下拉能保持所有筛选项同一形态；序列化仍走 boolean 分支，false 不会被吞掉。
     return (
-      <label className="flex items-center gap-1.5 text-[11.5px] text-muted">
+      <label className="flex items-center gap-1.5 text-[12px] text-muted">
         <span className="whitespace-nowrap">{def.label}</span>
         <Select
           aria-label={def.label}
@@ -324,7 +326,7 @@ function FilterControl({
   // 规范：0–1 个选项不渲染选择控件，2–5 个用按钮组，≥6 个仍用下拉。
   if (def.options.length <= 1) {
     return (
-      <div className="flex items-center gap-1.5 text-[11.5px] text-muted">
+      <div className="flex items-center gap-1.5 text-[12px] text-muted">
         <span className="whitespace-nowrap">{def.label}</span>
         <span className="text-[12.5px] text-ink-soft">{def.options[0]?.label ?? "无"}</span>
       </div>
@@ -333,7 +335,7 @@ function FilterControl({
 
   if (def.options.length <= 5) {
     return (
-      <div className="flex items-center gap-1.5 text-[11.5px] text-muted">
+      <div className="flex items-center gap-1.5 text-[12px] text-muted">
         <span className="whitespace-nowrap">{def.label}</span>
         <OptionButtons
           ariaLabel={def.label}
@@ -346,7 +348,7 @@ function FilterControl({
   }
 
   return (
-    <label className="flex items-center gap-1.5 text-[11.5px] text-muted">
+    <label className="flex items-center gap-1.5 text-[12px] text-muted">
       <span className="whitespace-nowrap">{def.label}</span>
       <Select
         value={typeof value === "string" ? value : ""}
@@ -386,7 +388,7 @@ function EntityFilterControl({
   const options = def.options ?? optionsQuery.data ?? [];
 
   return (
-    <label className="flex items-center gap-1.5 text-[11.5px] text-muted">
+    <label className="flex items-center gap-1.5 text-[12px] text-muted">
       <span className="whitespace-nowrap">{def.label}</span>
       <Select
         value={typeof value === "string" ? value : ""}
@@ -464,14 +466,33 @@ export function CrudPage<T extends { id: string }>({
   const tablePrefsKey = tableId ?? prefix;
   const [tablePrefs, setTablePrefs] = useState<TablePrefs>(() => readTablePrefs(tablePrefsKey));
   /**
-   * 底部详情面板高度（规范 §7）：表格与详情是上下两块结构，中间必须有可拖动隔离栏，
-   * 否则详情里的长文本永远挤在固定 286px 里，表格多出来的高度也用不上。
+   * 底部详情面板高度（规范 §7）：表格与详情是上下两块结构，中间必须有可拖动隔离栏。
+   * 用「占容器高度的比重」而不是写死像素：窗口变高/变矮时上下两块自动按比例分配，
+   * 拖动隔离栏也实时换算成新的比重，上下始终联动且刷新沿用。
    */
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [layoutHeight, setLayoutHeight] = useState(0);
+  useEffect(() => {
+    const node = layoutRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setLayoutHeight(entry.contentRect.height));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const {
-    size: footerPanelHeight,
-    setSize: setFooterPanelHeight,
-    reset: resetFooterPanelHeight,
-  } = usePaneSize({ storageKey: `${prefix}-footer-panel`, initial: 286, min: 120, max: 560 });
+    ratio: footerRatio,
+    setRatio: setFooterRatio,
+    reset: resetFooterRatio,
+  } = usePaneRatio({
+    storageKey: `${prefix}-footer-panel-ratio`,
+    initial: 0.45,
+    min: 0.15,
+    max: 0.8,
+  });
+  // 上方表格至少保留 SpecTable 的 260px 最小高度（再留出隔离栏与间距），
+  // 避免小窗口下详情把列表挤出容器。
+  const effectiveFooterRatio =
+    layoutHeight > 0 ? Math.min(footerRatio, Math.max(0.15, 1 - 282 / layoutHeight)) : footerRatio;
   const [refreshing, setRefreshing] = useState(false);
 
   /** 表头点击排序状态（按点击顺序支持多字段）；空数组表示按页面声明的 defaultOrderBy 排。 */
@@ -691,6 +712,12 @@ export function CrudPage<T extends { id: string }>({
   });
 
   const rows = query.data?.list ?? [];
+  /**
+   * 403 与「查无数据」是两回事：以前都跑进空态，文案还写着「可能没有权限」，
+   * 用户分不清是没数据、没权限还是接口坏了。403 单独给「没有查看权限」空态，
+   * 且不提供「重试」——重试多少次结果都一样。
+   */
+  const forbidden = query.isError && query.error instanceof ApiError && query.error.status === 403;
   useEffect(() => {
     if (!onRowSelect || selectedRowId == null || query.isLoading) return;
     const current = rows.find((row) => row.id === selectedRowId);
@@ -1339,6 +1366,26 @@ export function CrudPage<T extends { id: string }>({
   // 「新建菜单菜单」这种重复，之前就是这样。
   const entityLabel = title.replace(/管理$/, "");
 
+  // 命令面板（⌘K）里可直接「新建」：动作只在当前 CrudPage 挂载期间有效；
+  // 不能新建（只读权限）时传空数组，面板里不会出现点了没反应的入口。
+  usePaletteActions(
+    `crud:${prefix}`,
+    canCreate
+      ? [
+          {
+            id: "create",
+            // 默认按钮文案只有「新建」两个字，进面板要带上实体名才看得懂；页面自定义的
+            // 「新建人员 / 新增任职」本身已完整，不再拼实体名免得重复。
+            label: createLabel === "新建" ? `新建${entityLabel}` : createLabel,
+            hint: entityLabel,
+            icon: Plus,
+            keywords: `new create 新建 添加 ${title}`,
+            run: () => openCreate(),
+          },
+        ]
+      : [],
+  );
+
   /** 单元格内容仍由页面声明决定（自定义 render / 开关 / 通用文本），母版只管表格骨架。 */
   const renderCell = (column: CrudColumn<T>, row: T) => {
     const text = (row as Record<string, unknown>)[column.key];
@@ -1348,6 +1395,7 @@ export function CrudPage<T extends { id: string }>({
           checked={Boolean(text)}
           disabled={togglingId === row.id}
           label={Boolean(text) ? column.toggle.labels?.on ?? "启用" : column.toggle.labels?.off ?? "停用"}
+          ariaLabel={`${column.label}：${itemLabel(row)}`}
           onChange={(next) => void toggleStatus(row, column, next)}
         />
       );
@@ -1613,6 +1661,7 @@ export function CrudPage<T extends { id: string }>({
       )}
 
       <div
+        ref={layoutRef}
         className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-4", splitLayout && "lg:flex-row lg:gap-0")}
         style={splitLayout ? ({ "--scope-w": `${scopePane.size}px`, "--side-w": `${sidePane.size}px` } as CSSProperties) : undefined}
       >
@@ -1738,7 +1787,13 @@ export function CrudPage<T extends { id: string }>({
                 : undefined,
             })}
             locale={{
-              emptyText: query.isError ? (
+              emptyText: forbidden ? (
+                <EmptyState
+                  icon={<ShieldAlert size={18} />}
+                  title="没有查看权限"
+                  description="当前账号没有查看这类数据的权限；如需查看，请联系管理员开通对应的权限点。"
+                />
+              ) : query.isError ? (
                 <ErrorBlock title="列表加载失败" error={query.error} onRetry={() => void query.refetch()} />
               ) : (
                 <EmptyState
@@ -1754,8 +1809,7 @@ export function CrudPage<T extends { id: string }>({
                           .join("与") + "下没有记录；可清空关键字、重置筛选或切换到「全部」。"
                       : activeScopeLabel
                         ? `分组「${activeScopeLabel}」下还没有记录；可以切到「全部」查看其它分组，或在这里直接新建。`
-                        : emptyDescription ??
-                          "暂时没有查到记录。可能数据还没产生，也可能你的账号没有查看这类数据的权限。"
+                        : emptyDescription ?? "这里还没有数据；新建或导入后，记录会显示在这里。"
                   }
                   action={
                     activeScopeLabel ? (
@@ -1773,13 +1827,16 @@ export function CrudPage<T extends { id: string }>({
           <>
             <ResizeHandle
               direction="vertical"
-              onResize={(delta) => setFooterPanelHeight((current) => current - delta)}
-              onReset={resetFooterPanelHeight}
+              onResize={(delta) => {
+                if (layoutHeight <= 0) return;
+                setFooterRatio((current) => current - delta / layoutHeight);
+              }}
+              onReset={resetFooterRatio}
               label="调整详情面板高度"
             />
             <div
-              className="flex min-h-0 shrink-0 flex-col overflow-auto"
-              style={{ height: footerPanelHeight }}
+              className="flex min-h-0 shrink-0 flex-col overflow-hidden"
+              style={{ flexBasis: `${effectiveFooterRatio * 100}%` }}
             >
               {footerPanel}
             </div>
@@ -1808,7 +1865,7 @@ export function CrudPage<T extends { id: string }>({
           </>
         }
       >
-        <form onSubmit={submit} className="grid grid-cols-2 gap-3.5">
+        <form onSubmit={submit} className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           {visibleFields.map((field, index) => {
             const inputId = `${formId}-${fieldKey(field, index)}`;
             const value = editing?.values[field.name];
@@ -1829,7 +1886,7 @@ export function CrudPage<T extends { id: string }>({
             const staticOption =
               field.type === "select" && field.fixedOptions && !staleOption && shownOptions.length <= 1;
             return (
-              <div key={fieldKey(field, index)} className={field.span === 2 || field.type === "textarea" ? "col-span-2" : ""}>
+              <div key={fieldKey(field, index)} className={field.span === 2 || field.type === "textarea" ? "sm:col-span-2" : ""}>
                 <Field
                   label={field.label}
                   htmlFor={field.render || field.type === "switch" || useOptionButtons || staticOption ? undefined : inputId}
@@ -1890,15 +1947,25 @@ export function CrudPage<T extends { id: string }>({
                       disabled={field.disabled}
                       onChange={(event) => setFieldValue(field.name, event.target.value)}
                     />
-                  ) : (
-                    <Input
+                  ) : field.type === "password" ? (
+                    <PasswordInput
                       id={inputId}
-                      type={field.type === "password" ? "password" : field.type === "number" ? "number" : "text"}
                       value={current}
                       placeholder={field.placeholder}
                       required={field.required}
                       disabled={field.disabled}
-                      autoComplete={field.type === "password" ? "new-password" : "off"}
+                      autoComplete="new-password"
+                      onChange={(event) => setFieldValue(field.name, event.target.value)}
+                    />
+                  ) : (
+                    <Input
+                      id={inputId}
+                      type={field.type === "number" ? "number" : "text"}
+                      value={current}
+                      placeholder={field.placeholder}
+                      required={field.required}
+                      disabled={field.disabled}
+                      autoComplete="off"
                       onChange={(event) => setFieldValue(field.name, event.target.value)}
                     />
                   )}
@@ -1907,7 +1974,7 @@ export function CrudPage<T extends { id: string }>({
             );
           })}
           {formError && (
-            <div role="alert" className="col-span-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger">
+            <div role="alert" className="sm:col-span-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[12.5px] text-danger">
               {formError}
             </div>
           )}
@@ -1966,7 +2033,7 @@ export function CrudPage<T extends { id: string }>({
                 <div className="rounded-lg border border-line bg-sunken px-3 py-2 text-[12.5px] text-ink">
                   将同时删除 {deleteTarget.preview.count} 个子节点，它们也会一并移除。
                 </div>
-                <div className="max-h-40 overflow-auto rounded-lg border border-line px-3 py-2 text-[12px] leading-relaxed text-muted">
+                <div className="max-h-40 overflow-auto rounded-lg border border-line px-3 py-2 text-[12.5px] leading-relaxed text-muted">
                   {deleteTarget.preview.items.map((item) => item.name).join("、")}
                 </div>
               </>

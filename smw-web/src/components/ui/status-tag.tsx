@@ -116,7 +116,7 @@ export function StatusTag<T extends string | number = number>({
       content={
         <div className="flex max-w-[360px] flex-col gap-1">
           {rows.map((row) => (
-            <div key={row.label} className="flex items-start gap-2 text-[12px] leading-5">
+            <div key={row.label} className="flex items-start gap-2 text-[12.5px] leading-5">
               <span className="shrink-0 text-muted">{row.label}</span>
               <span className="min-w-0 break-all text-ink-soft">{row.value}</span>
             </div>

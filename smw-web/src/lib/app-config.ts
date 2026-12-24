@@ -41,6 +41,12 @@ export interface AppConfig {
   crossShellPalette?: boolean;
   /** 个人中心安全卡片下方的端专属提示（一行一条）；缺省不显示。 */
   profileHints?: string[];
+  /**
+   * 独立站是否提供「浅色 / 深色」切换（账号菜单里）。
+   * 只有 styles.css 里写了 `.adm-federated[data-theme="dark"]` 暗色令牌的端才能开；
+   * 联邦窗口里主题由 uiam 宿主决定，无论开不开都不显示这个入口。
+   */
+  themeSwitch?: boolean;
   /** 专用外壳端设为 true，kit 不强制同步标准 AppShell。 */
   customShell?: boolean;
 }

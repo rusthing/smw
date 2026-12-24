@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthContext";
 import { admAuthApi, currentUserApi } from "@/lib/adm-api";
@@ -6,8 +6,10 @@ import { cn, formatMs } from "@/lib/utils";
 import type { AdmAccountUser, AdmAccountPerm } from "@/lib/adm-contract";
 import { sm3 } from "@/lib/sm3";
 import { appConfig } from "@/app.config";
-import { Badge, Button, Field, Hint, Input, PageHeader, Panel, Spinner, Textarea } from "@/components/ui/primitives";
+import { Badge, Button, Field, Hint, Input, PageHeader, Panel, PasswordInput, Spinner, Textarea } from "@/components/ui/primitives";
 import { useToast, useConfirm } from "@/components/ui/overlay";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
+import { validateEmail, validateMobile } from "@/lib/validate";
 import { AvatarPicker } from "@/components/ui/user-avatar";
 import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
 import { ChevronDown, Eraser, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, UserCircle } from "lucide-react";
@@ -50,17 +52,39 @@ export function ProfilePage() {
     enabled: Boolean(session),
   });
 
+  /** 服务端当前值：既是表单初值，也是判断「资料有没有未保存修改」的基准。 */
+  const baseline = useMemo<ProfileForm>(
+    () => ({
+      nickName: userQuery.data?.nickName ?? "",
+      accountAvatar: userQuery.data?.accountAvatar ?? "",
+      mobile: userQuery.data?.mobile ?? "",
+      email: userQuery.data?.email ?? "",
+      remark: userQuery.data?.remark ?? "",
+    }),
+    [userQuery.data],
+  );
+
+  /**
+   * 只在「换了一个账号 / 首次加载完成」时灌一次初值。之后缓存里字段变化（例如清除
+   * 手机号后的 setQueryData）不能再整份覆盖表单，否则会把其它字段还没保存的草稿冲掉。
+   */
+  const loadedUserIdRef = useRef<string | null>(null);
   useEffect(() => {
     const user = userQuery.data;
-    if (!user) return;
-    setForm({
-      nickName: user.nickName ?? "",
-      accountAvatar: user.accountAvatar ?? "",
-      mobile: user.mobile ?? "",
-      email: user.email ?? "",
-      remark: user.remark ?? "",
-    });
-  }, [userQuery.data]);
+    if (!user || loadedUserIdRef.current === user.id) return;
+    loadedUserIdRef.current = user.id;
+    setForm(baseline);
+  }, [userQuery.data, baseline]);
+
+  // 资料和口令两个卡片共用一个离开守卫：只挂一次，否则站内跳转会连弹两个确认框。
+  const profileDirty =
+    Boolean(userQuery.data) &&
+    (Object.keys(baseline) as Array<keyof ProfileForm>).some((key) => form[key] !== baseline[key]);
+  const passwordDirty = Boolean(oldPassword || newPassword || confirmPassword);
+  useUnsavedGuard(
+    (profileDirty || passwordDirty) && !savingProfile && !savingPassword,
+    "个人资料或登录口令有未保存的修改，离开后会丢失这些修改。",
+  );
 
   const roleNames = authz?.roles ?? [];
   const mobileSet = Boolean(userQuery.data?.mobile);
@@ -110,18 +134,38 @@ export function ProfilePage() {
 
   const saveProfile = async () => {
     if (!session) return;
+    // 与用户管理同一套规则：手机号 11 位且 1 开头、邮箱形如 a@b.c，不合法不提交。
+    const mobileError = validateMobile(form.mobile);
+    if (mobileError) {
+      toast.error(mobileError);
+      return;
+    }
+    const emailError = validateEmail(form.email);
+    if (emailError) {
+      toast.error(emailError);
+      return;
+    }
     setSavingProfile(true);
+    const payload = {
+      nickName: optionalText(form.nickName),
+      // 空串折成 null：ModifyDto 的 Some(None) 表示清空，不传等于「不修改」
+      accountAvatar: optionalText(form.accountAvatar),
+      mobile: optionalText(form.mobile),
+      email: optionalText(form.email),
+      remark: optionalText(form.remark),
+    };
     try {
-      await currentUserApi.modifyProfile(session.userId, {
-        nickName: optionalText(form.nickName),
-        // 空串折成 null：ModifyDto 的 Some(None) 表示清空，不传等于「不修改」
-        accountAvatar: optionalText(form.accountAvatar),
-        mobile: optionalText(form.mobile),
-        email: optionalText(form.email),
-        remark: optionalText(form.remark),
-      });
+      await currentUserApi.modifyProfile(session.userId, payload);
       // 顶栏头像读的是会话，保存后同步一份，省得刷新才变
       updateSession({ accountAvatar: form.accountAvatar.trim() || undefined });
+      // 提交前 trim 过，表单同步成实际提交的值，否则前后空格会让「未保存」一直亮着
+      setForm({
+        nickName: payload.nickName ?? "",
+        accountAvatar: payload.accountAvatar ?? "",
+        mobile: payload.mobile ?? "",
+        email: payload.email ?? "",
+        remark: payload.remark ?? "",
+      });
       toast.success("个人资料已保存");
       await queryClient.invalidateQueries({ queryKey: ["user", "profile"] });
     } catch (error) {
@@ -201,7 +245,21 @@ export function ProfilePage() {
       <PageHeader
         title="个人中心"
         subtitle="查看账号信息与权限，修改资料和登录口令。"
-        actions={<Badge tone={roleNames.length > 0 ? "info" : "neutral"}>{roleNames.length > 0 ? `${roleNames.length} 个角色` : "未分配角色"}</Badge>}
+        actions={
+          authz ? (
+            roleNames.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {roleNames.map((role) => (
+                  <Badge key={role.id} tone="info">
+                    {role.name}
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <Badge tone="neutral">未分配角色</Badge>
+            )
+          ) : undefined
+        }
       />
 
       {userQuery.isLoading ? (
@@ -229,7 +287,7 @@ export function ProfilePage() {
               </div>
               <div>
                 <dt className="text-muted">最近登录</dt>
-                <dd className="mt-0.5 font-mono text-[11.5px] text-ink-soft">{formatMs(userQuery.data?.lastLoginMs)}</dd>
+                <dd className="mt-0.5 font-mono text-[12px] text-ink-soft">{formatMs(userQuery.data?.lastLoginMs)}</dd>
               </div>
               <div>
                 <dt className="text-muted">初始口令</dt>
@@ -241,15 +299,15 @@ export function ProfilePage() {
               </div>
               <div>
                 <dt className="text-muted">令牌到期</dt>
-                <dd className="mt-0.5 font-mono text-[11.5px] text-ink-soft">{formatMs(session?.expireMs)}</dd>
+                <dd className="mt-0.5 font-mono text-[12px] text-ink-soft">{formatMs(session?.expireMs)}</dd>
               </div>
               <div>
                 <dt className="text-muted">认证通道</dt>
-                <dd className="mt-0.5 font-mono text-[11.5px] text-ink-soft">HttpOnly Cookie</dd>
+                <dd className="mt-0.5 font-mono text-[12px] text-ink-soft">HttpOnly Cookie</dd>
               </div>
               <div>
                 <dt className="text-muted">登录日志</dt>
-                <dd className="mt-0.5 font-mono text-[11.5px] text-ink-soft">{session?.loginLogId || "--"}</dd>
+                <dd className="mt-0.5 font-mono text-[12px] text-ink-soft">{session?.loginLogId || "--"}</dd>
               </div>
             </dl>
             {(appConfig.profileHints?.length ?? 0) > 0 && (
@@ -274,7 +332,7 @@ export function ProfilePage() {
                   <div className="text-muted">角色</div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {roleNames.length === 0 ? (
-                      <span className="text-[11.5px] text-muted">没有分配角色。</span>
+                      <span className="text-[12px] text-muted">没有分配角色。</span>
                     ) : (
                       roleNames.map((role) => (
                         <Badge key={role.id} tone="info">
@@ -303,9 +361,9 @@ export function ProfilePage() {
                     )}
                   </div>
                   {permGroups.length === 0 ? (
-                    <p className="mt-1.5 text-[11.5px] text-muted">没有权限行。</p>
+                    <p className="mt-1.5 text-[12px] text-muted">没有权限行。</p>
                   ) : (
-                    <div className="mt-1.5 flex max-h-56 flex-col gap-1 overflow-y-auto">
+                    <div className="mt-1.5 flex max-h-[420px] flex-col gap-1 overflow-y-auto">
                       {permGroups.map(([subject, perms]) => {
                         const open = openResources.has(subject);
                         const urnCount = perms.reduce((sum, perm) => sum + perm.urns.length, 0);
@@ -316,8 +374,8 @@ export function ProfilePage() {
                               onClick={() => toggleResource(subject)}
                               className="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-sunken"
                             >
-                              <span className="text-[11.5px] font-medium text-ink-soft">{subject}</span>
-                              <span className="tnum text-[10.5px] text-muted">
+                              <span className="text-[12px] font-medium text-ink-soft">{subject}</span>
+                              <span className="tnum text-[11px] text-muted">
                                 {perms.length} 权限 / {urnCount} URN
                               </span>
                               <span className="flex-1" />
@@ -337,7 +395,7 @@ export function ProfilePage() {
                                       {perm.urns.map((urn) => (
                                         <code
                                           key={urn}
-                                          className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[10.5px] text-ink-soft"
+                                          className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-ink-soft"
                                         >
                                           {urn}
                                         </code>
@@ -353,7 +411,7 @@ export function ProfilePage() {
                     </div>
                   )}
                 </div>
-                {authzError && <p className="text-[11.5px] text-danger">权限加载失败：{authzError}</p>}
+                {authzError && <p className="text-[12px] text-danger">权限加载失败：{authzError}</p>}
                 <Button size="sm" variant="secondary" onClick={() => void refreshAuthz()} disabled={authzLoading}>
                   <RefreshCw size={13} className={authzLoading ? "animate-spin" : ""} /> 刷新权限
                 </Button>
@@ -380,6 +438,7 @@ export function ProfilePage() {
               </div>
               <Field
                 label="手机号"
+                error={validateMobile(form.mobile) ?? undefined}
                 hint={mobileSet ? "留空表示不修改；如需清空请点「清除」。" : "当前未设置。填写并保存后可绑定手机号登录。"}
               >
                 <div className="flex items-center gap-2">
@@ -404,6 +463,7 @@ export function ProfilePage() {
               </Field>
               <Field
                 label="邮箱"
+                error={validateEmail(form.email) ?? undefined}
                 hint={emailSet ? "留空表示不修改；如需清空请点「清除」。" : "当前未设置。填写并保存后可绑定邮箱登录。"}
               >
                 <div className="flex items-center gap-2">
@@ -451,8 +511,7 @@ export function ProfilePage() {
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <Field label="当前口令" required hint="用于确认是你本人操作。">
-                  <Input
-                    type="password"
+                  <PasswordInput
                     value={oldPassword}
                     autoComplete="current-password"
                     onChange={(event) => setOldPassword(event.target.value)}
@@ -460,26 +519,24 @@ export function ProfilePage() {
                 </Field>
               </div>
               <Field label="新口令" required hint="至少 6 位。">
-                <Input
-                  type="password"
+                <PasswordInput
                   value={newPassword}
                   autoComplete="new-password"
                   onChange={(event) => setNewPassword(event.target.value)}
                 />
               </Field>
               <Field label="确认新口令" required>
-                <Input
-                  type="password"
+                <PasswordInput
                   value={confirmPassword}
                   autoComplete="new-password"
                   onChange={(event) => setConfirmPassword(event.target.value)}
                 />
               </Field>
             </div>
-            {passwordError && <p className="mt-2 text-[11.5px] text-danger">{passwordError}</p>}
+            {passwordError && <p className="mt-2 text-[12px] text-danger">{passwordError}</p>}
             <div className="mt-3 flex items-center justify-between gap-2">
-              <p className="text-[11.5px] leading-relaxed text-muted">
-                只改当前账号的登录口令，不再复用 PUT /adm/user。
+              <p className="text-[12px] leading-relaxed text-muted">
+                口令修改后立即生效；现有登录会话在过期或退出登录前仍然有效。
               </p>
               <Button variant="primary" onClick={() => void changePassword()} disabled={savingPassword}>
                 {savingPassword ? (

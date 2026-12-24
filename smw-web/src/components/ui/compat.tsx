@@ -263,7 +263,7 @@ Input.TextArea = function TextArea({
     <span className="block">
       <Textarea {...props} rows={rows} maxLength={maxLength} value={value ?? ""} className={className} />
       {showCount && maxLength !== undefined && (
-        <span className="mt-0.5 block text-right text-[10.5px] text-muted">{String(value ?? "").length}/{maxLength}</span>
+        <span className="mt-0.5 block text-right text-[11px] text-muted">{String(value ?? "").length}/{maxLength}</span>
       )}
     </span>
   );
@@ -393,7 +393,7 @@ function TagEditor({ values, onChange, placeholder, disabled }: {
       className="rounded bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent-strong"
       onClick={() => onChange?.(values.filter((value) => value !== item))}>{item} ×</button>)}
     <input value={draft} disabled={disabled} placeholder={placeholder}
-      className="min-w-32 flex-1 border-0 bg-transparent px-1 py-1 text-[12px] outline-none"
+      className="min-w-32 flex-1 border-0 bg-transparent px-1 py-1 text-[12.5px] outline-none"
       onChange={(event) => setDraft(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === "," || event.key === ";") {
@@ -504,7 +504,7 @@ export const Typography = {
   Title: function Title({ level = 1, className, style, children, ...props }: {
     level?: number; className?: string; style?: CSSProperties; children: ReactNode; [key: string]: unknown;
   }) {
-    const size = level >= 5 ? "text-[13px]" : level === 4 ? "text-[14px]" : "text-[16px]";
+    const size = level >= 5 ? "text-[13px]" : level === 4 ? "text-[14px]" : "text-[14px]";
     return <h3 className={cn("font-semibold text-ink", size, className)} style={style} {...props}>{children}</h3>;
   },
   Text: function Text({ type, strong, code, copyable, className, style, children, ...props }: {
@@ -561,7 +561,7 @@ export function Card({ title, extra, children, className, style, styles, loading
   return (
     <section className={cn("legacy-card flex min-h-0 flex-col rounded-[14px] border border-line bg-surface shadow-panel", className)} style={style}>
       {(title || extra) && <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <div className="min-w-0 text-[13.5px] font-semibold text-ink">{title}</div>{extra && <div className="flex min-w-0 flex-wrap items-center gap-2">{extra}</div>}
+        <div className="min-w-0 text-[14px] font-semibold text-ink">{title}</div>{extra && <div className="flex min-w-0 flex-wrap items-center gap-2">{extra}</div>}
       </header>}
       <div className="legacy-card-body min-h-0 flex-1 p-4" style={styles?.body}>{loading ? <Spinner /> : children}</div>
     </section>
@@ -634,7 +634,7 @@ export function Divider({ children, className, style, titlePlacement: _titlePlac
   children?: ReactNode; className?: string; style?: CSSProperties; titlePlacement?: string; plain?: boolean;
 }) {
   if (!children) return <div className={cn("h-px w-full bg-line", className)} style={style} />;
-  return <div className={cn("my-3 flex items-center gap-3 text-[12px] font-medium text-ink-soft", className)} style={style}>
+  return <div className={cn("my-3 flex items-center gap-3 text-[12.5px] font-medium text-ink-soft", className)} style={style}>
     <span className="h-px flex-1 bg-line" />{children}<span className="h-px flex-1 bg-line" /></div>;
 }
 
@@ -721,7 +721,7 @@ export function Popover({ content, title, children, trigger: _trigger = "hover",
     onMouseEnter={() => { const r = ref.current?.getBoundingClientRect(); if (r) setPos({ x: r.left, y: r.bottom + 4 }); setOpen(true); }}
     onMouseLeave={() => setOpen(false)}>
     {children}
-    {open && createPortal(<div className="fixed z-[75] max-w-[340px] rounded-lg border border-line bg-surface p-3 text-[12px] shadow-float" style={{ left: pos.x, top: pos.y }}>
+    {open && createPortal(<div className="fixed z-[75] max-w-[340px] rounded-lg border border-line bg-surface p-3 text-[12.5px] shadow-float" style={{ left: pos.x, top: pos.y }}>
       {title && <div className="mb-1 font-medium text-ink">{title}</div>}{content}
     </div>, overlayPortalTarget())}
   </span>;
@@ -814,7 +814,7 @@ export function Steps({ items, current = 0, onChange, className }: {
         aria-current={current === index ? "step" : undefined}
         className={cn("flex w-full items-center justify-center gap-2 border-b-2 px-2 py-2.5 text-[12.5px]",
           current === index ? "border-accent font-medium text-accent-strong" : index < current ? "border-accent/35 text-ink-soft" : "border-transparent text-muted")}>
-        <span className={cn("grid size-5 shrink-0 place-items-center rounded-full text-[10.5px]",
+        <span className={cn("grid size-5 shrink-0 place-items-center rounded-full text-[11px]",
           current === index ? "bg-accent text-on-accent" : "bg-sunken text-muted")}>{index + 1}</span>
         <span className="truncate">{item.title}</span>
       </button>
@@ -939,8 +939,8 @@ export function Statistic({ title, value, prefix, suffix, valueStyle }: {
   styles?: { content?: CSSProperties }; [key: string]: unknown;
 }) {
   return <div className="min-w-0">
-    <div className="flex items-center gap-1.5 text-[12px] text-muted">{prefix}{title}</div>
-    <div className="mt-1.5 text-[26px] font-semibold leading-tight text-ink" style={valueStyle}>{value}{suffix}</div>
+    <div className="flex items-center gap-1.5 text-[12.5px] text-muted">{prefix}{title}</div>
+    <div className="mt-1.5 text-[27px] font-semibold leading-tight text-ink" style={valueStyle}>{value}{suffix}</div>
   </div>;
 }
 
@@ -951,7 +951,7 @@ export function Segmented<T extends string | number>({ value, onChange, options,
   return <div className={cn("inline-flex flex-wrap rounded-lg border border-line bg-sunken p-0.5", className)}>
     {options?.map((option) => <button key={String(option.value)} type="button" disabled={option.disabled}
       onClick={() => onChange?.(option.value)}
-      className={cn("rounded-md px-3 py-1.5 text-[12px]", value === option.value ? "bg-surface font-medium text-accent shadow-sm" : "text-muted hover:text-ink")}>
+      className={cn("rounded-md px-3 py-1.5 text-[12.5px]", value === option.value ? "bg-surface font-medium text-accent shadow-sm" : "text-muted hover:text-ink")}>
       {option.label}
     </button>)}
   </div>;

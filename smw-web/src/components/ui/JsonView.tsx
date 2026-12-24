@@ -19,12 +19,12 @@ export interface JsonViewProps {
 
 export function JsonView({ text, emptyText = "--", maxHeight = 320, className }: JsonViewProps) {
   if (!text) {
-    return <span className="text-[12px] text-muted">{emptyText}</span>;
+    return <span className="text-[12.5px] text-muted">{emptyText}</span>;
   }
   return (
     <pre
       className={cn(
-        "overflow-auto whitespace-pre-wrap break-all rounded-md bg-sunken/60 p-2 font-mono text-[12px] leading-5 text-ink",
+        "overflow-auto whitespace-pre-wrap break-all rounded-md bg-sunken/60 p-2 font-mono text-[12.5px] leading-5 text-ink",
         className,
       )}
       style={{ maxHeight }}

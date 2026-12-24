@@ -750,12 +750,13 @@ export function SpecTable<T extends object>({
         className={cn(
           "flex shrink-0 items-center gap-2",
           toolbarRow === "panel"
-            ? "flex-nowrap border-b border-line bg-sunken/40 px-3 py-2.5"
+            ? /* 宽屏保持单行（与表头对齐），窄屏允许换行，避免筛选控件被挤成竖排文字 */
+              "flex-wrap border-b border-line bg-sunken/40 px-3 py-2.5 lg:flex-nowrap"
             : "flex-wrap pb-2",
         )}
       >
         {toolbarLeft}
-        <div className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-muted">
+        <div className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] text-muted">
           {/*
             规范 4.2：右角常驻块顺序固定 —— 排序状态胶囊 → 共 N 条 → 工具四件套。
             表头被滚出视口后，排序口径仍要看得见；条数不再只挂在页脚。
@@ -765,7 +766,7 @@ export function SpecTable<T extends object>({
               type="button"
               title="点击清除排序"
               onClick={() => onSortChange(null)}
-              className="hidden items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-[11.5px] text-ink-soft transition-colors hover:border-accent hover:text-accent-strong sm:inline-flex"
+              className="hidden items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-[12px] text-ink-soft transition-colors hover:border-accent hover:text-accent-strong sm:inline-flex"
             >
               排序：{sortTitle || sort.field}{sort.dir === "asc" ? " ↑" : " ↓"}
               <span aria-hidden className="text-muted">×</span>
@@ -820,7 +821,7 @@ export function SpecTable<T extends object>({
                         setDensityMenu(false);
                       }}
                       className={cn(
-                        "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[12px] transition-colors hover:bg-sunken",
+                        "flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[12.5px] transition-colors hover:bg-sunken",
                         density === item.value ? "text-accent-strong" : "text-ink-soft",
                       )}
                     >
@@ -878,7 +879,7 @@ export function SpecTable<T extends object>({
                     return entries.map(({ key, column }, index) => {
                       const locked = key === firstKey;
                       return (
-                        <div key={key} className="flex items-center gap-1 rounded px-1 py-1 text-[12px] text-ink-soft hover:bg-sunken">
+                        <div key={key} className="flex items-center gap-1 rounded px-1 py-1 text-[12.5px] text-ink-soft hover:bg-sunken">
                           <label className="flex min-w-0 flex-1 items-center gap-2 px-1">
                             <input
                               type="checkbox"
@@ -911,7 +912,7 @@ export function SpecTable<T extends object>({
                   })()}
                   <button
                     type="button"
-                    className="mt-1 flex w-full items-center justify-center gap-1 rounded border border-line px-2 py-1 text-[11.5px] text-muted transition-colors hover:border-accent hover:text-accent-strong"
+                    className="mt-1 flex w-full items-center justify-center gap-1 rounded border border-line px-2 py-1 text-[12px] text-muted transition-colors hover:border-accent hover:text-accent-strong"
                     onClick={() => {
                       if (onResetPrefs) { onResetPrefs(); return; }
                       applyHidden([]);
@@ -922,7 +923,7 @@ export function SpecTable<T extends object>({
                   {onSavePrefs && (
                     <button
                       type="button"
-                      className="mt-1 flex w-full items-center justify-center gap-1 rounded border border-accent/40 bg-accent-soft px-2 py-1 text-[11.5px] text-accent-strong transition-colors hover:border-accent"
+                      className="mt-1 flex w-full items-center justify-center gap-1 rounded border border-accent/40 bg-accent-soft px-2 py-1 text-[12px] text-accent-strong transition-colors hover:border-accent"
                       onClick={onSavePrefs}
                     >保存为我的默认</button>
                   )}
@@ -945,7 +946,7 @@ export function SpecTable<T extends object>({
               type="button"
               title="点击清除该列条件"
               onClick={() => updateFilter(item.key, undefined)}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-[11.5px] text-ink-soft transition-colors hover:border-accent hover:text-accent-strong"
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-[12px] text-ink-soft transition-colors hover:border-accent hover:text-accent-strong"
             >
               {item.label}<span aria-hidden className="text-muted">×</span>
             </button>
@@ -974,9 +975,10 @@ export function SpecTable<T extends object>({
         </div>
       )}
 
-      <div ref={scrollRef} className="spec-scroll min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-surface">
+      <div ref={scrollRef} className="spec-scroll min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-surface [container-type:inline-size]">
         {/* minWidth 只是「横向至少要有多宽」的下限，不能大于列宽之和：
-            否则表格被撑到 minWidth，差额又会被按比例摊给每一列，序号列就不再是 56。 */}
+            否则表格被撑到 minWidth，差额又会被按比例摊给每一列，序号列就不再是 56。
+            空态行靠 100cqw 的粘性容器对齐到滚动视口宽度，不按整张宽表居中。 */}
         <table
           className="spec-table border-separate border-spacing-0 table-fixed"
           style={{ minWidth: Math.min(minWidth, structuralWidth + visibleSum) }}
@@ -1039,7 +1041,7 @@ export function SpecTable<T extends object>({
                   >
                     <span className="flex min-w-0 items-center gap-1">
                       <span className="min-w-0 flex-1 truncate">{column.title}</span>
-                      {sortField && sortableApi && <span className={cn("text-[9px]", active ? "text-accent" : "text-muted/40")}>{state === "asc" ? "▲" : state === "desc" ? "▼" : "↕"}</span>}
+                      {sortField && sortableApi && <span className={cn("text-[11px]", active ? "text-accent" : "text-muted/40")}>{state === "asc" ? "▲" : state === "desc" ? "▼" : "↕"}</span>}
                       {/* 漏斗自己吃掉点击：表头本身就绑了排序 */}
                       {onColumnFiltersChange && filterables.has(key) && (
                         <span className="shrink-0" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
@@ -1070,7 +1072,20 @@ export function SpecTable<T extends object>({
             {loading ? (
               <tr><td colSpan={colCount}><LoadingBlock /></td></tr>
             ) : rows.length === 0 ? (
-              <tr><td colSpan={colCount}><EmptyState title={typeof locale?.emptyText === "string" ? locale.emptyText : "暂无数据"} /></td></tr>
+              <tr><td colSpan={colCount}>
+                {/* emptyText 允许直接给节点（CrudPage 的 403 无权限态、错误重试块、带操作的
+                    空态都靠它）；以前非字符串一律退化成「暂无数据」，这些节点从来没显示过。
+                    外层按滚动容器可视宽度（100cqw）粘在左侧，宽表横向溢出时提示也不会被裁掉。 */}
+                <div className="sticky left-0 flex justify-center" style={{ width: "100cqw" }}>
+                  {locale?.emptyText == null ? (
+                    <EmptyState title="暂无数据" />
+                  ) : typeof locale.emptyText === "string" ? (
+                    <EmptyState title={locale.emptyText} />
+                  ) : (
+                    locale.emptyText
+                  )}
+                </div>
+              </td></tr>
             ) : rows.map(({ record, depth, hasChildren }, rowIndex) => {
               const id = keyOf(record, rowKey);
               const rowProps = onRow?.(record, rowIndex);
@@ -1167,14 +1182,14 @@ export function SpecTable<T extends object>({
       </div>
 
       {!page && (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-1 py-2 text-[12px] text-muted">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-1 py-2 text-[12.5px] text-muted">
           <span>共 {total} 条</span>
           {footerStats}
         </div>
       )}
 
       {page && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-1 py-2 text-[12px] text-muted">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-1 py-2 text-[12.5px] text-muted">
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
               {page?.showTotal
@@ -1209,7 +1224,7 @@ export function SpecTable<T extends object>({
           <div key={key} data-fit-key={key}>
             <div className="spec-th flex w-max items-center gap-1">
               <span className="whitespace-nowrap">{column.title}</span>
-              {sortField && sortableApi ? <span className="text-[9px]">↕</span> : null}
+              {sortField && sortableApi ? <span className="text-[11px]">↕</span> : null}
               {onColumnFiltersChange && filterables.has(key) ? <span className="inline-block h-[18px] w-[18px]" /> : null}
             </div>
             {rows.slice(0, 12).map(({ record }, rowIndex) => (

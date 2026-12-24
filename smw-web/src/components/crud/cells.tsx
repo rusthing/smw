@@ -90,7 +90,7 @@ export function CellValue({
       );
     case "id":
       return (
-        <code className="font-mono text-[11.5px] text-muted" title={String(value)}>
+        <code className="font-mono text-[12px] text-muted" title={String(value)}>
           {formatCellText(value, "id")}
         </code>
       );
@@ -98,7 +98,7 @@ export function CellValue({
       return <span className="tnum">{String(value)}</span>;
     case "code":
       return (
-        <code className="font-mono text-[11.5px] text-muted" title={String(value)}>
+        <code className="font-mono text-[12px] text-muted" title={String(value)}>
           {String(value)}
         </code>
       );

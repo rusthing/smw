@@ -327,7 +327,7 @@ export function ManagedPicker<T>({
         onClick={() => (open ? closePanel() : openPanel())}
         className={cn(
           "flex w-full items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-left text-ink transition-colors hover:border-line-strong focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:bg-sunken disabled:text-muted",
-          compact ? "h-8 text-[12px]" : "h-9 text-[13px]",
+          compact ? "h-8 text-[12.5px]" : "h-9 text-[13px]",
           className,
         )}
       >
@@ -376,7 +376,7 @@ export function ManagedPicker<T>({
                       setTreeSelected(null);
                     }}
                     className={cn(
-                      "shrink-0 rounded-md px-2 py-0.5 text-[11.5px] transition-colors",
+                      "shrink-0 rounded-md px-2 py-0.5 text-[12px] transition-colors",
                       activeRealm === null
                         ? "bg-accent-soft font-medium text-accent-strong"
                         : "text-ink-soft hover:bg-sunken hover:text-ink",
@@ -393,7 +393,7 @@ export function ManagedPicker<T>({
                         setTreeSelected(null);
                       }}
                       className={cn(
-                        "shrink-0 rounded-md px-2 py-0.5 text-[11.5px] transition-colors",
+                        "shrink-0 rounded-md px-2 py-0.5 text-[12px] transition-colors",
                         activeRealm === realm.id
                           ? "bg-accent-soft font-medium text-accent-strong"
                           : "text-ink-soft hover:bg-sunken hover:text-ink",
@@ -414,7 +414,7 @@ export function ManagedPicker<T>({
                         value={treeQuery}
                         onChange={(event) => setTreeQuery(event.target.value)}
                         placeholder={`搜索${treeTitle}`}
-                        className="h-6 min-w-0 flex-1 bg-transparent text-[11.5px] text-ink outline-none placeholder:text-muted/80"
+                        className="h-6 min-w-0 flex-1 bg-transparent text-[12px] text-ink outline-none placeholder:text-muted/80"
                       />
                       {parentCodes.size > 0 && (
                         <TreeExpandControls
@@ -434,12 +434,12 @@ export function ManagedPicker<T>({
                         onClick={() => setTreeSelected(null)}
                         aria-pressed={!treeSelected}
                         className={cn(
-                          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] font-medium transition-colors",
+                          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] font-medium transition-colors",
                           !treeSelected ? "bg-accent-soft text-accent-strong" : "text-ink-soft hover:bg-sunken hover:text-ink",
                         )}
                       >
                         全部
-                        <span className="ml-auto text-[10.5px] font-normal text-muted">不限</span>
+                        <span className="ml-auto text-[11px] font-normal text-muted">不限</span>
                       </button>
                       {(realmTree ?? []).length === 0 ? (
                         <p className="px-2 py-3 text-[11px] leading-relaxed text-muted">{treeEmptyText}</p>
@@ -476,7 +476,7 @@ export function ManagedPicker<T>({
                                   aria-pressed={active}
                                   title={node.label}
                                   className={cn(
-                                    "flex min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 py-1 text-left text-[12px] transition-colors",
+                                    "flex min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 py-1 text-left text-[12.5px] transition-colors",
                                     active
                                       ? "bg-accent-soft font-medium text-accent-strong"
                                       : "text-ink-soft hover:bg-sunken hover:text-ink",
@@ -502,7 +502,7 @@ export function ManagedPicker<T>({
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
                       placeholder={searchPlaceholder}
-                      className="h-6 min-w-0 flex-1 bg-transparent text-[12px] text-ink outline-none placeholder:text-muted/80"
+                      className="h-6 min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-muted/80"
                     />
                   </div>
 
@@ -516,7 +516,7 @@ export function ManagedPicker<T>({
                             <th
                               key={column.key}
                               className={cn(
-                                "sticky top-0 z-20 whitespace-nowrap border-b border-line-strong bg-sunken px-2.5 py-1.5 text-left text-[10.5px] font-medium text-muted",
+                                "sticky top-0 z-20 whitespace-nowrap border-b border-line-strong bg-sunken px-2.5 py-1.5 text-left text-[11px] font-medium text-muted",
                                 column.className,
                               )}
                             >
@@ -535,7 +535,7 @@ export function ManagedPicker<T>({
                               key={id}
                               onClick={() => choose(row)}
                               className={cn(
-                                "cursor-pointer text-[12px] transition-colors",
+                                "cursor-pointer text-[12.5px] transition-colors",
                                 active ? "bg-accent-soft/60" : "hover:bg-sunken/70",
                               )}
                             >
@@ -559,7 +559,7 @@ export function ManagedPicker<T>({
                       </tbody>
                     </table>
                     {pageRows.length === 0 ? (
-                      <p className="px-3 py-8 text-center text-[12px] text-muted">
+                      <p className="px-3 py-8 text-center text-[12.5px] text-muted">
                         {loading ? "加载中…" : emptyText}
                       </p>
                     ) : null}

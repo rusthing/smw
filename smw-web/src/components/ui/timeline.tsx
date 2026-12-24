@@ -42,7 +42,7 @@ export function Timeline({ items, className }: { items: TimelineItem[]; classNam
               {last ? null : <span className="mt-1 w-px flex-1 bg-line" aria-hidden />}
             </div>
             <div className={cn("flex min-w-0 flex-1 flex-col gap-1", last ? "pb-0" : "pb-3")}>
-              {item.title ? <div className="text-[12px] leading-4 text-muted">{item.title}</div> : null}
+              {item.title ? <div className="text-[12.5px] leading-4 text-muted">{item.title}</div> : null}
               {item.children}
             </div>
           </li>

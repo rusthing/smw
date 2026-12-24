@@ -51,7 +51,7 @@ function useDebouncedCommit<T>(value: T, commit: (value: T) => void, delay = 350
 }
 
 function PanelHint({ children }: { children: ReactNode }) {
-  return <span className="text-[10.5px] leading-4 text-muted">{children}</span>;
+  return <span className="text-[11px] leading-4 text-muted">{children}</span>;
 }
 
 function TextBody({
@@ -292,7 +292,7 @@ function EnumBody({
             onChange={(event) => setKeyword(event.target.value)}
             placeholder="搜索选项"
             aria-label={`搜索「${label}」选项`}
-            className="h-7 pl-6 text-[12px]"
+            className="h-7 pl-6 text-[12.5px]"
           />
         </div>
       )}
@@ -369,7 +369,7 @@ function EnumRow({
 function EmptyBody({ mode, label }: { mode: "blank" | "filled"; label: string }) {
   return (
     <div className="space-y-2">
-      <p className="rounded-md bg-sunken px-2 py-1.5 text-[12px] text-ink-soft">
+      <p className="rounded-md bg-sunken px-2 py-1.5 text-[12.5px] text-ink-soft">
         {mode === "blank" ? `只列「${label}」为空的行` : `只列「${label}」有值的行`}
       </p>
       <PanelHint>
@@ -544,8 +544,8 @@ export function ColumnFilterTrigger({
             className="fixed z-[58] rounded-xl border border-line bg-surface p-2.5 shadow-float outline-none"
           >
             <div className="mb-2 flex items-center justify-between px-0.5">
-              <span className="truncate text-[11.5px] font-medium text-ink-soft">按「{label}」筛选</span>
-              <span className="text-[10.5px] text-muted">{modeHint}</span>
+              <span className="truncate text-[12px] font-medium text-ink-soft">按「{label}」筛选</span>
+              <span className="text-[11px] text-muted">{modeHint}</span>
             </div>
 
             {resolved.kind !== "enum" && resolved.allowEmpty && (

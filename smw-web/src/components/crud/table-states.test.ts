@@ -33,10 +33,12 @@ describe("CrudPage 表格骨架唯一", () => {
     expect(crudPage).toContain("fitWidth: column.fitWidth");
   });
 
-  /** 上下两块结构必须有隔离栏（规范 §7）：底部详情面板不再写死高度。 */
-  it("底部详情面板带可拖动隔离栏", () => {
+  /** 上下两块结构必须有隔离栏（规范 §7）：底部详情面板按容器比例自适应，不写死像素。 */
+  it("底部详情面板带可拖动隔离栏且按比例自适应", () => {
     expect(crudPage).toContain('label="调整详情面板高度"');
-    expect(crudPage).toContain("usePaneSize({ storageKey: `${prefix}-footer-panel`");
+    expect(crudPage).toContain("usePaneRatio({");
+    expect(crudPage).toContain("`${prefix}-footer-panel-ratio`");
+    expect(crudPage).toContain("flexBasis: `${effectiveFooterRatio * 100}%`");
   });
 
   /**

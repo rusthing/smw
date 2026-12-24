@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
@@ -9,11 +9,15 @@ import {
   iconOf,
   sectionNodes,
 } from "@/components/layout/nav";
-import { CommandPalette } from "@/components/layout/CommandPalette";
+import { CommandPalette, PaletteRegistryContext } from "@/components/layout/CommandPalette";
+import type { PaletteAction, PaletteRegistry } from "@/components/layout/CommandPalette";
 import type { NavNode, NavSection } from "@/components/layout/nav";
 import { useScopedAppMenus, useShellApps } from "./use-shell-apps";
 import { appConfig } from "@/app.config";
+import { BUILD_STAMP } from "@/lib/build-info";
 import { shellKind } from "@/lib/shell";
+import { applyColorScheme, readColorScheme, writeColorScheme } from "@/lib/theme";
+import type { ColorScheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
@@ -23,12 +27,13 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   ExternalLink,
-  LoaderCircle,
   LogOut,
   Menu,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  Sun,
   UserCircle,
   X,
 } from "lucide-react";
@@ -54,10 +59,17 @@ function AccountMenu({
   name,
   roleText,
   onLogout,
+  showThemeToggle,
+  scheme,
+  onToggleScheme,
 }: {
   name: string;
   roleText: string;
   onLogout: () => void;
+  /** 只有独立站且端上声明 themeSwitch 才给外观切换入口（联邦窗口由宿主决定主题） */
+  showThemeToggle: boolean;
+  scheme: ColorScheme;
+  onToggleScheme: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -98,7 +110,7 @@ function AccountMenu({
             {name}
           </span>
           {/* 空间不足时只隐藏角色名，账号名保留 */}
-          <span className="mt-0.5 hidden max-w-[150px] truncate text-[10.5px] leading-tight text-muted sm:block">
+          <span className="mt-0.5 hidden max-w-[150px] truncate text-[11px] leading-tight text-muted sm:block">
             {roleText}
           </span>
         </span>
@@ -113,6 +125,24 @@ function AccountMenu({
           <Link to="/profile" role="menuitem" className={MENU_ITEM_CLASS} onClick={() => setOpen(false)}>
             <UserCircle size={14} className="text-muted" /> {appConfig.profileLabel ?? "个人中心 / 修改口令"}
           </Link>
+          {showThemeToggle && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onToggleScheme();
+              }}
+              className={cn(MENU_ITEM_CLASS, "w-full")}
+            >
+              {scheme === "dark" ? (
+                <Sun size={14} className="text-muted" />
+              ) : (
+                <Moon size={14} className="text-muted" />
+              )}
+              {scheme === "dark" ? "切换为浅色" : "切换为深色"}
+            </button>
+          )}
           <div className="my-1 border-t border-line" />
           <button
             type="button"
@@ -148,7 +178,7 @@ function AppSectionHeader({ label, collapsed }: { label: string; collapsed: bool
       title={label}
     >
       <AppWindow size={12} className="shrink-0 text-accent/70" />
-      <span className={cn("truncate text-[10.5px] font-semibold tracking-wide text-ink-soft", collapsed && "lg:hidden")}>
+      <span className={cn("truncate text-[11px] font-semibold tracking-wide text-ink-soft", collapsed && "lg:hidden")}>
         {label}
       </span>
       <span className={cn("h-px flex-1 bg-line-strong", collapsed && "lg:hidden")} />
@@ -228,7 +258,7 @@ function NavTree({
         if (hasChildren) {
           const isOpen = expanded.has(node.id);
           const groupClass = cn(
-            "flex min-h-[34px] flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors",
+            "flex min-h-[34px] flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
             active ? "text-accent-strong" : "text-ink-soft hover:bg-row-hover hover:text-ink",
             collapsed && "lg:h-10 lg:justify-center lg:gap-0 lg:px-0 lg:py-0",
           );
@@ -383,7 +413,7 @@ function crossShellTarget(): string | undefined {
 }
 
 export function AppShell() {
-  const { session, authz, authzError, authzLoading, logout, refreshAuthz } = useAuth();
+  const { session, authz, authzError, logout, refreshAuthz } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -391,6 +421,34 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+
+  /** 命令面板里的页面级动作：由当前页面通过 usePaletteActions 注册，按 owner 前缀整体替换。 */
+  const [pageActions, setPageActions] = useState<PaletteAction[]>([]);
+  const registerPageActions = useCallback((owner: string, actions: PaletteAction[]) => {
+    const prefix = `${owner}\u0001`;
+    setPageActions((current) => {
+      const rest = current.filter((action) => !action.id.startsWith(prefix));
+      if (actions.length === 0) return rest.length === current.length ? current : rest;
+      return [...rest, ...actions.map((action) => ({ ...action, id: `${prefix}${action.id}` }))];
+    });
+  }, []);
+  const paletteRegistry = useMemo<PaletteRegistry>(
+    () => ({ register: registerPageActions }),
+    [registerPageActions],
+  );
+
+  /** 外观切换只在独立站生效：联邦窗口的 data-theme 由宿主写，子应用不抢。 */
+  const themeSwitchEnabled = Boolean(appConfig.themeSwitch) && shellKind() === "standalone";
+  const [scheme, setScheme] = useState<ColorScheme>(readColorScheme);
+  useEffect(() => {
+    if (themeSwitchEnabled) applyColorScheme(scheme);
+  }, [themeSwitchEnabled, scheme]);
+  const toggleScheme = () => {
+    const next: ColorScheme = scheme === "dark" ? "light" : "dark";
+    writeColorScheme(next);
+    applyColorScheme(next);
+    setScheme(next);
+  };
 
   // ⌘K / Ctrl+K 打开命令面板；输入框里按下时也打开，和常见后台一致。
   useEffect(() => {
@@ -522,8 +580,8 @@ export function AppShell() {
             {brandGlyph}
           </div>
           <div className={cn("min-w-0 flex-1", collapsed && "lg:hidden")}>
-            <div className="text-[13.5px] font-semibold leading-tight text-ink">{appConfig.brandName}</div>
-            <div className="text-[10.5px] leading-tight text-muted">{appConfig.brandSubtitle}</div>
+            <div className="text-[14px] font-semibold leading-tight text-ink">{appConfig.brandName}</div>
+            <div className="text-[11px] leading-tight text-muted">{appConfig.brandSubtitle}</div>
           </div>
           <button
             type="button"
@@ -550,7 +608,7 @@ export function AppShell() {
 
         <nav aria-label="主导航" className={cn("flex-1 overflow-y-auto px-2.5 py-3", collapsed && "lg:px-2")}>
           {!hasVisibleEntries ? (
-            <div className={cn("px-2 py-3 text-[11.5px] leading-relaxed text-muted", collapsed && "lg:hidden")}>
+            <div className={cn("px-2 py-3 text-[12px] leading-relaxed text-muted", collapsed && "lg:hidden")}>
               当前账号没有可见菜单。
             </div>
           ) : (
@@ -594,27 +652,32 @@ export function AppShell() {
           )}
         </nav>
 
-        <div className={cn("border-t border-line px-3 py-3", collapsed && "lg:px-2")}>
+        <div className={cn("border-t border-line px-3 py-2.5", collapsed && "lg:px-2")}>
           <div
             className={cn(
-              "flex items-center justify-between gap-2 text-[10.5px] text-muted",
+              "flex items-center justify-between gap-2 text-[11px] text-muted",
               collapsed && "lg:justify-center",
             )}
           >
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
               <span className={cn("h-1.5 w-1.5 rounded-full", import.meta.env.DEV ? "bg-warn" : "bg-success")} />
               <span className={cn(collapsed && "lg:hidden")}>
                 {import.meta.env.DEV ? "开发环境" : "生产环境"}
               </span>
             </span>
-            <span className={cn("font-mono", collapsed && "lg:hidden")}>{appConfig.commandBrand}</span>
+            <span className={cn("min-w-0 truncate font-mono", collapsed && "lg:hidden")}>{appConfig.commandBrand}</span>
           </div>
+          {BUILD_STAMP && (
+            <div className={cn("mt-1 truncate font-mono text-[11px] text-muted/70", collapsed && "lg:hidden")}>
+              构建 {BUILD_STAMP}
+            </div>
+          )}
           {/* 移动端抽屉里也能进入个人中心 / 退出；联邦窗口由宿主统一提供，隐藏 */}
           <div className="mt-2.5 flex gap-1.5 lg:hidden" data-federated-hide-user>
             <Link
               to="/profile"
               onClick={() => setMobileOpen(false)}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-1.5 text-[11.5px] text-ink-soft transition-colors hover:bg-sunken hover:text-ink"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-1.5 text-[12px] text-ink-soft transition-colors hover:bg-sunken hover:text-ink"
             >
               <UserCircle size={13} /> 个人中心
             </Link>
@@ -624,7 +687,7 @@ export function AppShell() {
                 setMobileOpen(false);
                 void onLogout();
               }}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-1.5 text-[11.5px] text-danger transition-colors hover:bg-danger-soft"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-1.5 text-[12px] text-danger transition-colors hover:bg-danger-soft"
             >
               <LogOut size={13} /> 退出登录
             </button>
@@ -635,11 +698,11 @@ export function AppShell() {
       {collapsed && tooltip && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-[60] hidden -translate-y-1/2 rounded-md border border-line bg-surface px-2 py-1 shadow-panel lg:block"
+          className="pointer-events-none fixed z-[60] hidden max-w-[240px] -translate-y-1/2 rounded-md border border-line bg-surface px-2 py-1 shadow-panel lg:block"
           style={{ top: tooltip.top, left: COLLAPSED_WIDTH + 8 }}
         >
-          <div className="whitespace-nowrap text-[11.5px] font-medium text-ink">{tooltip.label}</div>
-          <div className="whitespace-nowrap text-[10px] text-muted">{tooltip.group}</div>
+          <div className="truncate text-[12px] font-medium text-ink">{tooltip.label}</div>
+          <div className="line-clamp-2 break-words text-[11px] leading-snug text-muted">{tooltip.group}</div>
         </div>
       )}
 
@@ -661,7 +724,7 @@ export function AppShell() {
 
           <div className="min-w-0 flex-1">
             {matched ? (
-              <nav aria-label="面包屑" className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+              <nav aria-label="面包屑" className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">
                 {matched.trail.map((label, index) => (
                   <span key={`${label}-${index}`} className="inline-flex items-center gap-1.5">
                     <span className="truncate">{label}</span>
@@ -671,13 +734,13 @@ export function AppShell() {
                 <span className="truncate font-medium text-ink">{matched.node.label}</span>
               </nav>
             ) : location.pathname === "/profile" ? (
-              <nav aria-label="面包屑" className="flex items-center gap-1.5 text-[12px] text-muted">
+              <nav aria-label="面包屑" className="flex items-center gap-1.5 text-[12.5px] text-muted">
                 <span>账号</span>
                 <ChevronRight size={12} />
                 <span className="font-medium text-ink">个人中心</span>
               </nav>
             ) : (
-              <div className="text-[12px] text-muted">{appConfig.brandName}</div>
+              <div className="text-[12.5px] text-muted">{appConfig.brandName}</div>
             )}
           </div>
 
@@ -686,11 +749,11 @@ export function AppShell() {
             onClick={() => setPaletteOpen(true)}
             aria-label="打开命令面板"
             title="命令面板 ⌘K"
-            className="hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[11.5px] text-muted transition-colors hover:border-line-strong hover:text-ink md:flex"
+            className="hidden h-8 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[12px] text-muted transition-colors hover:border-line-strong hover:text-ink md:flex"
           >
             <Search size={14} />
             <span>搜索页面、执行动作</span>
-            <kbd className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[10px] text-muted">
+            <kbd className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-muted">
               ⌘K
             </kbd>
           </button>
@@ -702,11 +765,6 @@ export function AppShell() {
           >
             <Search size={16} />
           </button>
-          {authzLoading && (
-            <span className="flex items-center gap-1.5 text-[11px] text-muted">
-              <LoaderCircle size={13} className="animate-spin" /> 权限加载
-            </span>
-          )}
           {HeaderAccessory && <HeaderAccessory />}
           {roleNames.length > 0 && (
             <div className="hidden md:block">
@@ -722,15 +780,18 @@ export function AppShell() {
             name={session?.nickName || session?.name || "未登录"}
             roleText={roleNames.length > 0 ? roleNames.join(" · ") : "未分配角色"}
             onLogout={() => void onLogout()}
+            showThemeToggle={themeSwitchEnabled}
+            scheme={scheme}
+            onToggleScheme={toggleScheme}
           />
         </header>
 
-        {/* 内容区只排布提示条与 main；滚动收敛到 main 内部，footer 作为右列固定
-            底栏常驻，长页面内容不再穿透底栏。flex-1/min-h-0 继续给 Outlet 传递
-            确定高度，列表页表格仍在卡片内部滚动。 */}
+        {/* 内容区只排布提示条与 main；滚动收敛到 main 内部，长页面内容不会把
+            整页撑出滚动条。flex-1/min-h-0 继续给 Outlet 传递确定高度，
+            列表页表格仍在卡片内部滚动。品牌与构建戳已在左侧栏底栏，不再单独占一行页脚。 */}
         <div className="flex min-h-0 flex-1 flex-col">
           {session?.loginPswdDefault && (
-            <div className="shrink-0 border-b border-warn/30 bg-warn-soft px-4 py-2 text-[12px] text-warn">
+            <div className="shrink-0 border-b border-warn/30 bg-warn-soft px-4 py-2 text-[12.5px] text-warn">
               当前账号仍在使用初始口令，请尽快到
               <Link to="/profile" className="mx-1 underline underline-offset-2">
                 个人中心
@@ -743,7 +804,7 @@ export function AppShell() {
             const notice = authz ? appConfig.authzNotice?.(authz) : null;
             if (notice) {
               return (
-                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-[12px] text-warn">
+                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-[12.5px] text-warn">
                   <AlertTriangle size={14} />
                   {notice}
                   <Button size="sm" variant="ghost" onClick={() => void refreshAuthz()}>
@@ -754,7 +815,7 @@ export function AppShell() {
             }
             if (!authzError) return null;
             return (
-              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-danger/25 bg-danger-soft px-4 py-2 text-[12px] text-danger">
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-danger/25 bg-danger-soft px-4 py-2 text-[12.5px] text-danger">
                 <AlertTriangle size={14} />
                 权限信息加载失败：{authzError}。
                 {authz ? "暂时显示上次保存的菜单和权限，刷新成功后会自动更新。" : "菜单与页面暂不可用，可重试或重新登录。"}
@@ -773,21 +834,18 @@ export function AppShell() {
                 : "mx-auto flex min-h-0 max-w-[1680px] flex-col overflow-y-auto pb-2",
             )}
           >
-            <Outlet />
+            <PaletteRegistryContext.Provider value={paletteRegistry}>
+              <Outlet />
+            </PaletteRegistryContext.Provider>
           </main>
         </div>
-
-        {/* 右列固定底栏：不进入 main 的滚动流，也不会被 flex 压缩 */}
-        <footer className="mx-auto flex w-full max-w-[1680px] shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-4 pb-3 pt-2 text-[11px] text-muted sm:px-6">
-          <span>{appConfig.footerName}</span>
-          <span>{appConfig.footerDescription}</span>
-        </footer>
       </div>
 
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         brand={appConfig.commandBrand}
+        actions={pageActions}
         // adm 是多应用管理与路由宿主，命令面板保留跨应用跳转；业务壳只传本应用菜单。
         menus={appConfig.crossShellPalette ? authz?.menus ?? [] : scopedMenus}
       />

@@ -101,7 +101,7 @@ export function ScopePanel({
         {scope.loading ? (
           <Spinner label="分组加载中…" />
         ) : scope.options.length === 0 ? (
-          <p className="px-2.5 py-4 text-[11.5px] leading-relaxed text-muted">
+          <p className="px-2.5 py-4 text-[12px] leading-relaxed text-muted">
             {scope.emptyText ?? "还没有分组，请先创建。"}
           </p>
         ) : (
@@ -160,7 +160,7 @@ export function ScopePanel({
       </div>
 
       {/* 统计数量固定在面板底部偏左，不随树滚动（原先挂在标题行右上，改到下部）。 */}
-      <div className="shrink-0 border-t border-line px-3.5 py-2 text-left text-[11.5px] text-muted">
+      <div className="shrink-0 border-t border-line px-3.5 py-2 text-left text-[12px] text-muted">
         共 <span className="tnum font-medium text-ink-soft">{scope.options.length}</span> 个{scope.title}
       </div>
     </aside>

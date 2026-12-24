@@ -158,7 +158,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 <div className="min-w-0 flex-1">
                   <p className="text-[12.5px] font-medium leading-5 text-ink">{item.title}</p>
                   {item.description && (
-                    <p className="mt-0.5 break-words text-[11.5px] leading-snug text-muted">
+                    <p className="mt-0.5 break-words text-[12px] leading-snug text-muted">
                       {item.description}
                     </p>
                   )}
@@ -502,7 +502,7 @@ function DialogFrame({
             </h2>
             {badge}
           </div>
-          {description && <p className="mt-0.5 text-[11.5px] text-muted">{description}</p>}
+          {description && <p className="mt-0.5 text-[12px] text-muted">{description}</p>}
         </div>
         <button type="button" className="cursor-pointer text-muted hover:text-ink" onClick={onClose} aria-label="关闭">
           <X size={17} />
@@ -716,7 +716,7 @@ export function ConfirmDialog({ options, onClose }: { options: ConfirmOptions | 
           />
         ) : null}
         {blocked ? (
-          <div className="rounded-lg border border-danger/25 bg-danger-soft px-2.5 py-2 text-[12px] leading-5 text-danger">
+          <div className="rounded-lg border border-danger/25 bg-danger-soft px-2.5 py-2 text-[12.5px] leading-5 text-danger">
             <p className="mb-1 flex items-center gap-1 font-medium">
               <AlertTriangle className="size-3.5" /> 存在引用，无法删除
             </p>

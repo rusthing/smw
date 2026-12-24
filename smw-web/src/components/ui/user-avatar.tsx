@@ -155,14 +155,14 @@ export function ThirdPartyAvatars({
     { label: "钉钉", src: dd },
   ].filter((item) => item.src);
   if (items.length === 0) {
-    return <p className="text-[11.5px] text-muted">没有第三方头像（微信 / QQ / 钉钉登录后才会带上）。</p>;
+    return <p className="text-[12px] text-muted">没有第三方头像（微信 / QQ / 钉钉登录后才会带上）。</p>;
   }
   return (
     <div className="flex items-center gap-4">
       {items.map((item) => (
         <span key={item.label} className="inline-flex items-center gap-1.5">
           <UserAvatar src={item.src} name={item.label} size="sm" />
-          <span className="text-[11.5px] text-muted">{item.label}</span>
+          <span className="text-[12px] text-muted">{item.label}</span>
         </span>
       ))}
     </div>

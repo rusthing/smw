@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -91,7 +91,7 @@ export function SegmentTabs({
             onClick={() => onChange(tab.key)}
             className={cn(
               "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[12.5px] transition-colors",
-              size === "sm" && "h-7 px-2 text-[12px]",
+              size === "sm" && "h-7 px-2 text-[12.5px]",
               active
                 ? "bg-surface font-medium text-accent shadow-sm ring-1 ring-line/70"
                 : "text-ink-soft hover:bg-surface/60 hover:text-ink",
@@ -115,11 +115,12 @@ export interface TabItem<T extends string = string> {
 }
 
 const TAB_BASE =
-  "-mb-px inline-flex cursor-pointer items-center border-b-2 px-3 py-2 text-[12.5px] font-medium transition-colors";
+  "inline-flex cursor-pointer items-center whitespace-nowrap border-b-2 px-3 py-2 text-[12.5px] font-medium transition-colors";
 
-function tabClass(active: boolean) {
+function tabClass(active: boolean, stretch: boolean) {
   return cn(
     TAB_BASE,
+    stretch ? "flex-1 justify-center" : "shrink-0",
     active ? "border-accent text-accent-strong" : "border-transparent text-muted hover:text-ink",
   );
 }
@@ -141,22 +142,56 @@ export function TabBar<T extends string>({
   /** 标签等分铺满整行；默认按内容宽度左对齐。 */
   stretch?: boolean;
 }) {
+  const refs = useRef(new Map<T, HTMLButtonElement>());
+
+  // 应用多时标签横向滚动，切换后把当前项滚进视野，避免出现「选中的应用看不见」。
+  useEffect(() => {
+    refs.current.get(value)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [value]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (items.length === 0) return;
+    const current = items.findIndex((item) => item.key === value);
+    let target: number | undefined;
+    if (event.key === "ArrowRight") target = (Math.max(0, current) + 1) % items.length;
+    if (event.key === "ArrowLeft") target = (Math.max(0, current) - 1 + items.length) % items.length;
+    if (event.key === "Home") target = 0;
+    if (event.key === "End") target = items.length - 1;
+    if (target === undefined) return;
+    event.preventDefault();
+    const next = items[target];
+    onChange(next.key);
+    refs.current.get(next.key)?.focus();
+  };
+
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn("flex shrink-0 items-center gap-1 border-b border-line", stretch && "w-full", className)}
+      onKeyDown={onKeyDown}
+      /* 应用多时 tab 数量可达十几项：禁止文字换行与挤压，保持单行横向滚动，
+         否则 underline 高低不齐、标签被挤成多行（菜单管理页尤其明显）。 */
+      className={cn(
+        "flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-line",
+        stretch && "w-full",
+        className,
+      )}
     >
       {items.map((item) => {
         const active = value === item.key;
         return (
           <button
             key={item.key}
+            ref={(element) => {
+              if (element) refs.current.set(item.key, element);
+              else refs.current.delete(item.key);
+            }}
             type="button"
             role="tab"
             aria-selected={active}
             aria-controls={`tabpanel-${item.key}`}
-            className={cn(tabClass(active), stretch && "flex-1 justify-center")}
+            tabIndex={active ? 0 : -1}
+            className={tabClass(active, stretch)}
             onClick={() => onChange(item.key)}
           >
             {item.label}

@@ -65,6 +65,53 @@ export function usePaneSize({ storageKey, initial, min = 160, max = 640 }: PaneS
   return { size, setSize, reset };
 }
 
+interface PaneRatioOptions {
+  /** 持久化键；不传则不持久化。 */
+  storageKey?: string;
+  /** 第一块默认占比（0~1）。 */
+  initial: number;
+  min?: number;
+  max?: number;
+}
+
+function readStoredRatio(key: string | undefined, fallback: number) {
+  if (!key) return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw == null ? NaN : Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * 按容器比例分配的分栏尺寸：容器高度/宽度变化时两块同步自适应，
+ * 拖动隔离栏实时换算成新的占比，刷新后沿用。
+ */
+export function usePaneRatio({ storageKey, initial, min = 0.15, max = 0.8 }: PaneRatioOptions) {
+  const [ratio, setRatioState] = useState(() => clamp(readStoredRatio(storageKey, initial), min, max));
+  const setRatio = useCallback(
+    (next: number | ((current: number) => number)) => {
+      setRatioState((current) => {
+        const raw = typeof next === "function" ? next(current) : next;
+        const value = clamp(Math.round(raw * 1000) / 1000, min, max);
+        if (storageKey) {
+          try {
+            window.localStorage.setItem(storageKey, String(value));
+          } catch {
+            /* 隐私模式下写不进去就只保留内存值 */
+          }
+        }
+        return value;
+      });
+    },
+    [storageKey, min, max],
+  );
+  const reset = useCallback(() => setRatio(clamp(initial, min, max)), [setRatio, initial, min, max]);
+  return { ratio, setRatio, reset };
+}
+
 export interface ResizeHandleProps {
   /** `horizontal` 表示左右分栏（竖着的隔离栏），`vertical` 表示上下分栏。 */
   direction?: SplitDirection;

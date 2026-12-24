@@ -19,6 +19,8 @@ import {
   ChevronUp,
   Copy,
   Eraser,
+  Eye,
+  EyeOff,
   Loader2,
   Search,
   X,
@@ -42,7 +44,7 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  xs: "h-7 gap-1 rounded-md px-2 text-[12px]",
+  xs: "h-7 gap-1 rounded-md px-2 text-[12.5px]",
   sm: "h-8 gap-1.5 rounded-md px-2.5 text-[12.5px]",
   md: "h-9 gap-2 rounded-lg px-3.5 text-[13px]",
 };
@@ -169,6 +171,47 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       }}
       {...rest}
     />
+  );
+});
+
+export type PasswordInputProps = Omit<InputProps, "type">;
+
+/**
+ * 口令输入：右侧带「显示 / 隐藏」眼睛按钮。登录页除外，全站口令框都用它
+ * （改了 ProfilePage、CrudPage 的 password 字段、audit-password 三处）。
+ * `className` 作用于外层包装（宽度由调用方决定）；其余属性透传给内层 input。
+ */
+export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(function PasswordInput(
+  { className, disabled, onPressEnter, onKeyDown, ...rest },
+  ref,
+) {
+  const [visible, setVisible] = useState(false);
+  const label = visible ? "隐藏口令" : "显示口令";
+  return (
+    <span className={cn("relative block w-full", className)}>
+      <input
+        ref={ref}
+        type={visible ? "text" : "password"}
+        disabled={disabled}
+        className={cn(INPUT_CLASS, "pr-9")}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (event.key === "Enter") onPressEnter?.(event);
+        }}
+        {...rest}
+      />
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={label}
+        title={label}
+        aria-pressed={visible}
+        onClick={() => setVisible((v) => !v)}
+        className="absolute inset-y-0 right-0 flex w-8 items-center justify-center rounded-r-md text-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:text-muted/50"
+      >
+        {visible ? <EyeOff size={14} /> : <Eye size={14} />}
+      </button>
+    </span>
   );
 });
 
@@ -415,7 +458,7 @@ export function Switch({
       onClick={() => onChange(!checked)}
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center rounded-full border font-medium leading-none transition-colors disabled:opacity-60",
-        size === "sm" ? "h-[18px] min-w-[48px] text-[9.5px]" : "h-5 min-w-[56px] text-[10px]",
+        size === "sm" ? "h-[18px] min-w-[48px] text-[11px]" : "h-5 min-w-[56px] text-[11px]",
         checked
           ? "border-accent bg-accent pl-1.5 pr-5 text-on-accent"
           : "border-line-strong bg-line-strong/50 pl-5 pr-1.5 text-ink-soft",
@@ -455,7 +498,7 @@ export function Field({
   return (
     <div className={cn("flex flex-col gap-1", className)}>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={htmlFor} className="text-[12px] font-medium text-ink-soft">
+        <label htmlFor={htmlFor} className="text-[12.5px] font-medium text-ink-soft">
           {label}
           {required ? <span className="ml-0.5 text-danger">*</span> : null}
         </label>
@@ -463,9 +506,9 @@ export function Field({
       </div>
       {children}
       {error ? (
-        <p role="alert" className="text-[11.5px] leading-4 text-danger">{error}</p>
+        <p role="alert" className="text-[12px] leading-4 text-danger">{error}</p>
       ) : hint ? (
-        <p className="text-[11.5px] leading-4 text-muted">{hint}</p>
+        <p className="text-[12px] leading-4 text-muted">{hint}</p>
       ) : null}
     </div>
   );
@@ -609,8 +652,8 @@ export function Panel({
         <>
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div className="min-w-0">
-              {title ? <h2 className="text-[13.5px] font-semibold text-ink">{title}</h2> : null}
-              {description ? <p className="mt-0.5 text-[11.5px] text-muted">{description}</p> : null}
+              {title ? <h2 className="text-[14px] font-semibold text-ink">{title}</h2> : null}
+              {description ? <p className="mt-0.5 text-[12px] text-muted">{description}</p> : null}
             </div>
             {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
           </header>
@@ -645,8 +688,8 @@ export function PanelHeader({
       <div className="flex min-w-0 items-start gap-2.5">
         {icon ? <span className="mt-[1px] text-muted">{icon}</span> : null}
         <div className="min-w-0">
-          <h2 className="truncate text-[13.5px] font-semibold text-ink">{title}</h2>
-          {subtitle ? <p className="mt-0.5 truncate text-[11.5px] text-muted">{subtitle}</p> : null}
+          <h2 className="truncate text-[14px] font-semibold text-ink">{title}</h2>
+          {subtitle ? <p className="mt-0.5 truncate text-[12px] text-muted">{subtitle}</p> : null}
         </div>
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
@@ -672,7 +715,7 @@ export function PanelState({
     <div className={cn("flex flex-col items-center justify-center gap-2 text-center", compact ? "px-4 py-8" : "px-6 py-14")}>
       {icon ? <span className="mb-1 flex size-9 items-center justify-center rounded-full bg-sunken text-muted">{icon}</span> : null}
       <p className="text-[13px] font-medium text-ink-soft">{title}</p>
-      {description ? <p className="max-w-[360px] text-[12px] leading-relaxed text-muted">{description}</p> : null}
+      {description ? <p className="max-w-[360px] text-[12.5px] leading-relaxed text-muted">{description}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
   );
@@ -741,17 +784,17 @@ export function StatCard({
     <>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[11.5px] font-medium text-muted">{label}</div>
+          <div className="truncate text-[12px] font-medium text-muted">{label}</div>
           <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
             <span className={cn("tnum shrink-0 text-[27px] leading-none font-semibold tracking-[-0.02em]", valueTone)}>{value}</span>
             {denominator != null ? (
               // 「/ 分母 单位」作为一个 nowrap 整体：卡片被挤窄时整组一起换行，不让斜杠 / 分母 / 单位拆散
               <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
                 <span className="tnum text-[14px] font-medium text-muted/60">/ {denominator}</span>
-                {suffix ? <span className="text-[11.5px] text-muted">{suffix}</span> : null}
+                {suffix ? <span className="text-[12px] text-muted">{suffix}</span> : null}
               </span>
             ) : suffix ? (
-              <span className="whitespace-nowrap text-[11.5px] text-muted">{suffix}</span>
+              <span className="whitespace-nowrap text-[12px] text-muted">{suffix}</span>
             ) : null}
           </div>
         </div>
@@ -851,19 +894,32 @@ export function StatCardRow({
         {item.suffix ? <span className="ml-0.5 text-muted">{item.suffix}</span> : null}
       </>
     );
-    const base = "flex shrink-0 items-baseline whitespace-nowrap rounded px-1.5 py-0.5 text-[11.5px] text-muted";
+    const base = "flex shrink-0 items-baseline whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] text-muted";
     if (item.onPress) {
+      // 摘要条整条可点（展开/收起），可点统计项必须画成明显的 chip，否则用户分不清
+      // 点哪里是筛选、点哪里是展开；title 同时说明点下去会发生什么。
+      const labelText = typeof item.label === "string" || typeof item.label === "number" ? String(item.label) : "";
+      const actionTitle = item.active
+        ? labelText ? `取消筛选「${labelText}」` : "取消筛选"
+        : labelText ? `按「${labelText}」筛选` : "筛选";
       return (
         <button
           key={index}
           type="button"
           aria-pressed={item.active}
+          title={actionTitle}
           onClick={(event) => {
             // 阻止冒泡到摘要条：点统计项只走快捷筛选，不触发条上的展开。
             event.stopPropagation();
             item.onPress?.();
           }}
-          className={cn(base, "cursor-pointer transition-colors hover:bg-sunken hover:text-ink", item.active && "bg-accent-soft text-accent")}
+          className={cn(
+            base,
+            "cursor-pointer border transition-colors",
+            item.active
+              ? "border-accent/60 bg-accent-soft font-medium text-accent hover:border-accent"
+              : "border-accent/25 bg-accent-soft/50 hover:border-accent/50 hover:bg-accent-soft hover:text-ink",
+          )}
         >
           {inner}
         </button>
@@ -882,7 +938,7 @@ export function StatCardRow({
         onClick={toggle}
         className="mb-3 flex h-9 w-full shrink-0 cursor-pointer items-center gap-2 rounded-[var(--radius-panel)] border border-line bg-surface px-3 shadow-[var(--shadow-panel)]"
       >
-        <span className="shrink-0 text-[11.5px] text-muted/70">{title}</span>
+        <span className="shrink-0 text-[12px] text-muted/70">{title}</span>
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">{summary.map(renderSummaryItem)}</div>
         <button
           type="button"
@@ -1039,7 +1095,7 @@ export function EmptyState({
     <div className={cn("flex flex-col items-center justify-center gap-2 px-6 py-12 text-center", className)}>
       {icon ? <div className="grid size-9 place-items-center rounded-full border border-line bg-sunken text-muted">{icon}</div> : null}
       <p className="text-[13px] font-medium text-ink">{title}</p>
-      {description ? <p className="max-w-sm text-[12px] leading-5 text-muted">{description}</p> : null}
+      {description ? <p className="max-w-sm text-[12.5px] leading-5 text-muted">{description}</p> : null}
       {action ? <div className="mt-1">{action}</div> : null}
     </div>
   );
@@ -1069,7 +1125,7 @@ export function ErrorBlock({ error, onRetry, title = "读取失败" }: { error: 
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
       <p className="text-[13px] font-medium text-danger">{title}</p>
-      <p className="max-w-lg text-[12px] leading-5 break-words text-muted">{message}</p>
+      <p className="max-w-lg text-[12.5px] leading-5 break-words text-muted">{message}</p>
       {onRetry ? (
         <Button size="xs" variant="secondary" onClick={onRetry}>
           重试
@@ -1147,7 +1203,7 @@ export function Pagination({
   return (
     <div
       className={cn(
-        "flex shrink-0 items-center justify-between gap-2 border-t border-line text-[12px] text-muted",
+        "flex shrink-0 items-center justify-between gap-2 border-t border-line text-[12.5px] text-muted",
         compact ? "flex-nowrap px-2.5 py-1.5" : "flex-wrap px-3 py-2",
       )}
     >
@@ -1162,7 +1218,7 @@ export function Pagination({
             aria-label="每页条数"
             className={cn(
               "rounded border border-line bg-surface text-ink-soft",
-              compact ? "h-6 px-1 text-[11px]" : "h-7 px-1.5 text-[12px]",
+              compact ? "h-6 px-1 text-[11px]" : "h-7 px-1.5 text-[12.5px]",
             )}
           >
             {sizeOptions.map((option) => (
@@ -1204,7 +1260,7 @@ export function Pagination({
 
 export function Mono({ children, className, title }: { children: ReactNode; className?: string; title?: string }) {
   return (
-    <span title={title} className={cn("font-mono text-[11.5px] text-ink-soft", className)}>
+    <span title={title} className={cn("font-mono text-[12px] text-ink-soft", className)}>
       {children}
     </span>
   );
@@ -1234,7 +1290,7 @@ export function Hint({
 }) {
   return (
     <div
-      className={cn("rounded-lg border px-2.5 py-2 text-[12px] leading-5", HINT_TONES[tone], className)}
+      className={cn("rounded-lg border px-2.5 py-2 text-[12.5px] leading-5", HINT_TONES[tone], className)}
       style={style}
     >
       {children}
