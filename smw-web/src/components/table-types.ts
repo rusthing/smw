@@ -55,6 +55,10 @@ export interface TableExpandable<T> {
   rowExpandable?: (record: T) => boolean;
   /** 展开行内容；不传时按 `record.children` 走树形展开。 */
   expandedRowRender?: (record: T, index?: number) => ReactNode;
+  /** 展开箭头是否单独占一列；默认 true。树表把箭头放进排序列时传 false。 */
+  showColumn?: boolean;
+  /** 首列是否按层级自动缩进；默认 true。排序列已负责缩进时传 false。 */
+  indentFirstColumn?: boolean;
 }
 
 export interface TableProps<T = any> {

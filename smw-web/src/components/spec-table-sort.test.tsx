@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SpecTable, shouldCompactPins } from "./SpecTable";
+import { SpecTable, pickResidualTargets, shouldCompactPins } from "./SpecTable";
+import type { SpecColumn } from "./SpecTable";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -62,6 +63,65 @@ describe("SpecTable 排序表头", () => {
     }));
     expect(html).toContain('aria-sort="ascending"');
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+  });
+});
+
+describe("pickResidualTargets（列宽拖拽后余量不再撑回已拖列）", () => {
+  type Row = { id: string };
+  const column = (title: string, width?: number): SpecColumn<Row> =>
+    ({ title, dataIndex: title, ...(width !== undefined ? { width } : {}) });
+  const item = (key: string, width: number, col: SpecColumn<Row>, pin?: "left" | "right") =>
+    ({ key, width, column: col, ...(pin ? { pin } : {}) });
+  const isStruct = (_col: SpecColumn<Row>, key: string) => key === "status";
+
+  it("未拖过的弹性首列继续吸收余量", () => {
+    const visible = [
+      item("name", 468, column("名称"), "left"),
+      item("floor", 80, column("楼层", 80)),
+    ];
+    const result = pickResidualTargets(visible, {}, isStruct);
+    expect(result.allSized).toBe(false);
+    expect(result.targets.map((entry) => entry.key)).toEqual(["name"]);
+  });
+
+  it("用户拖过弹性首列后，余量转给下一个未拖过的内容列，不再把首列撑回原宽", () => {
+    const visible = [
+      item("name", 300, column("名称"), "left"),
+      item("floor", 80, column("楼层", 80)),
+      item("tags", 200, column("标签", 200)),
+    ];
+    const result = pickResidualTargets(visible, { name: 300 }, isStruct);
+    expect(result.allSized).toBe(false);
+    expect(result.targets.map((entry) => entry.key)).toEqual(["floor"]);
+  });
+
+  it("全列声明宽度时默认补给首个内容列；它被拖过后换下一列", () => {
+    const visible = [
+      item("region", 710, column("区域", 360), "left"),
+      item("person", 130, column("在区人数", 130)),
+      item("vehicle", 130, column("在区车辆", 130)),
+      item("updateMs", 180, column("最后更新时间", 180)),
+    ];
+    expect(pickResidualTargets(visible, {}, isStruct).targets.map((entry) => entry.key)).toEqual(["region"]);
+    expect(pickResidualTargets(visible, { region: 500 }, isStruct).targets.map((entry) => entry.key)).toEqual(["person"]);
+  });
+
+  it("所有内容列都被用户拖过时按列宽之和定宽，不再改回任何一列", () => {
+    const visible = [
+      item("region", 300, column("区域", 360), "left"),
+      item("person", 130, column("在区人数", 130)),
+    ];
+    const result = pickResidualTargets(visible, { region: 300, person: 130 }, isStruct);
+    expect(result.allSized).toBe(true);
+    expect(result.targets).toEqual([]);
+  });
+
+  it("结构列不吸收余量，也不挡在内容列前面", () => {
+    const visible = [
+      item("status", 70, column("状态", 70)),
+      item("floor", 80, column("楼层", 80)),
+    ];
+    expect(pickResidualTargets(visible, {}, isStruct).targets.map((entry) => entry.key)).toEqual(["floor"]);
   });
 });
 

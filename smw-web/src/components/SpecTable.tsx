@@ -310,6 +310,33 @@ function keyOf<T>(record: T, rowKey: SpecTableProps<T>["rowKey"]): string {
 
 interface FlatRow<T> { record: T; depth: number; hasChildren: boolean; }
 
+/**
+ * 余量分配目标（规范 §2.2）：
+ * 1. 优先补给未声明宽度且未被用户拖过的弹性内容列；
+ * 2. 没有弹性列时，补给第一个未被用户拖过的内容列；
+ * 3. 所有可吸收列都被用户拖过时返回 allSized，由表格按列宽之和定宽，绝不改回用户拖出的宽度。
+ */
+export function pickResidualTargets<
+  T,
+  V extends { key: string; width: number; pin?: "left" | "right"; column: SpecColumn<T> },
+>(
+  visible: V[],
+  widths: Record<string, number>,
+  isStruct: (column: SpecColumn<T>, key: string) => boolean,
+): { targets: V[]; allSized: boolean } {
+  const elastic = visible.filter((item) => item.pin !== "right"
+    && !isStruct(item.column, item.key)
+    && typeof item.column.width !== "number"
+    && widths[item.key] === undefined);
+  if (elastic.length > 0) return { targets: elastic, allSized: false };
+  const content = visible.filter((item) =>
+    !isStruct(item.column, item.key)
+    && widths[item.key] === undefined);
+  if (content.length > 0) return { targets: [content[0]], allSized: false };
+  const fallback = visible.filter((item) => item.pin !== "right" && widths[item.key] === undefined).slice(0, 1);
+  return { targets: fallback, allSized: fallback.length === 0 };
+}
+
 export function SpecTable<T extends object>({
   pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, toolbarRight, footerStats, toolbarRow = "inline",
   tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange, sorts, onSortsChange,
@@ -666,28 +693,26 @@ export function SpecTable<T extends object>({
   ) : undefined;
 
   const selectWidth = effectiveRowSelection ? effectiveRowSelection.columnWidth ?? SELECT_WIDTH : 0;
+  const showExpandColumn = Boolean(expandable) && expandable?.showColumn !== false;
+  const indentFirstColumn = !expandable || expandable.indentFirstColumn !== false;
   const structuralWidth = selectWidth
     + (seq ? SEQ_WIDTH : 0)
-    + (expandable ? EXPAND_WIDTH : 0)
+    + (showExpandColumn ? EXPAND_WIDTH : 0)
     + (rowDrag ? rowDragWidth : 0);
   const visibleSum = visible.reduce((sum, item) => sum + item.width, 0);
   const residual = viewportW > 0 ? viewportW - structuralWidth - visibleSum : 0;
+  let fixedTableWidth: number | undefined;
   if (residual > 4) {
-    const elastic = visible.filter((item) => item.pin !== "right"
-      && !isStructColumn(item.column, item.key)
-      && typeof item.column.width !== "number"
-      && widths[item.key] === undefined);
-    const content = visible.filter((item) => !isStructColumn(item.column, item.key));
-    const targets = elastic.length > 0
-      ? elastic
-      : content.length > 0
-        ? [content[0]]
-        : visible.filter((item) => item.pin !== "right").slice(0, 1);
-    const list = targets.length > 0 ? targets : visible.slice(0, 1);
-    const each = Math.floor(residual / list.length);
-    for (const item of list) {
-      const index = visible.indexOf(item);
-      if (index >= 0) visible[index] = { ...item, width: item.width + each };
+    // 用户拖过的列（widths 有值）不再吸收余量，否则拖窄后余量又把它撑回原宽，表现为「拖动不了」。
+    const { targets, allSized } = pickResidualTargets(visible, widths, isStructColumn);
+    if (allSized) {
+      fixedTableWidth = structuralWidth + visibleSum;
+    } else {
+      const each = Math.floor(residual / targets.length);
+      for (const item of targets) {
+        const index = visible.indexOf(item);
+        if (index >= 0) visible[index] = { ...item, width: item.width + each };
+      }
     }
   }
 
@@ -829,13 +854,13 @@ export function SpecTable<T extends object>({
     if (effectiveRowSelection) offset += selectWidth;
     if (rowDrag) offset += rowDragWidth;
     if (seq) offset += SEQ_WIDTH;
-    if (expandable) offset += EXPAND_WIDTH;
+    if (showExpandColumn) offset += EXPAND_WIDTH;
     return visible.map((item) => {
       const left = item.pin === "left" ? offset : undefined;
       if (left !== undefined) offset += item.width;
       return left;
     });
-  }, [visible, seq, effectiveRowSelection, selectWidth, expandable, rowDrag, rowDragWidth]);
+  }, [visible, seq, effectiveRowSelection, selectWidth, showExpandColumn, rowDrag, rowDragWidth]);
   const rightOffsets = useMemo(() => {
     let offset = 0;
     return [...visible].reverse().map((item) => {
@@ -874,7 +899,7 @@ export function SpecTable<T extends object>({
       window.removeEventListener("scroll", sync, true);
     };
   }, [columnMenu, densityMenu]);
-  const colCount = visible.length + (seq ? 1 : 0) + (effectiveRowSelection ? 1 : 0) + (expandable ? 1 : 0) + (rowDrag ? 1 : 0);
+  const colCount = visible.length + (seq ? 1 : 0) + (effectiveRowSelection ? 1 : 0) + (showExpandColumn ? 1 : 0) + (rowDrag ? 1 : 0);
 
   useEffect(() => {
     const scroll = scrollRef.current;
@@ -1145,7 +1170,10 @@ export function SpecTable<T extends object>({
             空态行靠 100cqw 的粘性容器对齐到滚动视口宽度，不按整张宽表居中。 */}
         <table
           className="spec-table border-separate border-spacing-0 table-fixed"
-          style={{ minWidth: Math.min(minWidth, structuralWidth + visibleSum) }}
+          style={{
+            minWidth: Math.min(minWidth, structuralWidth + visibleSum),
+            ...(fixedTableWidth !== undefined ? { width: fixedTableWidth } : null),
+          }}
         >
           <colgroup>
             {/* 行拖拽列必须占一个 <col>：漏掉它，colgroup 与表头就整体错位一格，
@@ -1153,7 +1181,7 @@ export function SpecTable<T extends object>({
             {effectiveRowSelection && <col style={{ width: selectWidth }} />}
             {rowDrag && <col style={{ width: rowDragWidth }} />}
             {seq && <col style={{ width: SEQ_WIDTH }} />}
-            {expandable && <col style={{ width: EXPAND_WIDTH }} />}
+            {showExpandColumn && <col style={{ width: EXPAND_WIDTH }} />}
             {visible.map(({ key, width }) => <col key={key} style={{ width }} />)}
           </colgroup>
           <thead className="spec-head">
@@ -1188,7 +1216,7 @@ export function SpecTable<T extends object>({
                 </th>
               )}
               {seq && <th className="spec-th spec-sticky-left text-right" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0), width: SEQ_WIDTH }}>序号</th>}
-              {expandable && <th className="spec-th spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} />}
+              {showExpandColumn && <th className="spec-th spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} />}
               {visible.map(({ column, key, sortField, width }, index) => {
                 const activeSort = sortField ? activeSorts.find((item) => item.field === sortField) : undefined;
                 const active = Boolean(activeSort);
@@ -1242,7 +1270,7 @@ export function SpecTable<T extends object>({
                       onClick={(event) => event.stopPropagation()}
                       onPointerDown={(event) => {
                         event.stopPropagation();
-                        beginResize(event, key, widths[key] ?? (typeof column.width === "number" ? column.width : 150));
+                        beginResize(event, key, width);
                       }}
                       onDoubleClick={(event) => { event.stopPropagation(); applyWidths((prev) => { const next = { ...prev }; delete next[key]; return next; }); }}
                     />}
@@ -1338,7 +1366,7 @@ export function SpecTable<T extends object>({
                     </td>
                   )}
                   {seq && <td className="spec-td tnum text-right text-muted spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) }}>{rowIndex + 1}</td>}
-                  {expandable && (
+                  {showExpandColumn && expandable && (
                     <td className="spec-td spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }}>
                       {hasChildren ? (
                         <button type="button" aria-label={expandable.expandedRowKeys?.includes(id) ? "收起子级" : "展开子级"} onClick={(event) => { event.stopPropagation(); toggleExpand(record); }}>
@@ -1354,7 +1382,7 @@ export function SpecTable<T extends object>({
                       width,
                       left: leftOffsets[index], right: rightOffsets[index],
                       textAlign: column.align ?? "left",
-                      paddingLeft: index === 0 && depth ? 10 + depth * 18 : undefined,
+                      paddingLeft: index === 0 && depth && indentFirstColumn ? 10 + depth * 18 : undefined,
                     };
                     const sticky = style.left !== undefined ? "spec-sticky-left" : style.right !== undefined ? "spec-sticky-right" : "";
                     return (
