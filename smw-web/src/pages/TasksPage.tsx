@@ -887,9 +887,7 @@ export default function TasksPage() {
       <Modal
         open={completeOpen}
         title={activeTask ? `办理：${taskName(activeTask)}` : '办理任务'}
-        onClose={() => { if (!busyKey) setCompleteOpen(false); }}
-        dismissable={!busyKey}
-        width="max-w-[680px]"
+        onClose={() => { if (!busyKey) setCompleteOpen(false); }}        width="max-w-[680px]"
         footer={<>
           <Button variant="secondary" onClick={() => setCompleteOpen(false)} disabled={!!busyKey}>取消</Button>
           <Button variant="primary" loading={busyKey === `${activeTask?.id}:complete`} onClick={() => void submitComplete()}>提交办理</Button>
@@ -932,9 +930,7 @@ export default function TasksPage() {
       <Modal
         open={returnOpen}
         title={activeTask ? `退回到指定环节：${taskName(activeTask)}` : '退回任务'}
-        onClose={() => { if (!busyKey) setReturnOpen(false); }}
-        dismissable={!busyKey}
-        width="max-w-[680px]"
+        onClose={() => { if (!busyKey) setReturnOpen(false); }}        width="max-w-[680px]"
         footer={<>
           <Button variant="secondary" onClick={() => setReturnOpen(false)} disabled={!!busyKey}>取消</Button>
           <Button variant="danger" loading={!!activeTask && busyKey === `${activeTask.id}:return`} onClick={() => void submitReturn()}>确认退回</Button>
@@ -960,9 +956,7 @@ export default function TasksPage() {
       <Modal
         open={operationOpen}
         title={activeTask ? `${OPERATION_LABELS[operation]}：${taskName(activeTask)}` : '任务操作'}
-        onClose={() => { if (!busyKey) setOperationOpen(false); }}
-        dismissable={!busyKey}
-        width="max-w-[620px]"
+        onClose={() => { if (!busyKey) setOperationOpen(false); }}        width="max-w-[620px]"
         footer={<>
           <Button variant="secondary" onClick={() => setOperationOpen(false)} disabled={!!busyKey}>取消</Button>
           <Button variant="primary" loading={!!activeTask && busyKey === `${activeTask.id}:${operation}`} onClick={() => void submitTargets()}>{`确认${OPERATION_LABELS[operation]}`}</Button>

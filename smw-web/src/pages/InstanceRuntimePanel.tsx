@@ -409,7 +409,6 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
         open={!!returnTask}
         title={returnTask ? `强制退回：${returnTask.name}` : '强制退回'}
         onClose={() => { if (!returning) setReturnTask(undefined); }}
-        dismissable={!returning}
         width="max-w-[680px]"
         footer={<>
           <Button variant="secondary" onClick={() => setReturnTask(undefined)} disabled={returning}>取消</Button>
@@ -453,7 +452,6 @@ export default function InstanceRuntimePanel({ appCode, detail, historyRefreshTo
         open={withdrawOpen}
         title="撤回流程"
         onClose={() => { if (!withdrawing) setWithdrawOpen(false); }}
-        dismissable={!withdrawing}
         width="max-w-[560px]"
         footer={<>
           <Button variant="secondary" onClick={() => setWithdrawOpen(false)} disabled={withdrawing}>取消</Button>

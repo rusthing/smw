@@ -111,7 +111,6 @@ export default function InstanceAdminActions({ instanceId, status, revision, onS
       open={!!target}
       title={meta ? `${meta.title}？` : '实例管控'}
       onClose={close}
-      dismissable={!submitting}
       width="max-w-[520px]"
       footer={<>
         <Button variant="secondary" onClick={close} disabled={submitting}>取消</Button>

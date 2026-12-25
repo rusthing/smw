@@ -2008,7 +2008,6 @@ export function CrudPage<T extends { id: string }>({
             ? `ID ${editing.row.id}；只提交表单里可见的字段。`
             : editing?.note ?? "带 * 的字段为必填项。"
         }
-        dismissable={false}
         footer={
           <>
             <Button variant="ghost" onClick={() => setEditing(null)} disabled={saving}>

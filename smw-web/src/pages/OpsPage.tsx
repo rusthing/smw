@@ -637,7 +637,6 @@ export default function OpsPage() {
         open={!!operationTarget}
         title={operationTarget?.operation === 'retry' ? '确认重试作业？' : '确认跳过作业？'}
         onClose={closeOperation}
-        dismissable={!commandDisabled}
         width="max-w-[560px]"
         footer={<>
           <Button variant="secondary" onClick={closeOperation} disabled={commandDisabled}>取消</Button>

@@ -304,7 +304,6 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
         open={createOpen}
         title="新建委托"
         onClose={() => { setCreateOpen(false); createForm.resetFields(); }}
-        dismissable={!saving}
         width="max-w-[640px]"
         footer={<>
           <Button variant="secondary" onClick={() => { setCreateOpen(false); createForm.resetFields(); }} disabled={saving}>取消</Button>
@@ -360,7 +359,6 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
         open={!!revokeTarget}
         title={revokeTarget?.mine === 'delegator' ? '收回委托' : '退回委托'}
         onClose={() => { setRevokeTarget(undefined); setRevokeReason(''); }}
-        dismissable={!revoking}
         width="max-w-[520px]"
         description="停用后立即失效，对方将不再看到这些待办；记录会保留并可追溯。"
         footer={<>

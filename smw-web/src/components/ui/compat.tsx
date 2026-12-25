@@ -640,7 +640,7 @@ export function Divider({ children, className, style, titlePlacement: _titlePlac
 
 export const Modal = function Modal({
   open, title, onCancel, onOk, okText = "确定", cancelText = "取消", confirmLoading, width,
-  children, maskClosable = true, okButtonProps, afterOpenChange, className: _className, footer, ...props
+  children, maskClosable: _maskClosable = true, okButtonProps, afterOpenChange, className: _className, footer, ...props
 }: {
   open: boolean; title: ReactNode; onCancel?: () => void; onOk?: () => void | Promise<void>;
   okText?: string; cancelText?: string; confirmLoading?: boolean; width?: number | string;
@@ -653,7 +653,8 @@ export const Modal = function Modal({
   useEffect(() => { afterOpenChange?.(open); if (!open) props.afterClose?.(); /* 仅在开合时通知 */ // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const wide = typeof width === "number" && width >= 900 ? "max-w-[960px]" : typeof width === "number" && width >= 700 ? "max-w-[760px]" : "max-w-[600px]";
-  return <KitModal open={open} title={title} onClose={() => onCancel?.()} dismissable={maskClosable && !confirmLoading}
+  // 架构规范 §6.1：点击遮罩不关闭窗体；maskClosable 只为兼容旧调用签名而保留，不再生效。
+  return <KitModal open={open} title={title} onClose={() => onCancel?.()}
     width={typeof width === "string" ? width : `w-[94vw] ${wide}`}
     footer={footer === undefined ? <><KitButton size="sm" onClick={() => onCancel?.()} disabled={confirmLoading}>{cancelText}</KitButton>
       <KitButton size="sm" variant={okButtonProps?.danger ? "danger" : "primary"} loading={confirmLoading} disabled={Boolean(okButtonProps?.disabled)} onClick={() => void onOk?.()}>{okText}</KitButton></> : footer}>

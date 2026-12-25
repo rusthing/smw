@@ -338,7 +338,6 @@ function AppGrantPanel() {
     <Modal
       open={editor !== undefined}
       onClose={() => { if (!saving) setEditor(undefined); }}
-      dismissable={!saving}
       width="max-w-[760px]"
       title={editor?.row ? `编辑应用授权 #${editor.row.id}` : '新增应用域授权'}
       footer={<>
@@ -393,7 +392,6 @@ function AppGrantPanel() {
     <Modal
       open={!!revokeTarget}
       onClose={() => { if (!revoking) setRevokeTarget(undefined); }}
-      dismissable={!revoking}
       title="确认停用应用域授权？"
       width="max-w-[560px]"
       footer={<>
@@ -638,7 +636,6 @@ function SubprocessGrantPanel() {
     <Modal
       open={editor !== undefined}
       onClose={() => { if (!saving) setEditor(undefined); }}
-      dismissable={!saving}
       width="max-w-[820px]"
       title={editor?.row ? `编辑子流程授权 #${editor.row.id}` : '新增跨应用子流程授权'}
       footer={<>
@@ -724,7 +721,6 @@ function SubprocessGrantPanel() {
     <Modal
       open={!!revokeTarget}
       onClose={() => { if (!revoking) setRevokeTarget(undefined); }}
-      dismissable={!revoking}
       title="确认停用跨应用子流程授权？"
       width="max-w-[560px]"
       footer={<>

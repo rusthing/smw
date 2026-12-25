@@ -444,8 +444,6 @@ interface OverlayProps {
   size?: keyof typeof SIZES;
   /** 正文额外类名（表格型弹窗常用来去掉内边距） */
   bodyClassName?: string;
-  /** 点遮罩是否关闭；危险确认 / 有未保存内容的表单应设为 false */
-  dismissable?: boolean;
   /** 抽屉是否铺遮罩：false 时后面画布仍可操作（实时地图边看边改） */
   backdrop?: boolean;
 }
@@ -468,7 +466,6 @@ function DialogFrame({
   width,
   size,
   bodyClassName,
-  dismissable = true,
   backdrop = true,
   variant,
 }: OverlayProps & { variant: "modal" | "drawer" }) {
@@ -538,15 +535,14 @@ function DialogFrame({
     </div>
   );
 
+  // 架构规范 §6.1：弹出窗体（新建、编辑、确认等）点击遮罩/窗体外部一律不关闭，
+  // 只能通过取消/关闭按钮、Esc 或提交成功后的显式关闭退出。
   return variant === "modal" ? (
-    <div
-      className="animate-fade fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-scrim px-4 py-10"
-      onClick={dismissable ? onClose : undefined}
-    >
+    <div className="animate-fade fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-scrim px-4 py-10">
       {panel}
     </div>
   ) : (
-    <div className={cn("fixed inset-0 z-[60]", backdrop ? "bg-scrim" : "pointer-events-none")} onClick={backdrop ? onClose : undefined}>
+    <div className={cn("fixed inset-0 z-[60]", backdrop ? "bg-scrim" : "pointer-events-none")}>
       {panel}
     </div>
   );

@@ -599,7 +599,6 @@ export default function DefinitionsPage() {
       open={!!deleteTarget}
       title={`删除 ${deleteTarget?.process_key ?? ''}？`}
       onClose={cancelRemove}
-      dismissable={!deleting}
       width="max-w-[560px]"
       footer={<>
         <Button variant="secondary" onClick={cancelRemove} disabled={deleting}>取消</Button>

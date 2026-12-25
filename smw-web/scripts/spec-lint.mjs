@@ -83,6 +83,23 @@ const RULES = [
     glob: [".ts", ".tsx"],
   },
   {
+    code: "MODAL_OUTSIDE_CLOSE_PROP",
+    ref: "架构规范 §6.1 弹出窗体点外不关闭",
+    fix: "移除 dismissable / maskClosable 属性；弹窗只能由关闭/取消按钮、Esc 或提交成功后的显式关闭退出",
+    pattern: /\b(dismissable|maskClosable)\b/,
+    glob: [".tsx"],
+    // compat.tsx 为兼容旧 antd 调用签名仍接收 maskClosable，但不再生效
+    skip: /\.test\.tsx$|\/components\/ui\/compat\.tsx$/,
+  },
+  {
+    code: "MODAL_BACKDROP_CLICK",
+    ref: "架构规范 §6.1 弹出窗体点外不关闭",
+    fix: "删除遮罩上的 onClick 关闭回调（命令面板、移动端侧栏导航等非表单浮层除外）",
+    pattern: /(bg-scrim|bg-black\/|bg-\[rgba\()[^>]*onClick\s*=/,
+    glob: [".tsx"],
+    skip: /\.test\.tsx$|\/components\/layout\/(CommandPalette|AppShell)\.tsx$/,
+  },
+  {
     code: "NUMBER_ID",
     ref: "架构规范 §3 类型与 ID：u64 保持字符串，禁止 Number(id)",
     fix: "按字符串比较 / 透传；只有确认安全的计数与图表数值才可转 number",
