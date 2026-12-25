@@ -186,6 +186,11 @@ export function useToast(): ToastContextValue {
   return context;
 }
 
+/** 可选提示：单元测试或独立挂载 SpecTable 时没有 ToastProvider 也不抛错。 */
+export function useToastOptional(): ToastContextValue | null {
+  return useContext(ToastContext);
+}
+
 /* --------------------------- Overlay helpers --------------------------- */
 
 /**

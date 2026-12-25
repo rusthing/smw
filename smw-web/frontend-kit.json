@@ -1,5 +1,5 @@
 {
-  "version": "1.1.37",
+  "version": "1.1.38",
   "master": "adm-rs/adm-web",
   "scopeClassSuffix": "-federated",
   "packageManager": "pnpm@12.14.0",
@@ -118,6 +118,8 @@
     "src/lib/active.test.ts",
     "src/lib/active.ts",
     "src/lib/http.ts",
+    "src/lib/list-export.ts",
+    "src/lib/list-meta.ts",
     "src/lib/json.test.ts",
     "src/lib/json.ts",
     "src/lib/kit-scope.ts",
@@ -272,7 +274,10 @@
     "src/lib/login-return.test.ts",
     "src/lib/login-return.ts",
     "src/lib/utils.ts",
-    "src/styles/spec-table.css"
+    "src/styles/spec-table.css",
+    "src/components/crud/export-menu.tsx",
+    "src/lib/list-meta.ts",
+    "src/lib/list-export.ts"
   ],
   "app": "smw",
   "standalone": true,

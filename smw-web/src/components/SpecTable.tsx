@@ -46,8 +46,20 @@ import {
 import { createPortal } from "react-dom";
 import { AlignJustify, Check, ChevronDown, ChevronRight, Columns3, List, Maximize2, Minimize2, RefreshCw, Rows3 } from "lucide-react";
 import { Button, EmptyState, LoadingBlock } from "@/components/ui/primitives";
-import { overlayPortalTarget } from "@/components/ui/overlay";
-import type { ColumnType, TablePaginationConfig, TableProps } from "./table-types";
+import { overlayPortalTarget, useToastOptional } from "@/components/ui/overlay";
+import { ExportMenu } from "@/components/crud/export-menu";
+import { listMetaForRows } from "@/lib/list-meta";
+import {
+  MAX_LIST_EXPORT_ROWS,
+  exportCellText,
+  exportFileTitle,
+  exportMatrixViaAdm,
+  exportRawText,
+  fetchAllListRows,
+  type AutoExportColumn,
+  type AutoExportFormat,
+} from "@/lib/list-export";
+import type { ColumnType, TablePaginationConfig, TableProps, TableRowSelection } from "./table-types";
 import {
   activeColumnFilters, buildColumnFilterParams, filterRowsByColumnFilters,
 } from "./crud/column-filter";
@@ -237,6 +249,17 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
    * 与表头显示的条件保持同一口径。
    */
   onColumnFiltersChange?: (next: ColumnFilterValues) => void;
+  /**
+   * 自动导出：默认开启。只要表格数据来自 kit HTTP 层的分页响应，且页面没有另行
+   * 提供导出入口，就在工具栏提供「导出」，按同一筛选口径拉全量后经 adm/IEH 渲染。
+   * 页面已有自己的导出（如 CrudPage 的 exportEndpoint）时传 false 避免重复按钮。
+   */
+  autoExport?: boolean;
+  /**
+   * 自动多选：默认开启。带分页的数据表自动出现多选列与「导出所选」批量条；
+   * 页面显式传 rowSelection 时由页面接管，不再叠加自动多选。
+   */
+  autoSelect?: boolean;
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -293,7 +316,23 @@ export function SpecTable<T extends object>({
   rowSelection, onRow, expandable, rowClassName, className, style,
   columnFilters = {}, onColumnFiltersChange,
   prefs, onPrefsChange, onSavePrefs, onResetPrefs, rowDrag,
+  autoExport = true, autoSelect = true,
 }: SpecTableProps<T>) {
+  const toast = useToastOptional();
+  const [autoSelectedKeys, setAutoSelectedKeys] = useState<string[]>([]);
+  const [autoExporting, setAutoExporting] = useState<AutoExportFormat | null>(null);
+  const listMeta = useMemo(() => listMetaForRows(dataSource), [dataSource]);
+  const effectiveRowSelection: TableRowSelection<T> | undefined = rowSelection ?? (
+    autoSelect && Boolean(pagination) && listMeta
+      ? {
+          type: "checkbox",
+          selectedRowKeys: autoSelectedKeys,
+          preserveSelectedRowKeys: false,
+          onChange: (keys) => setAutoSelectedKeys(keys.map(String)),
+        }
+      : undefined
+  );
+  const autoSelectionActive = !rowSelection && Boolean(effectiveRowSelection);
   const [localDensity, setLocalDensity] = useState<Density>(() => readJson<Density>(`${pageKey}.density`, "default"));
   const [fullscreen, setFullscreen] = useState(false);
   const [columnMenu, setColumnMenu] = useState(false);
@@ -541,7 +580,82 @@ export function SpecTable<T extends object>({
    * 67 变成 90，看上去就是「列宽不受控」。这里把余量只补给没有声明宽度的弹性列
    * （都被钉住或都写了宽度时给第一个非固定列），结构列与序号列保持自己的像素宽。
    */
-  const selectWidth = rowSelection ? rowSelection.columnWidth ?? SELECT_WIDTH : 0;
+  /** 当前可见业务列转导出列：跳过操作列，优先取单元格渲染文本，再兜底原始字段。 */
+  const autoExportColumns = visible
+    .filter(({ key, column }) => {
+      if (key === actionKey) return false;
+      if (String(column.title ?? "").trim() === "操作") return false;
+      return column.dataIndex != null || typeof column.render === "function";
+    })
+    .map(({ key, column }): AutoExportColumn<T> => ({
+      key,
+      label: typeof column.title === "string" ? column.title : key,
+      read: (record, rowIndex) => {
+        const value = valueAt(record, column.dataIndex);
+        if (column.render) {
+          const rendered = exportCellText(column.render(value, record, rowIndex));
+          if (rendered) return rendered;
+        }
+        return exportRawText(value);
+      },
+    }));
+  const autoExportAvailable = autoExport && Boolean(listMeta) && autoExportColumns.length > 0;
+  const autoSelectedRows = autoSelectionActive
+    ? dataSource.filter((record) => autoSelectedKeys.includes(keyOf(record, rowKey)))
+    : [];
+  const handleAutoExport = async (format: AutoExportFormat) => {
+    if (!listMeta || autoExporting) return;
+    setAutoExporting(format);
+    try {
+      const all = await fetchAllListRows(listMeta, MAX_LIST_EXPORT_ROWS);
+      const exported = await exportMatrixViaAdm(exportFileTitle(pageKey), autoExportColumns, all.rows as T[], format);
+      toast?.success(
+        `已导出「${exported.filename}」`,
+        all.truncated ? `结果超过 ${MAX_LIST_EXPORT_ROWS} 行，已按上限截断` : `共 ${exported.rowCount} 行`,
+      );
+    } catch (error) {
+      toast?.error("导出失败", error instanceof Error ? error.message : "请稍后重试");
+    } finally {
+      setAutoExporting(null);
+    }
+  };
+  const handleSelectedExport = async (format: AutoExportFormat) => {
+    if (autoExporting || autoSelectedRows.length === 0) return;
+    setAutoExporting(format);
+    try {
+      const exported = await exportMatrixViaAdm(exportFileTitle(pageKey), autoExportColumns, autoSelectedRows, format);
+      toast?.success(`已导出「${exported.filename}」`, `共 ${exported.rowCount} 行（已选）`);
+    } catch (error) {
+      toast?.error("导出失败", error instanceof Error ? error.message : "请稍后重试");
+    } finally {
+      setAutoExporting(null);
+    }
+  };
+  const autoToolbar = autoSelectionActive && autoSelectedKeys.length > 0 || autoExportAvailable ? (
+    <div className="mr-1 flex items-center gap-1.5">
+      {autoSelectionActive && autoSelectedKeys.length > 0 ? (
+        <div className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[12px] text-accent-strong">
+          <span className="whitespace-nowrap">
+            已选 <b className="tnum">{autoSelectedKeys.length}</b> 条
+          </span>
+          <ExportMenu label="导出所选" onExport={(format) => void handleSelectedExport(format)} exporting={autoExporting} />
+          <button
+            type="button"
+            onClick={() => setAutoSelectedKeys([])}
+            className="rounded px-1 text-[12px] text-muted transition-colors hover:bg-surface hover:text-ink"
+            title="清空已选"
+          >
+            清空
+          </button>
+        </div>
+      ) : null}
+      {autoExportAvailable ? (
+        <ExportMenu onExport={(format) => void handleAutoExport(format)} exporting={autoExporting} />
+      ) : null}
+    </div>
+  ) : undefined;
+
+  const selectWidth = effectiveRowSelection ? effectiveRowSelection.columnWidth ?? SELECT_WIDTH : 0;
   const structuralWidth = selectWidth
     + (seq ? SEQ_WIDTH : 0)
     + (expandable ? EXPAND_WIDTH : 0)
@@ -662,19 +776,29 @@ export function SpecTable<T extends object>({
     });
   }, [columns, rows, density, fitWidths]);
 
+  // 数据刷新/翻页/筛选后，只保留仍在当前页里的选中项，避免批量导出口径含旧行。
+  useEffect(() => {
+    if (!autoSelectionActive) return;
+    const present = new Set(dataSource.map((record) => keyOf(record, rowKey)));
+    setAutoSelectedKeys((prev) => {
+      const next = prev.filter((id) => present.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [autoSelectionActive, dataSource, rowKey]);
+
   const page: Exclude<TablePaginationConfig, false> | null = pagination ? pagination as Exclude<TablePaginationConfig, false> : null;
   const current = page?.current ?? 1;
   const pageSize = page?.pageSize ?? 10;
   const total = page?.total ?? dataSource.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const selected = new Set((rowSelection?.selectedRowKeys ?? []).map(String));
+  const selected = new Set((effectiveRowSelection?.selectedRowKeys ?? []).map(String));
   const selectableIds = rows.map(({ record }) => keyOf(record, rowKey));
   const selectedOnPage = selectableIds.filter((id) => selected.has(id)).length;
   const allSelected = selectableIds.length > 0 && selectedOnPage === selectableIds.length;
   const someSelected = selectedOnPage > 0 && !allSelected;
   const leftOffsets = useMemo(() => {
     let offset = 0;
-    if (rowSelection) offset += selectWidth;
+    if (effectiveRowSelection) offset += selectWidth;
     if (rowDrag) offset += rowDragWidth;
     if (seq) offset += SEQ_WIDTH;
     if (expandable) offset += EXPAND_WIDTH;
@@ -683,7 +807,7 @@ export function SpecTable<T extends object>({
       if (left !== undefined) offset += item.width;
       return left;
     });
-  }, [visible, seq, rowSelection, selectWidth, expandable, rowDrag, rowDragWidth]);
+  }, [visible, seq, effectiveRowSelection, selectWidth, expandable, rowDrag, rowDragWidth]);
   const rightOffsets = useMemo(() => {
     let offset = 0;
     return [...visible].reverse().map((item) => {
@@ -722,7 +846,7 @@ export function SpecTable<T extends object>({
       window.removeEventListener("scroll", sync, true);
     };
   }, [columnMenu, densityMenu]);
-  const colCount = visible.length + (seq ? 1 : 0) + (rowSelection ? 1 : 0) + (expandable ? 1 : 0) + (rowDrag ? 1 : 0);
+  const colCount = visible.length + (seq ? 1 : 0) + (effectiveRowSelection ? 1 : 0) + (expandable ? 1 : 0) + (rowDrag ? 1 : 0);
 
   useEffect(() => {
     const scroll = scrollRef.current;
@@ -747,7 +871,7 @@ export function SpecTable<T extends object>({
     const head = scroll.querySelector("thead tr");
     if (head) observer.observe(head);
     return () => observer.disconnect();
-  }, [hidden, widths, seq, rowSelection, expandable, fullscreen]);
+  }, [hidden, widths, seq, effectiveRowSelection, expandable, fullscreen]);
 
   return (
     <div
@@ -784,6 +908,7 @@ export function SpecTable<T extends object>({
           {/* 总数只在左下角分页栏展示（规范 4.2），工具栏右侧不再重复放「共 N 条」。 */}
           {/* 业务操作（导出 / 批量条）在常驻工具四件套之前，位置固定且不挤压条件栏。 */}
           {toolbarRight}
+          {autoToolbar}
           {/* 位置固定才不用找：页面没接刷新时置灰，不许整颗按钮消失（规范 4 工具四件套）。 */}
           {tools.includes("refresh") && (
             <Button
@@ -997,7 +1122,7 @@ export function SpecTable<T extends object>({
           <colgroup>
             {/* 行拖拽列必须占一个 <col>：漏掉它，colgroup 与表头就整体错位一格，
                 拖「组织」列改到的是「排序」列的宽度。 */}
-            {rowSelection && <col style={{ width: selectWidth }} />}
+            {effectiveRowSelection && <col style={{ width: selectWidth }} />}
             {rowDrag && <col style={{ width: rowDragWidth }} />}
             {seq && <col style={{ width: SEQ_WIDTH }} />}
             {expandable && <col style={{ width: EXPAND_WIDTH }} />}
@@ -1005,9 +1130,9 @@ export function SpecTable<T extends object>({
           </colgroup>
           <thead className="spec-head">
             <tr>
-              {rowSelection && (
+              {effectiveRowSelection && (
                 <th className="spec-th text-center spec-sticky-left" style={{ left: 0, width: selectWidth }}>
-                  {rowSelection.type === "checkbox" ? (
+                  {effectiveRowSelection.type === "checkbox" ? (
                     <input
                       type="checkbox"
                       aria-label="全选当前页"
@@ -1023,7 +1148,7 @@ export function SpecTable<T extends object>({
                         const nextRows = rows
                           .filter(({ record }) => next.includes(keyOf(record, rowKey)))
                           .map(({ record }) => record);
-                        rowSelection.onChange?.(next, nextRows);
+                        effectiveRowSelection.onChange?.(next, nextRows);
                       }}
                     />
                   ) : null}
@@ -1130,20 +1255,20 @@ export function SpecTable<T extends object>({
                   style={rowProps?.style}
                   onClick={rowProps?.onClick}
                 >
-                  {rowSelection && (
+                  {effectiveRowSelection && (
                     <td className="spec-td text-center spec-sticky-left" style={{ left: 0, width: selectWidth }} onClick={(event) => event.stopPropagation()}>
                       <input
-                        type={rowSelection.type === "checkbox" ? "checkbox" : "radio"}
+                        type={effectiveRowSelection.type === "checkbox" ? "checkbox" : "radio"}
                         aria-label="选择当前行"
                         checked={selected.has(id)}
                         onChange={() => {
-                          const next = rowSelection.type === "checkbox"
+                          const next = effectiveRowSelection.type === "checkbox"
                             ? (selected.has(id) ? [...selected].filter((key) => key !== id) : [...selected, id])
                             : [id];
                           const nextRows = rows
                             .filter(({ record: item }) => next.includes(keyOf(item, rowKey)))
                             .map(({ record: item }) => item);
-                          rowSelection.onChange?.(next, nextRows);
+                          effectiveRowSelection.onChange?.(next, nextRows);
                         }}
                       />
                     </td>

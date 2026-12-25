@@ -1,6 +1,7 @@
 import { authHeaders, handleUnauthorized } from "@/lib/auth-core";
 import { restoreU64 } from "@/lib/u64";
 import type { PageQuery, Ro } from "@/lib/api-types";
+import { rememberListResponse } from "@/lib/list-meta";
 
 /**
  * 单一 baseURL + 每服务独立 client。
@@ -166,6 +167,10 @@ async function send<T>(url: string, options: SendOptions = {}): Promise<T | unde
       detail: payload.detail,
     });
   }
+  // 记下列表响应的请求 URL：SpecTable 导出当前筛选结果时沿用同一查询口径。
+  if (String(rest.method ?? "GET").toUpperCase() === "GET") {
+    rememberListResponse(payload.extra, url);
+  }
   return payload.extra;
 }
 
@@ -228,9 +233,10 @@ function filenameFromContentDisposition(header: string | null): string | null {
  */
 export async function downloadFile(
   path: string,
-  options: { method?: string; body?: unknown; fallbackName?: string } = {},
+  options: { method?: string; body?: unknown; fallbackName?: string; baseUrl?: string } = {},
 ): Promise<DownloadedFile> {
-  const url = `${API_BASE}${path}`;
+  const base = (options.baseUrl ?? API_BASE).replace(/\/+$/, "");
+  const url = `${base}${path}`;
   const headers = new Headers({ Accept: "application/octet-stream, application/json" });
   if (options.body !== undefined) headers.set("Content-Type", "application/json");
   for (const [name, value] of Object.entries(authHeaders())) headers.set(name, value);

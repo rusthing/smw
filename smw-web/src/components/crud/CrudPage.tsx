@@ -1851,6 +1851,7 @@ export function CrudPage<T extends { id: string }>({
             pageKey={`${prefix}-${isTreeTable ? "tree" : "page"}`}
             toolbarLeft={filterToolbar}
             toolbarRight={toolbarRight}
+            autoExport={!exportEndpoint}
             toolbarRow="panel"
             fill
             seq={!isTreeTable && !showSortColumn}
