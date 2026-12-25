@@ -1212,7 +1212,7 @@ export function SpecTable<T extends object>({
               )}
               {rowDrag && (
                 <th className="spec-th spec-sticky-left text-center" style={{ left: selectWidth, width: rowDragWidth }}>
-                  {rowDrag.label ?? "排序"}
+                  {rowDrag.label ?? "序号"}
                 </th>
               )}
               {seq && <th className="spec-th spec-sticky-left text-right" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0), width: SEQ_WIDTH }}>序号</th>}

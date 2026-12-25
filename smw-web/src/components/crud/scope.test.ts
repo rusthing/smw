@@ -6,6 +6,7 @@ import {
   narrowToSubtrees,
   scopeCreateValue,
   scopeIndent,
+  scopeOptionIsLeaf,
   scopePanelVisible,
   subtreeIds,
   treeGroupQuery,
@@ -179,6 +180,34 @@ describe("narrowToSubtrees", () => {
   it("先在全量树展开再过滤，子孙不因根缺失而漏掉", () => {
     // 根 2 的父 1 不在 rootIds 里，但孙 3 仍应保留（按 treeCode 前缀展开不依赖父在结果中）。
     expect(ids(narrowToSubtrees(items, ["2"]))).toEqual(["2", "3"]);
+  });
+});
+
+describe("scopeOptionIsLeaf", () => {
+  const tree = scope({
+    options: [
+      { value: "1", label: "管理", treeCode: "001" },
+      { value: "2", label: "岗位", treeCode: "002" },
+      { value: "3", label: "生产", treeCode: "002001" },
+      { value: "4", label: "安全", treeCode: "002002" },
+    ],
+  });
+
+  it("分组树只有末级节点可排序，选中父分组不算", () => {
+    expect(scopeOptionIsLeaf(tree, "1")).toBe(true);
+    expect(scopeOptionIsLeaf(tree, "3")).toBe(true);
+    expect(scopeOptionIsLeaf(tree, "2")).toBe(false);
+  });
+
+  it("平级分组（无 treeCode）每个都是末级，全部/不存在不算", () => {
+    const flat = scope();
+    expect(scopeOptionIsLeaf(flat, "a")).toBe(true);
+    expect(scopeOptionIsLeaf(flat, null)).toBe(false);
+    expect(scopeOptionIsLeaf(flat, "missing")).toBe(false);
+  });
+
+  it("未配置分组栏时不可排序", () => {
+    expect(scopeOptionIsLeaf(undefined, "1")).toBe(false);
   });
 });
 

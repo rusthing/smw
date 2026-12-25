@@ -91,6 +91,24 @@ export function scopeCreateValue(
   return effective ?? scope?.options[0]?.value ?? "";
 }
 
+/**
+ * 选中的分组是否是「可直接排序」的具体分组：
+ * - 带层级的分组树：必须是末级节点（其下没有子分组）；父分组列表跨多个归属分组，不能按单一分组提交顺序；
+ * - 无 treeCode 的平级分组：每个选项本身就是末级分组。
+ */
+export function scopeOptionIsLeaf(scope: CrudScopeDef | undefined, value: string | null): boolean {
+  if (!scope || !value) return false;
+  const option = scope.options.find((item) => item.value === value);
+  if (!option) return false;
+  if (!option.treeCode) return true;
+  const prefix = option.treeCode;
+  return !scope.options.some((other) => {
+    if (other.value === option.value || !other.treeCode) return false;
+    const extra = other.treeCode.length - prefix.length;
+    return extra > 0 && extra % 3 === 0 && other.treeCode.startsWith(prefix);
+  });
+}
+
 /** 由 treeCode 推导缩进层级（每层 3 位，根为 0）。 */
 export function scopeIndent(option: CrudScopeOption): number {
   return option.treeCode ? Math.max(0, Math.floor(option.treeCode.length / 3) - 1) : 0;

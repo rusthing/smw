@@ -26,7 +26,7 @@ import type { ColumnSort } from "./column-sort";
 import { AuditPasswordField, verifyAuditPassword } from "@/components/ui/audit-password";
 import { usePaletteActions } from "@/components/layout/CommandPalette";
 import { ScopePanel } from "./scope-panel";
-import { effectiveScopeValue, scopeCreateValue, scopePanelVisible } from "./scope";
+import { effectiveScopeValue, scopeCreateValue, scopeOptionIsLeaf, scopePanelVisible } from "./scope";
 import type { CrudScopeDef } from "./scope";
 import { CellValue } from "./cells";
 import type { BooleanCellLabels, CrudCellType } from "./cells";
@@ -625,6 +625,18 @@ export function CrudPage<T extends { id: string }>({
       ? scope.queryFor?.(effectiveScope) ?? { [scope.param]: effectiveScope }
       : {};
   const scopeKey = JSON.stringify(scopeParams);
+  /**
+   * 分组隔离的平铺实体（角色管理、权限管理）只有选中到具体（末级）分组才开放排序：
+   * 「全部」或选中带子分组的父分组时列表跨多个分组，无法按单一分组的完整顺序提交；
+   * 此时只展示普通序号列，不显示上移/下移/拖拽。分组栏隐藏（仅 0/1 个分组）时没有可选入口，维持可排序。
+   */
+  const groupScopedFlatSort = Boolean(sortable && sortable.kind === "number" && sortable.scope && scope);
+  const scopeAllowsSort =
+    !groupScopedFlatSort || !scope
+      ? true
+      : scope.loading
+        ? false
+        : !scopePanelVisible(scope) || (effectiveScope !== null && scopeOptionIsLeaf(scope, effectiveScope));
   useEffect(() => {
     onScopeChange?.(scopeParams);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -669,11 +681,11 @@ export function CrudPage<T extends { id: string }>({
 
   /**
    * 表头排序对平铺表开放；树形表关闭——行序承载层级，按列重排会让子节点排到父节点前面。
-   * number 型手动排序表照常开放：按列排序期间隐藏「排序」列，避免序号与展示顺序互相矛盾。
+   * number 型手动排序表照常开放：按列排序期间隐藏「序号」列，避免序号与展示顺序互相矛盾。
    */
   const headerSortEnabled = sortable?.kind !== "tree";
-  /** 列排序激活时收起手动排序列；清掉排序（再点一次表头）后恢复。 */
-  const showSortColumn = Boolean(sortable) && columnSorts.length === 0;
+  /** 列排序激活或未选中具体分组时收起手动排序（序号+手柄）列；清掉排序 / 选中分组后恢复。 */
+  const showSortColumn = Boolean(sortable) && scopeAllowsSort && columnSorts.length === 0;
 
   /**
    * 列 key → 下发给后端的排序字段名。必须与 `toSpecColumn` 的 `dataIndex` 在 SpecTable
@@ -794,7 +806,7 @@ export function CrudPage<T extends { id: string }>({
   const sortListQuery = useQuery({
     queryKey: [prefix, "sort-all", sortable?.kind, sortable?.listOrderBy ?? defaultOrderBy],
     queryFn: () => api.list({ _orderBy: sortable?.listOrderBy ?? defaultOrderBy }),
-    enabled: Boolean(sortable),
+    enabled: Boolean(sortable) && scopeAllowsSort,
     staleTime: 5_000,
   });
 
@@ -927,8 +939,9 @@ export function CrudPage<T extends { id: string }>({
     else setCollapsedTree(new Set(allTreeKeys));
   };
 
-  // 有筛选条件或正在按列排序时禁止手动排序：避免只对子集提交完整顺序、或与列排序互相覆盖。
-  const sortEnabled = Boolean(sortable) && columnSorts.length === 0 && !hasActiveFilters && !sortSaving;
+  // 有筛选条件、正在按列排序或未选中具体分组时禁止手动排序：避免只对子集提交完整顺序、或与列排序互相覆盖。
+  const sortEnabled =
+    Boolean(sortable) && scopeAllowsSort && columnSorts.length === 0 && !hasActiveFilters && !sortSaving;
 
   const orderOf = (group: string): string[] => sortPreview[group] ?? baseOrderMap.get(group) ?? [];
 
