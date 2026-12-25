@@ -479,8 +479,6 @@ export function CrudPage<T extends { id: string }>({
   const toast = useToast();
   const { hasPerm } = useAuth();
   const formId = useId();
-  /** 关键字防抖定时器：Enter / Esc / 清空时立即取消，避免旧 timer 覆盖即时结果。 */
-  const keywordTimerRef = useRef<number | null>(null);
 
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(20);
@@ -659,25 +657,6 @@ export function CrudPage<T extends { id: string }>({
     onStatFiltersChange?.(statFilters);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statFiltersKey]);
-
-  const cancelKeywordTimer = () => {
-    if (keywordTimerRef.current !== null) {
-      window.clearTimeout(keywordTimerRef.current);
-      keywordTimerRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    cancelKeywordTimer();
-    keywordTimerRef.current = window.setTimeout(() => {
-      keywordTimerRef.current = null;
-      setAppliedKeyword(keyword.trim());
-      setPage(1);
-    }, 350);
-    return cancelKeywordTimer;
-    // cancelKeywordTimer 只操作 ref，不随渲染变化
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keyword]);
 
   /**
    * 表头排序对平铺表开放；树形表关闭——行序承载层级，按列重排会让子节点排到父节点前面。
@@ -1463,16 +1442,17 @@ export function CrudPage<T extends { id: string }>({
     }
   };
 
-  /** Enter 立即查询：同时取消在途防抖，避免 350ms 后旧值把即时结果覆盖回去。 */
-  const applyKeywordNow = () => {
-    cancelKeywordTimer();
-    setAppliedKeyword(keyword.trim());
+  /**
+   * 关键字提交：由共用 `SearchInput` 在「输入停顿 350ms / 回车 / 清除」时调用——
+   * 输入即查，不需要按回车。入参是搜索框给出的最新值，优先于尚未更新的 state。
+   */
+  const applyKeywordNow = (value?: string) => {
+    setAppliedKeyword((value ?? keyword).trim());
     setPage(1);
   };
 
-  /** 清空关键字并立即重置查询（不等待输入防抖）。 */
+  /** 清空关键字并立即重置查询（Esc / 重置按钮）。 */
   const clearKeyword = () => {
-    cancelKeywordTimer();
     setKeyword("");
     setAppliedKeyword("");
     setPage(1);

@@ -299,11 +299,18 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   );
 });
 
+/** 关键字搜索框的即时查询防抖时长（全站统一）。 */
+export const SEARCH_DEBOUNCE_MS = 350;
+
 /**
- * 关键字搜索框：带放大镜与 × 清除（非受控空值时不出 ×）。
+ * 关键字搜索框（全站唯一共用组件，经 frontend-kit 分发）：放大镜 + × 清除。
  *
- * 及时查询：输入停顿 350ms 自动提交一次（等价回车），列表页不再需要「查询」按钮。
- * 回车仍立即提交并取消在途定时器，避免 350ms 后旧值把即时结果覆盖回去。
+ * 输入即查（规范 §4.2）：关键字查询输入就立即查，不用等回车，也不需要「查询」按钮。
+ * - 输入停顿 350ms 自动调用 `onEnter(next)` 提交；
+ * - 回车立即提交（取消在途定时器；中文输入法确认候选词的回车不触发）；
+ * - Esc / 清除按钮立即清空并提交空串，同时取消在途定时器；
+ * - 定时器回调读取最新的 `onEnter`（ref），调用方即使忽略入参也不会读到旧闭包里的 state；
+ *   推荐按 `onEnter(value?: string)` 使用入参兜底（state 尚未更新时入参就是最新值）。
  */
 export function SearchInput({
   value,
@@ -322,7 +329,7 @@ export function SearchInput({
   className?: string;
   /** 高度档：`sm`（工具栏，32px）/ `md`（表单行，36px，与 Input 默认高度齐平） */
   size?: "sm" | "md";
-  /** 回车即查询；清空时也会调用一次，入参为空串（调用方 state 尚未更新时用它兜底） */
+  /** 提交查询（输入停顿 / 回车 / 清空时调用）；入参是最新输入值，调用方 state 尚未更新时用它兜底 */
   onEnter?: (value?: string) => void;
   /** Esc 清空：键盘用户不必去够右上角的清除按钮 */
   onEscape?: () => void;
@@ -331,21 +338,47 @@ export function SearchInput({
   live?: boolean;
 }) {
   const timerRef = useRef<number | null>(null);
+  /** 在途定时器准备提交的值：外部把受控值改走（重置按钮）时据此识别并取消。 */
+  const pendingRef = useRef<string | null>(null);
+  /** 定时器 350ms 后才触发，必须调用最新渲染的 onEnter，不能用调度时的旧闭包。 */
+  const onEnterRef = useRef(onEnter);
+  useEffect(() => {
+    onEnterRef.current = onEnter;
+  });
+  /** 中文输入法组词期间不查（拼音串不是用户要搜的关键字），组词结束再触发。 */
+  const composingRef = useRef(false);
   const cancelTimer = () => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    pendingRef.current = null;
   };
   useEffect(() => cancelTimer, []);
-  const change = (next: string) => {
-    onChange(next);
-    if (!live || !onEnter) return;
+  useEffect(() => {
+    // 输入引起的重渲染 value === pendingRef；外部重置（重置按钮把值清空）不相等，取消在途定时器，
+    // 避免旧关键字在 350ms 后又把重置后的查询覆盖回去。
+    if (timerRef.current !== null && pendingRef.current !== value) cancelTimer();
+    // cancelTimer 只操作 ref
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const schedule = (next: string) => {
+    if (!live || !onEnterRef.current) return;
     cancelTimer();
+    pendingRef.current = next;
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      onEnter(next);
-    }, 350);
+      pendingRef.current = null;
+      onEnterRef.current?.(next);
+    }, SEARCH_DEBOUNCE_MS);
+  };
+  const change = (next: string) => {
+    onChange(next);
+    if (composingRef.current) {
+      cancelTimer();
+      return;
+    }
+    schedule(next);
   };
   return (
     <div className={cn("relative", className)}>
@@ -354,8 +387,17 @@ export function SearchInput({
         value={value}
         aria-label={ariaLabel ?? placeholder}
         onChange={(event) => change(event.target.value)}
+        onCompositionStart={() => {
+          composingRef.current = true;
+          cancelTimer();
+        }}
+        onCompositionEnd={(event) => {
+          composingRef.current = false;
+          schedule(event.currentTarget.value);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
+            cancelTimer();
             onEscape?.();
             return;
           }
@@ -363,7 +405,7 @@ export function SearchInput({
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
             cancelTimer();
-            onEnter?.(value);
+            onEnterRef.current?.(event.currentTarget.value);
           }
         }}
         placeholder={placeholder}
@@ -380,7 +422,7 @@ export function SearchInput({
             cancelTimer();
             onChange("");
             onEscape?.();
-            onEnter?.("");
+            onEnterRef.current?.("");
           }}
           className="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-muted transition-colors hover:bg-sunken hover:text-ink"
         >
