@@ -8,7 +8,7 @@
 //! 一条永远投不出去的消息加一份越积越多的死信。
 //!
 //! 登记动作放在发布方，是这套体系既有的分工（报警中心同样在启动时把自己
-//! 的三张表登记过去）：队列、来源、类别、模板都是「发布方知道自己要发什么」，
+//! 的三张表登记过去）：队列、来源、消息分类、模板都是「发布方知道自己要发什么」，
 //! 而**投给谁**（`msg_message_target`）属于运营数据，留在消息中心配。
 //!
 //! ## 模板留空
@@ -27,7 +27,7 @@
 
 use msg_pub::dto::{
     MsgEventSourceAddDto, MsgEventSourceQueryDto, MsgMessageAddDto, MsgMessageCategoryAddDto,
-    MsgMessageQueueAddDto, MsgMessageQueueQueryDto, MsgMessageQueryDto,
+    MsgMessageCategoryQueryDto, MsgMessageQueueAddDto, MsgMessageQueueQueryDto, MsgMessageQueryDto,
 };
 use msg_pub::{
     get_msg_api_client, MsgEventSourceApiClient, MsgMessageApiClient, MsgMessageCategoryApiClient,
@@ -35,7 +35,6 @@ use msg_pub::{
 };
 use robotech::api::{U64, RO_CODE_WARNING_DUPLICATE_KEY};
 use robotech::cst::user_id_cst::SYS_OPERATOR_USER_ID;
-use robotech::dao::{FieldOp, SearchParams};
 use tracing::{info, warn};
 
 use crate::config::NotifyConfig;
@@ -44,12 +43,12 @@ use crate::config::NotifyConfig;
 pub const DEFAULT_SOURCE_CODE: &str = "smw";
 /// 事件来源名称。
 pub const SOURCE_NAME: &str = "工作流";
-/// 消息类别编码：消息中心侧筛选「所有工作流消息」用。
-pub const DEFAULT_CATEGORY_CODE: &str = "smw";
-/// 消息类别名称。
-pub const CATEGORY_NAME: &str = "工作流";
-/// 消息类别备注。
-pub const CATEGORY_REMARK: &str = "工作流引擎发出的业务事件（催办、超时升级等）";
+/// 消息分类编码：工作流事件默认归「普通消息」。
+pub const DEFAULT_CATEGORY_CODE: &str = "normal";
+/// 消息分类名称。
+pub const CATEGORY_NAME: &str = "普通消息";
+/// 消息分类备注。
+pub const CATEGORY_REMARK: &str = "默认类别：未特别区分类别的业务消息";
 /// 催办消息名称（`msg_message.name` 唯一）。
 pub const REMIND_NAME: &str = "任务催办";
 /// 催办消息备注。
@@ -90,7 +89,7 @@ fn category_code(config: &NotifyConfig) -> &str {
         .unwrap_or(DEFAULT_CATEGORY_CODE)
 }
 
-/// 全量登记：队列 → 来源 → 类别 → 模板，顺序即依赖顺序（模板要两个 ID）。
+/// 全量登记：队列 → 来源 → 消息分类 → 模板，顺序即依赖顺序（模板要两个 ID）。
 ///
 /// 返回 `Err` 时调用方只记录日志、不阻断启动：消息中心暂时不可达不该让工作流
 /// 引擎起不来，登记会在下次重启时重试。
@@ -243,10 +242,10 @@ async fn ensure_event_source(
     }
 }
 
-/// # 登记消息类别，返回记录 ID
+/// # 登记消息分类，返回记录 ID
 ///
-/// 类别是全局字典（`event_source_id` 为空），查询 DTO 无法表达 IS NULL，
-/// 所以按 Bean Searcher 的 `Nl` 条件回查。
+/// 消息分类是固定四类字典（普通消息、报警、遥测、遥控），按编码全局唯一；
+/// 撞唯一键后直接按编码回查。
 async fn ensure_category(api: &MsgMessageCategoryApiClient, code: &str) -> anyhow::Result<u64> {
     let add = MsgMessageCategoryAddDto {
         code: Some(code.to_string()),
@@ -260,22 +259,22 @@ async fn ensure_category(api: &MsgMessageCategoryApiClient, code: &str) -> anyho
         Ok(ro) if ro.is_ok() => ro
             .extra
             .map(|vo| vo.id.0)
-            .ok_or_else(|| anyhow::anyhow!("消息类别 {code} 登记后未返回记录")),
+            .ok_or_else(|| anyhow::anyhow!("消息分类 {code} 登记后未返回记录")),
         other => {
-            let params = SearchParams::new()
-                .with_cond("eventSourceId", FieldOp::Nl, vec![])
-                .with_cond("code", FieldOp::Eq, vec![code.to_string()]);
+            let query = MsgMessageCategoryQueryDto {
+                code: Some(code.to_string()),
+                ..Default::default()
+            };
             let ro = api
-                .search_list(&params, SYS_OPERATOR_USER_ID)
+                .get_by_query_dto(&query, SYS_OPERATOR_USER_ID)
                 .await
-                .map_err(|e| anyhow::anyhow!("查询消息类别 {code} 失败: {e}"))?;
+                .map_err(|e| anyhow::anyhow!("查询消息分类 {code} 失败: {e}"))?;
             if !ro.is_ok() {
-                anyhow::bail!("查询消息类别 {code} 失败: {ro:?}");
+                anyhow::bail!("查询消息分类 {code} 失败: {ro:?}");
             }
             ro.extra
-                .and_then(|rows| rows.into_iter().next())
                 .map(|vo| vo.id.0)
-                .ok_or_else(|| anyhow::anyhow!("消息类别 {code} 登记失败且回查不到: {other:?}"))
+                .ok_or_else(|| anyhow::anyhow!("消息分类 {code} 登记失败且回查不到: {other:?}"))
         }
     }
 }
@@ -385,10 +384,10 @@ mod tests {
     }
 
     #[test]
-    fn source_and_category_default_to_smw() {
+    fn source_defaults_to_smw_and_category_defaults_to_normal() {
         let mut cfg = config();
         assert_eq!(source_code(&cfg), "smw");
-        assert_eq!(category_code(&cfg), "smw");
+        assert_eq!(category_code(&cfg), "normal");
 
         cfg.source_code = Some("smw-prod".to_string());
         cfg.category_code = Some("workflow".to_string());

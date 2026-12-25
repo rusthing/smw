@@ -143,8 +143,6 @@ pub fn build_message(notice: &RemindNotice, config: &NotifyConfig) -> MessageMsg
         .level_group_code(None)
         .level_code(None)
         .level_value(None)
-        .category_code(None)
-        .category_tree_code(None)
         .build()
 }
 

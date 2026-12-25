@@ -125,7 +125,7 @@ pub struct NotifyConfig {
     /// 事件来源编码（`msg_event_source.code`），缺省 `smw`。
     #[serde(default)]
     pub source_code: Option<String>,
-    /// 消息类别编码（`msg_message_category.code`），缺省 `smw`。
+    /// 消息分类编码（`msg_message_category.code`），缺省 `normal`（普通消息）。
     #[serde(default)]
     pub category_code: Option<String>,
 }

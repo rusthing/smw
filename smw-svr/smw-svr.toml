@@ -81,9 +81,9 @@ stuck-instance-ms = 600000
 # event-code = "smw.task.remind"
 # 只有「事件编码」和「模板编码」不一致时才需要给
 # template-code = "smw.task.remind"
-# 事件来源与消息类别的编码，缺省都是 smw（登记时会自动创建）
+# 事件来源与消息分类的编码，缺省都是 smw（登记时会自动创建）
 # source-code = "smw"
-# category-code = "smw"
+# category-code = "normal"
 
 # API 客户端：notify 登记模板时用（键名是客户端编码，`msg` 不可改）。
 # 走 consul 服务发现，需与 [micro-svc.consul] 同时配置。
