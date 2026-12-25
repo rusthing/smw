@@ -21,7 +21,7 @@ export const PERM_SUBJECTS: PermSubjectOption[] = [
   { value: "组织类型", label: "组织类型", section: "系统配置" },
   { value: "组织成员", label: "组织成员", section: "组织与人员" },
   { value: "人员", label: "人员", section: "组织与人员" },
-  { value: "人员编码类型", label: "人员编码类型", section: "系统配置" },
+  { value: "用户编码类型", label: "用户编码类型", section: "系统配置" },
   { value: "人员类型", label: "人员类型", section: "系统配置" },
   { value: "人员标签类型", label: "人员标签类型", section: "系统配置" },
   { value: "用户", label: "用户", section: "组织与人员" },
