@@ -185,6 +185,20 @@ function exportRenderUrl(): string {
   return /(^|\/)adm$/.test(base) ? `${base}/export/render` : `${base}/adm/export/render`;
 }
 
+/** 允许保存为导出文件的响应类型；HTML/JSON 一律视为失败响应。 */
+const EXPORT_CONTENT_TYPES = [
+  "application/octet-stream",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "text/csv",
+  "application/csv",
+];
+
+export function isAllowedExportContentType(contentType: string): boolean {
+  const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return EXPORT_CONTENT_TYPES.includes(mime);
+}
+
 function filenameFromHeader(header: string | null, fallback: string): string {
   if (!header) return fallback;
   const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
@@ -212,6 +226,7 @@ async function postExportBlob(body: unknown, fallbackName: string): Promise<{ bl
     throw new Error(`网络异常，无法生成导出文件：${error instanceof Error ? error.message : "请求失败"}`);
   }
   if (response.status === 401) handleUnauthorized();
+  const contentType = response.headers.get("content-type") ?? "";
   if (!response.ok) {
     let message = response.status === 403 ? "当前账号没有导出权限" : `导出失败（HTTP ${response.status}）`;
     try {
@@ -220,6 +235,20 @@ async function postExportBlob(body: unknown, fallbackName: string): Promise<{ bl
       if (payload?.msg) message = payload.msg;
     } catch {
       /* 保持通用文案 */
+    }
+    throw new Error(message);
+  }
+  if (!isAllowedExportContentType(contentType)) {
+    // 网关或前端路由把 200 回退成 HTML 时不能当附件保存成损坏的 .xlsx。
+    let message = "服务返回了非文件内容，导出已取消";
+    if (contentType.toLowerCase().includes("application/json")) {
+      try {
+        const text = await response.text();
+        const payload = text ? JSON.parse(text) as { msg?: string } : null;
+        if (payload?.msg) message = payload.msg;
+      } catch {
+        /* 保持通用文案 */
+      }
     }
     throw new Error(message);
   }

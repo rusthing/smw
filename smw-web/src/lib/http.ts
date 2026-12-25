@@ -225,6 +225,20 @@ function filenameFromContentDisposition(header: string | null): string | null {
   return plain?.[1]?.trim() || null;
 }
 
+/** 允许作为导出文件保存的响应类型（网关或 SPA 回退到 200 HTML 时不能当附件落盘）。 */
+const DOWNLOAD_CONTENT_TYPES = [
+  "application/octet-stream",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "text/csv",
+  "application/csv",
+];
+
+export function isAllowedDownloadContentType(contentType: string): boolean {
+  const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return DOWNLOAD_CONTENT_TYPES.includes(mime);
+}
+
 /**
  * 发起文件下载请求（POST JSON，响应为二进制附件流）。
  *
@@ -280,6 +294,13 @@ export async function downloadFile(
       result: payload?.result,
       code: payload?.code,
       detail: payload?.detail,
+    });
+  }
+
+  if (!isAllowedDownloadContentType(contentType)) {
+    throw new ApiError("服务返回了非文件内容，导出已取消", {
+      status: response.status,
+      detail: `Content-Type: ${contentType || "(空)"}`,
     });
   }
 

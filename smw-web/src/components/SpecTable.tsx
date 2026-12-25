@@ -632,9 +632,9 @@ export function SpecTable<T extends object>({
     }
   };
   const autoToolbar = autoSelectionActive && autoSelectedKeys.length > 0 || autoExportAvailable ? (
-    <div className="mr-1 flex items-center gap-1.5">
+    <div className="mr-1 flex min-w-0 flex-wrap items-center gap-1.5">
       {autoSelectionActive && autoSelectedKeys.length > 0 ? (
-        <div className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[12px] text-accent-strong">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[12px] text-accent-strong">
           <span className="whitespace-nowrap">
             已选 <b className="tnum">{autoSelectedKeys.length}</b> 条
           </span>
@@ -792,7 +792,11 @@ export function SpecTable<T extends object>({
   const total = page?.total ?? dataSource.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const selected = new Set((effectiveRowSelection?.selectedRowKeys ?? []).map(String));
-  const selectableIds = rows.map(({ record }) => keyOf(record, rowKey));
+  const checkboxDisabled = (record: T) =>
+    Boolean(effectiveRowSelection?.getCheckboxProps?.(record)?.disabled);
+  // 被禁用的行（例如当前登录账号不允许停用）不参与全选与计数。
+  const selectableRecords = rows.filter(({ record }) => !checkboxDisabled(record));
+  const selectableIds = selectableRecords.map(({ record }) => keyOf(record, rowKey));
   const selectedOnPage = selectableIds.filter((id) => selected.has(id)).length;
   const allSelected = selectableIds.length > 0 && selectedOnPage === selectableIds.length;
   const someSelected = selectedOnPage > 0 && !allSelected;
@@ -889,7 +893,7 @@ export function SpecTable<T extends object>({
         )}
       >
         {toolbarLeft}
-        <div className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] text-muted">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 text-[12px] text-muted">
           {/*
             规范 4.2：右角常驻块顺序固定 —— 排序状态胶囊 → 共 N 条 → 工具四件套。
             表头被滚出视口后，排序口径仍要看得见；条数不再只挂在页脚。
@@ -899,7 +903,7 @@ export function SpecTable<T extends object>({
               type="button"
               title="点击清除排序"
               onClick={() => onSortChange(null)}
-              className="hidden items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-[12px] text-ink-soft transition-colors hover:border-accent hover:text-accent-strong sm:inline-flex"
+              className="hidden items-center gap-1 whitespace-nowrap rounded-full border border-line bg-sunken px-2 py-0.5 text-[12px] text-ink-soft transition-colors hover:border-accent hover:text-accent-strong sm:inline-flex"
             >
               排序：{sortTitle || sort.field}{sort.dir === "asc" ? " ↑" : " ↓"}
               <span aria-hidden className="text-muted">×</span>
@@ -1255,24 +1259,34 @@ export function SpecTable<T extends object>({
                   style={rowProps?.style}
                   onClick={rowProps?.onClick}
                 >
-                  {effectiveRowSelection && (
-                    <td className="spec-td text-center spec-sticky-left" style={{ left: 0, width: selectWidth }} onClick={(event) => event.stopPropagation()}>
-                      <input
-                        type={effectiveRowSelection.type === "checkbox" ? "checkbox" : "radio"}
-                        aria-label="选择当前行"
-                        checked={selected.has(id)}
-                        onChange={() => {
-                          const next = effectiveRowSelection.type === "checkbox"
-                            ? (selected.has(id) ? [...selected].filter((key) => key !== id) : [...selected, id])
-                            : [id];
-                          const nextRows = rows
-                            .filter(({ record: item }) => next.includes(keyOf(item, rowKey)))
-                            .map(({ record: item }) => item);
-                          effectiveRowSelection.onChange?.(next, nextRows);
-                        }}
-                      />
-                    </td>
-                  )}
+                  {effectiveRowSelection && (() => {
+                    const disabled = checkboxDisabled(record);
+                    const labelSource = record as Record<string, unknown>;
+                    const displayName = ["name", "title", "label", "account", "userName"]
+                      .map((field) => labelSource[field])
+                      .find((value): value is string => typeof value === "string" && value.trim().length > 0);
+                    return (
+                      <td className="spec-td text-center spec-sticky-left" style={{ left: 0, width: selectWidth }} onClick={(event) => event.stopPropagation()}>
+                        <input
+                          type={effectiveRowSelection.type === "checkbox" ? "checkbox" : "radio"}
+                          aria-label={`选择${displayName ? ` ${displayName}` : `行 ${id}`}`}
+                          checked={selected.has(id)}
+                          disabled={disabled}
+                          title={disabled ? "该行不允许批量操作" : undefined}
+                          onChange={() => {
+                            if (disabled) return;
+                            const next = effectiveRowSelection.type === "checkbox"
+                              ? (selected.has(id) ? [...selected].filter((key) => key !== id) : [...selected, id])
+                              : [id];
+                            const nextRows = rows
+                              .filter(({ record: item }) => next.includes(keyOf(item, rowKey)))
+                              .map(({ record: item }) => item);
+                            effectiveRowSelection.onChange?.(next, nextRows);
+                          }}
+                        />
+                      </td>
+                    );
+                  })()}
                   {rowDrag && (
                     <td
                       className="spec-td spec-sticky-left whitespace-nowrap"

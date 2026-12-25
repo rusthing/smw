@@ -73,3 +73,25 @@ describe("shouldCompactPins", () => {
     expect(shouldCompactPins(56, 170, 1118)).toBe(false);
   });
 });
+
+describe("SpecTable 行勾选可访问性", () => {
+  it("按 getCheckboxProps 禁用行，并用行名区分单选标签", () => {
+    const html = renderToStaticMarkup(createElement(SpecTable<{ id: string; name: string }>, {
+      pageKey: "row-select-test",
+      rowKey: "id",
+      dataSource: [{ id: "1", name: "当前账号" }, { id: "2", name: "其他账号" }],
+      columns: [{ title: "名称", dataIndex: "name" }],
+      rowSelection: {
+        type: "checkbox",
+        selectedRowKeys: [],
+        onChange: vi.fn(),
+        getCheckboxProps: (row) => ({ disabled: row.id === "1" }),
+      },
+    }));
+    expect(html).toContain('aria-label="选择 当前账号"');
+    expect(html).toContain('aria-label="选择 其他账号"');
+    expect(html).toContain('title="该行不允许批量操作"');
+    expect(html).toMatch(/aria-label="选择 当前账号"[^>]*disabled=""/);
+    expect(html).not.toMatch(/aria-label="选择 其他账号"[^>]*disabled=""/);
+  });
+});

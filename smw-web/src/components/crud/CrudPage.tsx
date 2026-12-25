@@ -184,6 +184,8 @@ export interface CrudSelection<T> {
   }) => ReactNode;
   /** 翻页时保留已选（默认 true），批量操作按选中 ID 作用于跨页结果。 */
   preserveSelectedRowKeys?: boolean;
+  /** 按行禁用勾选（如当前登录账号不允许被批量停用）。 */
+  getCheckboxProps?: (row: T) => { disabled?: boolean };
 }
 
 interface CrudPageProps<T extends { id: string }> {
@@ -1234,6 +1236,7 @@ export function CrudPage<T extends { id: string }>({
         selectedRowKeys: selectedKeys,
         preserveSelectedRowKeys: selection.preserveSelectedRowKeys !== false,
         onChange: (keys) => setSelectedKeys(keys.map(String)),
+        getCheckboxProps: selection.getCheckboxProps,
       }
     : undefined;
 
@@ -1242,9 +1245,9 @@ export function CrudPage<T extends { id: string }>({
     .filter((row): row is T => Boolean(row));
   const hasSelectionBar = Boolean(selection) && selectedKeys.length > 0;
   const toolbarRight = canExport || hasSelectionBar ? (
-    <div className="mr-1 flex items-center gap-1.5">
+    <div className="mr-1 flex min-w-0 flex-wrap items-center gap-1.5">
       {hasSelectionBar && selection ? (
-        <div className="flex items-center gap-1 rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[12px] text-accent-strong">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[12px] text-accent-strong">
           <span className="whitespace-nowrap">
             已选 <b className="tnum">{selectedKeys.length}</b> 条
           </span>
@@ -1360,6 +1363,9 @@ export function CrudPage<T extends { id: string }>({
 
   const doRemove = async (row: T) => {
     await api.remove(row.id);
+    // 删除成功后同步清掉该行的勾选，避免「已选 N 条」把不存在的记录继续算进去。
+    setSelectedKeys((keys) => keys.filter((key) => key !== row.id));
+    selectedRowsRef.current.delete(row.id);
     toast.success("已删除");
     if (rows.length === 1 && page > 1) setPage(page - 1);
     reload();
