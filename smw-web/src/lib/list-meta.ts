@@ -74,3 +74,28 @@ export function listMetaForRows(rows: readonly unknown[] | null | undefined): Li
   const arr = rows as unknown as object;
   return metaByObject.get(arr) ?? ((arr as AnyRecord)[META_KEY] as ListFetchMeta | undefined);
 }
+
+/** 翻页 / 每页条数 / 排序参数都不改变「当前筛选口径」，比较时剔除。 */
+const PAGING_QUERY_KEYS = new Set(["_page", "_size", "page", "size", "pageNum", "pageSize"]);
+const ORDER_QUERY_KEYS = new Set([
+  "_orderBy", "_order_by", "orderBy", "order_by", "sort", "sorts", "sortBy", "sortOrder", "_sort",
+]);
+
+/**
+ * 列表查询口径指纹：剔除分页、每页条数与排序参数后的「路径 + 其余查询串」。
+ *
+ * 跨页多选只在同一筛选口径内成立：翻页 / 改排序指纹不变，已选要保留；
+ * 关键字、筛选条件、分组范围变化后指纹不同，旧的跨页选择不再属于当前结果集，必须清空。
+ */
+export function listQuerySignature(meta: ListFetchMeta | undefined): string {
+  if (!meta?.url) return "";
+  try {
+    const parsed = new URL(meta.url, "http://localhost");
+    const entries = [...parsed.searchParams.entries()]
+      .filter(([key]) => !PAGING_QUERY_KEYS.has(key) && !ORDER_QUERY_KEYS.has(key))
+      .sort(([ka, va], [kb, vb]) => (ka === kb ? va.localeCompare(vb) : ka.localeCompare(kb)));
+    return `${parsed.pathname}?${entries.map(([key, value]) => `${key}=${value}`).join("&")}`;
+  } catch {
+    return meta.url;
+  }
+}

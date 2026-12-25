@@ -48,7 +48,7 @@ import { AlignJustify, Check, ChevronDown, ChevronRight, Columns3, List, Maximiz
 import { Button, EmptyState, LoadingBlock } from "@/components/ui/primitives";
 import { overlayPortalTarget, useToastOptional } from "@/components/ui/overlay";
 import { ExportMenu } from "@/components/crud/export-menu";
-import { listMetaForRows } from "@/lib/list-meta";
+import { listMetaForRows, listQuerySignature } from "@/lib/list-meta";
 import {
   MAX_LIST_EXPORT_ROWS,
   exportCellText,
@@ -257,6 +257,7 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
   autoExport?: boolean;
   /**
    * 自动多选：默认开启。带分页的数据表自动出现多选列与「导出所选」批量条；
+   * 已选按 rowKey 跨页保留（翻页 / 改排序都不清空，筛选口径变化才清空），
    * 页面显式传 rowSelection 时由页面接管，不再叠加自动多选。
    */
   autoSelect?: boolean;
@@ -320,14 +321,18 @@ export function SpecTable<T extends object>({
 }: SpecTableProps<T>) {
   const toast = useToastOptional();
   const [autoSelectedKeys, setAutoSelectedKeys] = useState<string[]>([]);
+  /** 跨页已选行的缓存（只存被选中的行），导出所选时不必回到原页取数据。 */
+  const autoRowsRef = useRef<Map<string, T>>(new Map());
+  const autoSignatureRef = useRef("");
   const [autoExporting, setAutoExporting] = useState<AutoExportFormat | null>(null);
   const listMeta = useMemo(() => listMetaForRows(dataSource), [dataSource]);
+  const listSignature = listQuerySignature(listMeta);
   const effectiveRowSelection: TableRowSelection<T> | undefined = rowSelection ?? (
     autoSelect && Boolean(pagination) && listMeta
       ? {
           type: "checkbox",
           selectedRowKeys: autoSelectedKeys,
-          preserveSelectedRowKeys: false,
+          preserveSelectedRowKeys: true,
           onChange: (keys) => setAutoSelectedKeys(keys.map(String)),
         }
       : undefined
@@ -601,7 +606,9 @@ export function SpecTable<T extends object>({
     }));
   const autoExportAvailable = autoExport && Boolean(listMeta) && autoExportColumns.length > 0;
   const autoSelectedRows = autoSelectionActive
-    ? dataSource.filter((record) => autoSelectedKeys.includes(keyOf(record, rowKey)))
+    ? autoSelectedKeys
+        .map((id) => autoRowsRef.current.get(id) ?? dataSource.find((record) => keyOf(record, rowKey) === id))
+        .filter((record): record is T => record !== undefined)
     : [];
   const handleAutoExport = async (format: AutoExportFormat) => {
     if (!listMeta || autoExporting) return;
@@ -641,7 +648,10 @@ export function SpecTable<T extends object>({
           <ExportMenu label="导出所选" onExport={(format) => void handleSelectedExport(format)} exporting={autoExporting} />
           <button
             type="button"
-            onClick={() => setAutoSelectedKeys([])}
+            onClick={() => {
+              autoRowsRef.current.clear();
+              setAutoSelectedKeys([]);
+            }}
             className="rounded px-1 text-[12px] text-muted transition-colors hover:bg-surface hover:text-ink"
             title="清空已选"
           >
@@ -776,15 +786,29 @@ export function SpecTable<T extends object>({
     });
   }, [columns, rows, density, fitWidths]);
 
-  // 数据刷新/翻页/筛选后，只保留仍在当前页里的选中项，避免批量导出口径含旧行。
+  // 跨页保留已选：翻页 / 改排序都不丢，只有筛选口径变化（剔除分页与排序后的查询串变了）才清空。
+  useEffect(() => {
+    if (!autoSelectionActive || !listSignature) return;
+    if (autoSignatureRef.current && autoSignatureRef.current !== listSignature) {
+      autoRowsRef.current.clear();
+      setAutoSelectedKeys((prev) => (prev.length === 0 ? prev : []));
+    }
+    autoSignatureRef.current = listSignature;
+  }, [autoSelectionActive, listSignature]);
+
+  // 把当前页里被选中的行记进缓存（按 rowKey），取消勾选或清空时同步移除。
   useEffect(() => {
     if (!autoSelectionActive) return;
-    const present = new Set(dataSource.map((record) => keyOf(record, rowKey)));
-    setAutoSelectedKeys((prev) => {
-      const next = prev.filter((id) => present.has(id));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [autoSelectionActive, dataSource, rowKey]);
+    const cache = autoRowsRef.current;
+    const wanted = new Set(autoSelectedKeys);
+    for (const id of [...cache.keys()]) {
+      if (!wanted.has(id)) cache.delete(id);
+    }
+    for (const record of dataSource) {
+      const id = keyOf(record, rowKey);
+      if (wanted.has(id)) cache.set(id, record);
+    }
+  }, [autoSelectionActive, dataSource, autoSelectedKeys, rowKey]);
 
   const page: Exclude<TablePaginationConfig, false> | null = pagination ? pagination as Exclude<TablePaginationConfig, false> : null;
   const current = page?.current ?? 1;

@@ -1154,6 +1154,14 @@ export function CrudPage<T extends { id: string }>({
     selectedRowsRef.current.clear();
   }, [statFiltersKey]);
 
+  // 默认跨页保留已选；页面显式 preserveSelectedRowKeys: false 时，翻页 / 改每页条数即清空。
+  const preserveSelection = selection?.preserveSelectedRowKeys !== false;
+  useEffect(() => {
+    if (preserveSelection) return;
+    setSelectedKeys([]);
+    selectedRowsRef.current.clear();
+  }, [preserveSelection, page, size]);
+
   useEffect(() => {
     if (selectedKeys.length === 0) return;
     const wanted = new Set(selectedKeys);

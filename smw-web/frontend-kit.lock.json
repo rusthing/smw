@@ -1,5 +1,5 @@
 {
-  "version": "1.1.40",
+  "version": "1.1.41",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -10,8 +10,8 @@
     "src/auth/RequireAuth.tsx": "e3a77183b19453f2a4f4fed142523fc199df58a1ebdfdfe6978f278e40510983",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
-    "src/components/SpecTable.tsx": "adcb0759e3fcaa2fd7d6b0bd00632494b4ebd37db0302a5fbaa2a1cc17f7fcce",
-    "src/components/crud/CrudPage.tsx": "fc8128827f76566253933fc091e3183a52d61df5d7a255570163885e6a41c6fc",
+    "src/components/SpecTable.tsx": "442572ec53380dd936529ab7782bb7f964e026f72d0a267d6945caa01495af10",
+    "src/components/crud/CrudPage.tsx": "9de365bc9cab5c8b6871ec3ec99e17f17d7422a655e28d2667ecbb244484222e",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "63d9f0560d1d8af301fe401746b9e24e1a49ea62b89d3f8e3e490d538be03789",
     "src/components/crud/column-filter-panel.tsx": "6f9dbe58ca5a55228166db22b56e5a5cd93ece86ca059dde3e2352a62bfb829e",
@@ -92,7 +92,7 @@
     "src/lib/active.ts": "f35bff8cb8e145e76bdbc11ec57bd51a2318d9dc150fc6f122701c6cac1848ec",
     "src/lib/http.ts": "bc872e362a0cedf625d1ae3c9f2eef43868a2ad7d8e2b091044b7e3a8d2dd2e9",
     "src/lib/list-export.ts": "cadb8b7005f082a4b4b043a7644aaccf2a65a66c6a0d35d391580e3c7ccec708",
-    "src/lib/list-meta.ts": "2486db6ddeb6762f39b1b29242c43d5c601f26cfaf7e357904e83d27611351c0",
+    "src/lib/list-meta.ts": "7b5b7ea53cd35f1ca92c6e95c91c318e0709a80c521119ddd9e187d38fd6cd2d",
     "src/lib/json.test.ts": "ed6e5c782cd51b3e603fb5d501d0eef415b3755765a868e8d99a8579826de0b0",
     "src/lib/json.ts": "539421710f5150b199df8e80b9b2fcebd6792c4c1a353a076b0168e585fb4a1f",
     "src/lib/kit-scope.ts": "859969bdd7b011f86dc4960d02b663ee6d9e9da6812ae6833850319afab36549",
