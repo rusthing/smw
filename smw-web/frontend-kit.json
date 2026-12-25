@@ -1,5 +1,5 @@
 {
-  "version": "1.1.44",
+  "version": "1.1.45",
   "master": "adm-rs/adm-web",
   "scopeClassSuffix": "-federated",
   "packageManager": "pnpm@12.14.0",
@@ -153,7 +153,9 @@
     "src/pages/ProfilePage.tsx",
     "src/styles/spec-table.css",
     "vite-plugin-scope-utilities.d.mts",
-    "vite-plugin-scope-utilities.mjs"
+    "vite-plugin-scope-utilities.mjs",
+    "src/lib/keyword.ts",
+    "src/lib/keyword.test.ts"
   ],
   "optionalFiles": {
     "src/components/layout/AppShell.tsx": "使用 adm 标准外壳的端必须同步；声明 customShell 的端跳过，专用外壳放 components/<app>-shell/"
@@ -277,7 +279,9 @@
     "src/styles/spec-table.css",
     "src/components/crud/export-menu.tsx",
     "src/lib/list-meta.ts",
-    "src/lib/list-export.ts"
+    "src/lib/list-export.ts",
+    "src/lib/keyword.ts",
+    "src/lib/keyword.test.ts"
   ],
   "app": "smw",
   "standalone": true,

@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { cn, copyText } from "@/lib/utils";
 import { readableTextColor } from "@/lib/color";
+import { parseKeywords } from "@/lib/keyword";
 
 /* ---------------------------------------------------------------- Button */
 
@@ -302,8 +303,12 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
 /** 关键字搜索框的即时查询防抖时长（全站统一）。 */
 export const SEARCH_DEBOUNCE_MS = 350;
 
+/** 搜索框关键字语法提示（hover / 无障碍文案共用；多关键字口径见 `@/lib/keyword`）。 */
+export const SEARCH_KEYWORD_HINT =
+  '多个关键字用空格分隔，需全部命中；含空格的关键字用双引号括起，如 "张 三"';
+
 /**
- * 关键字搜索框（全站唯一共用组件，经 frontend-kit 分发）：放大镜 + × 清除。
+ * 关键字搜索框（全站唯一共用组件，经 frontend-kit 分发）：放大镜 + × 清除 + 多关键字提示。
  *
  * 输入即查（规范 §4.2）：关键字查询输入就立即查，不用等回车，也不需要「查询」按钮。
  * - 输入停顿 350ms 自动调用 `onEnter(next)` 提交；
@@ -311,6 +316,9 @@ export const SEARCH_DEBOUNCE_MS = 350;
  * - Esc / 清除按钮立即清空并提交空串，同时取消在途定时器；
  * - 定时器回调读取最新的 `onEnter`（ref），调用方即使忽略入参也不会读到旧闭包里的 state；
  *   推荐按 `onEnter(value?: string)` 使用入参兜底（state 尚未更新时入参就是最新值）。
+ * - 多关键字（支持输入多个关键字搜索，语义为 AND）：输入按空白拆分，每个关键字都要命中；
+ *   解析出 ≥2 个关键字时输入框右侧显示「N 个关键字」徽标（悬停列出关键字清单），
+ *   单关键字不占位；提交给后端的仍是原始输入串，由后端 `robotech::keyword` 统一解析。
  */
 export function SearchInput({
   value,
@@ -380,12 +388,17 @@ export function SearchInput({
     }
     schedule(next);
   };
+  // 多关键字提示：仅展示用，不改变提交值（原始输入串原样交给后端统一解析）
+  const keywords = parseKeywords(value);
+  const keywordCount = keywords.length;
+  const showKeywordCount = keywordCount >= 2;
   return (
     <div className={cn("relative", className)}>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" aria-hidden />
       <input
         value={value}
         aria-label={ariaLabel ?? placeholder}
+        title={SEARCH_KEYWORD_HINT}
         onChange={(event) => change(event.target.value)}
         onCompositionStart={() => {
           composingRef.current = true;
@@ -410,10 +423,20 @@ export function SearchInput({
         }}
         placeholder={placeholder}
         className={cn(
-          "w-full border bg-surface pl-8 pr-8 text-[13px] text-ink transition-colors placeholder:text-muted/80 hover:border-line-strong focus:border-accent focus:outline-none",
+          "w-full border bg-surface pl-8 text-[13px] text-ink transition-colors placeholder:text-muted/80 hover:border-line-strong focus:border-accent focus:outline-none",
+          showKeywordCount ? "pr-24" : "pr-8",
           size === "sm" ? "h-8 rounded-md border-line" : "h-9 rounded-lg border-line-strong",
         )}
       />
+      {showKeywordCount ? (
+        <span
+          data-keyword-count={keywordCount}
+          title={`多关键字（全部命中）：${keywords.join("、")}`}
+          className="absolute right-8 top-1/2 max-w-[5.25rem] -translate-y-1/2 cursor-help truncate rounded bg-accent-soft px-1.5 py-0.5 text-[10px] leading-none font-medium text-accent-strong tabular-nums"
+        >
+          {keywordCount} 个关键字
+        </span>
+      ) : null}
       {value ? (
         <button
           type="button"

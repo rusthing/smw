@@ -7,6 +7,7 @@ import type { CrudApi } from "@/lib/crud-api";
 import { ApiError, downloadFile } from "@/lib/http";
 import type { FormValues, PageQuery, TreeDeletePreview } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
+import { formatKeywordQuery } from "@/lib/keyword";
 import { useAuth } from "@/auth/AuthContext";
 import { ExportMenu } from "./export-menu";
 import type { ExportFormat } from "./export-menu";
@@ -1447,7 +1448,9 @@ export function CrudPage<T extends { id: string }>({
    * 输入即查，不需要按回车。入参是搜索框给出的最新值，优先于尚未更新的 state。
    */
   const applyKeywordNow = (value?: string) => {
-    setAppliedKeyword((value ?? keyword).trim());
+    // 多关键字口径统一：规范化空白 / 引号短语后再落查询参数（原始输入框文本保持用户输入不动，
+    // 避免输入过程改写光标；真正提交给后端的是规范化后的串，与后端 robotech::keyword 解析一致）。
+    setAppliedKeyword(formatKeywordQuery(value ?? keyword));
     setPage(1);
   };
 

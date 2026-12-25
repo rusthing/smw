@@ -6,6 +6,7 @@ import { overlayPortalTarget } from "@/components/ui/overlay";
 import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
 import { cn } from "@/lib/utils";
 import { activeRecords } from "@/lib/active";
+import { keywordMatcher } from "@/lib/keyword";
 
 /** 左侧树的节点：组织树、角色分组树共用 `treeCode` 表达层级。 */
 export interface PickerTreeNode {
@@ -156,15 +157,15 @@ export function ManagedPicker<T>({
   const candidates = useMemo(() => activeRecords(items), [items]);
 
   const filtered = useMemo(() => {
-    const keyword = query.trim().toLowerCase();
+    // 本地筛选与后端关键字同口径：空白分隔多关键字 AND、不区分大小写
+    const matches = keywordMatcher(query);
     return candidates.filter((item) => {
       if (activeRealm && rowRealms && !rowRealms(item).includes(activeRealm)) return false;
       if (allowedGroups && rowGroups) {
         const groups = rowGroups(item);
         if (!groups.some((id) => allowedGroups.has(id))) return false;
       }
-      if (!keyword) return true;
-      return rowSearchText(item).toLowerCase().includes(keyword);
+      return matches(rowSearchText(item));
     });
   }, [activeRealm, allowedGroups, candidates, query, rowGroups, rowRealms, rowSearchText]);
 
@@ -274,12 +275,11 @@ export function ManagedPicker<T>({
 
   const treeVisible = useMemo(() => {
     const nodes = realmTree ?? [];
-    const keyword = treeQuery.trim().toLowerCase();
-    if (!keyword) return nodes;
+    const matches = keywordMatcher(treeQuery);
     // 搜索时保留命中节点及其全部祖先，并忽略折叠状态。
     const keep = new Set<string>();
     for (const node of nodes) {
-      if (!node.label.toLowerCase().includes(keyword)) continue;
+      if (!matches(node.label)) continue;
       keep.add(node.id);
       const code = node.treeCode;
       if (!code) continue;
