@@ -67,6 +67,7 @@ import type {
   ColumnFilterType,
   ColumnFilterValues,
   ColumnFilterableColumn,
+  ColumnValuesLoader,
   CrudColumnSubFilter,
   ResolvedColumnSubFilter,
 } from "./crud/column-filter";
@@ -77,7 +78,8 @@ import { cn } from "@/lib/utils";
 import "@/styles/spec-table.css";
 
 const SEQ_WIDTH = 56;
-const SELECT_WIDTH = 44;
+/** 多选列：只给复选框留必要宽度，表头与数据行都紧贴内容居中（见 .spec-select-cell）。 */
+const SELECT_WIDTH = 32;
 const EXPAND_WIDTH = 34;
 const ROW_DRAG_WIDTH = 44;
 /** 结构列（操作、开关、枚举）按内容定宽：实测值加 2px 亚像素容错，窄列不低于 44。 */
@@ -276,6 +278,11 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
    */
   onColumnFiltersChange?: (next: ColumnFilterValues) => void;
   /**
+   * 列筛选「数据库值筛选」的取数函数：列声明 `dbValues` 时面板用它按当前范围取该列去重值。
+   * 由 `CrudPage` 注入（已绑定资源前缀与页面固定范围）；不传时 `dbValues` 自动忽略、退回原控件。
+   */
+  loadColumnValues?: ColumnValuesLoader;
+  /**
    * 自动导出：默认开启。只要表格数据来自 kit HTTP 层的分页响应，且页面没有另行
    * 提供导出入口，就在工具栏提供「导出」，按同一筛选口径拉全量后经 adm/IEH 渲染。
    * 页面已有自己的导出（如 CrudPage 的 exportEndpoint）时传 false 避免重复按钮。
@@ -386,7 +393,7 @@ export function SpecTable<T extends object>({
   tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange, sorts, onSortsChange,
   sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale, showActiveFilterChips = true,
   rowSelection, onRow, expandable, rowClassName, className, style,
-  columnFilters = {}, onColumnFiltersChange,
+  columnFilters = {}, onColumnFiltersChange, loadColumnValues,
   prefs, onPrefsChange, onSavePrefs, onResetPrefs, rowDrag,
   autoExport = true, autoSelect = true,
 }: SpecTableProps<T>) {
@@ -1242,7 +1249,7 @@ export function SpecTable<T extends object>({
           <thead className="spec-head">
             <tr>
               {effectiveRowSelection && (
-                <th className="spec-th text-center spec-sticky-left" style={{ left: 0, width: selectWidth }}>
+                <th className="spec-th spec-select-cell text-center spec-sticky-left" style={{ left: 0, width: selectWidth }}>
                   {effectiveRowSelection.type === "checkbox" ? (
                     <input
                       type="checkbox"
@@ -1315,6 +1322,7 @@ export function SpecTable<T extends object>({
                             column={filterables.get(key)!}
                             value={columnFilters[key]}
                             onChange={(next) => updateFilter(key, next)}
+                            loadValues={loadColumnValues}
                           />
                         </span>
                       )}
@@ -1373,7 +1381,7 @@ export function SpecTable<T extends object>({
                       .map((field) => labelSource[field])
                       .find((value): value is string => typeof value === "string" && value.trim().length > 0);
                     return (
-                      <td className="spec-td text-center spec-sticky-left" style={{ left: 0, width: selectWidth }} onClick={(event) => event.stopPropagation()}>
+                      <td className="spec-td spec-select-cell text-center spec-sticky-left" style={{ left: 0, width: selectWidth }} onClick={(event) => event.stopPropagation()}>
                         <input
                           type={effectiveRowSelection.type === "checkbox" ? "checkbox" : "radio"}
                           aria-label={`选择${displayName ? ` ${displayName}` : `行 ${id}`}`}

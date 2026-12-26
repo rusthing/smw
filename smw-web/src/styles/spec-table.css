@@ -43,16 +43,30 @@
 .spec-row:hover .spec-td {
   background: var(--color-row-hover);
 }
+/* 多选列：只留复选框宽度，去掉普通单元格的左右 10px 内边距；
+   表头与数据行都严格水平/垂直居中，不依赖 Tailwind 工具类作用域。 */
+.spec-select-cell {
+  padding-left: 0;
+  padding-right: 0;
+  text-align: center;
+  vertical-align: middle;
+}
+.spec-select-cell input {
+  display: block;
+  margin: 0 auto;
+}
 .spec-sticky-left,
 .spec-sticky-right {
   position: sticky;
   /* 固定单元格 15：横向滚动时盖住普通单元格。 */
   z-index: 15;
   background: var(--color-surface);
-  box-shadow: 1px 0 0 var(--color-line);
+  /* 分隔线画在格子内侧：相邻固定列同 z-index，外阴影会被后一列背景盖掉，
+     导致「多选 + 序号」看起来连成一整块宽列。 */
+  box-shadow: inset -1px 0 0 var(--color-line);
 }
 .spec-sticky-right {
-  box-shadow: -1px 0 0 var(--color-line);
+  box-shadow: inset 1px 0 0 var(--color-line);
 }
 thead .spec-sticky-left,
 thead .spec-sticky-right {
@@ -65,10 +79,10 @@ thead .spec-sticky-right {
   box-shadow: 0 1px 0 var(--color-line);
 }
 .spec-head .spec-sticky-left {
-  box-shadow: 1px 0 0 var(--color-line), 0 1px 0 var(--color-line);
+  box-shadow: inset -1px 0 0 var(--color-line), 0 1px 0 var(--color-line);
 }
 .spec-head .spec-sticky-right {
-  box-shadow: -1px 0 0 var(--color-line), 0 1px 0 var(--color-line);
+  box-shadow: inset 1px 0 0 var(--color-line), 0 1px 0 var(--color-line);
 }
 .spec-row:hover .spec-sticky-left,
 .spec-row:hover .spec-sticky-right {

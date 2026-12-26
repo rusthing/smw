@@ -28,6 +28,51 @@ import type { CrudDateRange, CrudFilterOption } from "./filters";
 /** 列类型：决定列筛选控件与运算符，也用于单元格渲染。 */
 export type ColumnFilterType = "text" | "code" | "datetime" | "date" | "boolean" | "id" | "number";
 
+/**
+ * 「数据库值筛选」声明：列筛选面板从服务端按当前范围取该列的去重值供勾选。
+ *
+ * 需要后端 DTO 字段标注 `@values` 白名单，且页面用 `CrudPage`（注入 `loadColumnValues`）；
+ * 不满足时面板自动退回原有的条件输入，不影响原行为。
+ */
+export interface CrudColumnDbValues {
+  /** 一次取回的值上限，缺省 50，服务端最大 200。 */
+  limit?: number;
+  /** 是否返回并显示每个值的命中行数，缺省 false。 */
+  withCount?: boolean;
+}
+
+/** 解析后的数据库值筛选配置。 */
+export interface ResolvedDbValues {
+  limit: number;
+  withCount: boolean;
+}
+
+/**
+ * 数据库值筛选返回的单个值 / 值清单。
+ *
+ * 与 `@/lib/crud-api` 的 `ColumnValuesResult` 结构一致；这里单独声明而不 import，
+ * 是因为 uiam-web 只同步共享元件（components profile）不带 `crud-api.ts`。
+ */
+export interface ColumnValueOption {
+  value: string;
+  count?: number;
+}
+
+export interface ColumnValuesResult {
+  field: string;
+  values: ColumnValueOption[];
+  hasEmpty: boolean;
+  truncated: boolean;
+}
+
+/** 列筛选「数据库值筛选」的取数适配器：由 `CrudPage` 注入（已绑定资源前缀与页面固定范围）。 */
+export type ColumnValuesLoader = (query: {
+  field: string;
+  keyword?: string;
+  limit?: number;
+  withCount?: boolean;
+}) => Promise<ColumnValuesResult>;
+
 export interface CrudColumnFilter {
   /** 后端字段名，缺省 `sortKey` → key 转 snake_case。 */
   field?: string;
@@ -37,6 +82,11 @@ export interface CrudColumnFilter {
   options?: CrudFilterOption[];
   /** 枚举列的异步选项（应用、角色这类动态数据）。 */
   loadOptions?: () => Promise<CrudFilterOption[]>;
+  /**
+   * 开启「数据库值筛选」：面板从服务端取该列去重值（可搜索、多选取「或」），
+   * 仍按现有等值 / `il` 参数下发。仅对文本类（含编码 / ID）与枚举列生效。
+   */
+  dbValues?: boolean | CrudColumnDbValues;
   /** 时间列的精度：`datetime` 选到分，缺省按列类型推断（`datetime` 列用分，其余按天）。 */
   precision?: "date" | "datetime";
   /** 文本列是否忽略大小写，缺省 `true`。 */
@@ -88,6 +138,8 @@ export type ColumnFilterValue =
   | { kind: "number"; range: CrudDateRange }
   | { kind: "date"; range: CrudDateRange }
   | { kind: "enum"; values: string[] }
+  /** 文本类列（编码 / ID）勾选服务端去重值：拼参口径与 `enum` 完全一致。 */
+  | { kind: "values"; values: string[] }
   | { kind: "boolean"; value: string }
   | { kind: "empty"; mode: "blank" | "filled" }
   /** 组合列：按子字段 `field` 索引各自的条件，只保留生效的子项。 */
@@ -119,6 +171,8 @@ export interface ResolvedColumnFilter {
   allowEmpty: boolean;
   options?: CrudFilterOption[];
   loadOptions?: () => Promise<CrudFilterOption[]>;
+  /** 数据库值筛选配置；未声明或列类型不支持时为 undefined。 */
+  dbValues?: ResolvedDbValues;
   placeholder?: string;
   /** `kind === "multi"` 时的子字段筛选（按声明顺序）。 */
   parts?: ResolvedColumnSubFilter[];
@@ -166,6 +220,14 @@ function resolveSingleColumnFilter(options: {
           ? "date"
           : "text";
   const numericLike = type === "number" || type === "datetime" || type === "date" || booleanLike;
+  // 数据库值筛选只对离散值列有意义：范围（数值/时间）与布尔三态列不看值清单
+  const dbValues =
+    def.dbValues && !numericLike
+      ? {
+          limit: Math.min(200, Math.max(1, Math.trunc(def.dbValues === true ? 50 : (def.dbValues.limit ?? 50)))),
+          withCount: def.dbValues !== true && Boolean(def.dbValues.withCount),
+        }
+      : undefined;
   const field = def.field ?? fallbackField;
   /**
    * 枚举列不给「为空 / 不为空」：取值只能落在有限集合里，写「不为空」等价于全选，
@@ -188,6 +250,7 @@ function resolveSingleColumnFilter(options: {
     booleanLabels: def.booleanLabels ?? { on: "是", off: "否" },
     options: def.options,
     loadOptions: def.loadOptions,
+    dbValues,
     placeholder: def.placeholder,
   };
 }
@@ -252,6 +315,7 @@ export function isColumnFilterActive(
     case "date":
       return Boolean(value.range.start || value.range.end);
     case "enum":
+    case "values":
       return value.values.length > 0;
     case "boolean":
       return value.value !== "";
@@ -316,8 +380,10 @@ function applySingleColumnFilterParams(
   value: ColumnFilterValue | undefined,
 ): void {
   if (resolved.kind === "multi" || !isColumnFilterActive(value)) return;
-  // 列种类变了（页面改了 type / options）时旧状态不再适用，直接丢弃
-  if (value.kind !== "empty" && value.kind !== resolved.kind) return;
+  // 列种类变了（页面改了 type / options）时旧状态不再适用，直接丢弃；
+  // `values` 是文本类列的数据库值多选，与 `enum` 共用同一套「等值 / il」拼参。
+  const valuesKind = value.kind === "values" && (resolved.kind === "text" || resolved.kind === "enum");
+  if (value.kind !== "empty" && value.kind !== resolved.kind && !valuesKind) return;
   const field = resolved.field;
 
   switch (value.kind) {
@@ -335,7 +401,8 @@ function applySingleColumnFilterParams(
       params[`${field}-0`] = value.text;
       break;
     }
-    case "enum": {
+    case "enum":
+    case "values": {
       if (value.values.length === 1) {
         params[field] = value.values[0];
         break;
@@ -420,14 +487,16 @@ function describeResolvedColumnFilter(
 ): string | null {
   if (resolved.kind === "multi" || !isColumnFilterActive(value)) return null;
   if (value.kind === "multi") return null;
-  if (value.kind !== "empty" && value.kind !== resolved.kind) return null;
+  const valuesKind = value.kind === "values" && (resolved.kind === "text" || resolved.kind === "enum");
+  if (value.kind !== "empty" && value.kind !== resolved.kind && !valuesKind) return null;
 
   switch (value.kind) {
     case "empty":
       return value.mode === "blank" ? "为空" : "不为空";
     case "text":
       return `${resolved.exact ? "等于" : "包含"}「${value.text}」`;
-    case "enum": {
+    case "enum":
+    case "values": {
       const labels = enumLabels(resolved, value.values);
       if (labels.length === 1) return `等于「${labels[0]}」`;
       const head = labels.slice(0, 3).join("、");
@@ -531,7 +600,10 @@ function matchResolvedColumnFilter(
       ? haystack.toLowerCase().includes(needle.toLowerCase())
       : haystack.includes(needle);
   }
-  if (resolved.kind === "enum" && value.kind === "enum") {
+  if (
+    (resolved.kind === "enum" || resolved.kind === "text") &&
+    (value.kind === "enum" || value.kind === "values")
+  ) {
     const text = raw === null || raw === undefined ? "" : String(raw);
     return value.values.includes(text);
   }

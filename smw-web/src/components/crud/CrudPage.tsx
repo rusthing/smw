@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, Plus, ShieldAlert, SquarePen, Trash2, X } from "lucide-react";
@@ -46,7 +46,12 @@ import {
   hasActiveColumnFilters,
   isColumnFilterActive,
 } from "./column-filter";
-import type { ColumnFilterValue, ColumnFilterValues, CrudColumnFilter } from "./column-filter";
+import type {
+  ColumnFilterValue,
+  ColumnFilterValues,
+  ColumnValuesLoader,
+  CrudColumnFilter,
+} from "./column-filter";
 import {
   applySortPreview,
   buildSortOrderMap,
@@ -630,6 +635,23 @@ export function CrudPage<T extends { id: string }>({
       ? scope.queryFor?.(effectiveScope) ?? { [scope.param]: effectiveScope }
       : {};
   const scopeKey = JSON.stringify(scopeParams);
+  /**
+   * 列筛选「数据库值筛选」取数：只叠页面固定范围（`extraQuery` + 分组范围），
+   * 不跟当前临时筛选/排序/分页，保证值清单在页面范围下稳定；数据范围由后端兜底。
+   */
+  const loadColumnValues = useCallback<ColumnValuesLoader>(
+    (query) =>
+      api.searchValues({
+        ...(extraQuery ?? {}),
+        ...scopeParams,
+        _field: query.field,
+        _value: query.keyword || undefined,
+        _limit: query.limit,
+        _withCount: query.withCount ? "1" : undefined,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api, extraKey, scopeKey],
+  );
   /**
    * 分组隔离的平铺实体（角色管理、权限管理）只有选中到具体（末级）分组才开放排序：
    * 「全部」或选中带子分组的父分组时列表跨多个分组，无法按单一分组的完整顺序提交；
@@ -1944,6 +1966,7 @@ export function CrudPage<T extends { id: string }>({
             }
             columnFilters={columnFilters}
             onColumnFiltersChange={setColumnFilters}
+            loadColumnValues={loadColumnValues}
             showActiveFilterChips={false}
             rowSelection={rowSelection}
             rowClassName={(row) =>

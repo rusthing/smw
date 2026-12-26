@@ -567,3 +567,90 @@ describe("一列多字段（组合列）", () => {
     expect(hit).toHaveLength(1);
   });
 });
+
+describe("列筛选：数据库值筛选（dbValues）", () => {
+  const dbColumns: ColumnFilterableColumn[] = [
+    { key: "personId", label: "人员", type: "id", filter: { dbValues: true } },
+    {
+      key: "codeTypeId",
+      label: "编码类型",
+      type: "id",
+      filter: {
+        dbValues: { limit: 500, withCount: true },
+        options: [
+          { value: "1", label: "工号" },
+          { value: "2", label: "卡号" },
+        ],
+      },
+    },
+    { key: "age", label: "年龄", type: "number", filter: { dbValues: true } },
+    { key: "createdMs", label: "创建时间", type: "datetime", filter: { dbValues: true } },
+    { key: "enabled", label: "启用", type: "boolean", filter: { dbValues: true } },
+  ];
+
+  it("解析：文本类与枚举列接受 dbValues，上限夹在 1..200；范围 / 布尔列忽略", () => {
+    expect(resolveColumnFilter(dbColumns[0])?.dbValues).toEqual({ limit: 50, withCount: false });
+    expect(resolveColumnFilter(dbColumns[1])?.dbValues).toEqual({ limit: 200, withCount: true });
+    expect(resolveColumnFilter({ key: "x", filter: { dbValues: { limit: 0 } } })?.dbValues).toEqual({
+      limit: 1,
+      withCount: false,
+    });
+    expect(resolveColumnFilter(dbColumns[2])?.dbValues).toBeUndefined();
+    expect(resolveColumnFilter(dbColumns[3])?.dbValues).toBeUndefined();
+    expect(resolveColumnFilter(dbColumns[4])?.dbValues).toBeUndefined();
+  });
+
+  it("拼参沿用「等值 / il」：单选走字段等值，多选走 -op=il + 序号", () => {
+    expect(
+      buildColumnFilterParams(dbColumns, {
+        personId: { kind: "values", values: ["12"] },
+      }),
+    ).toEqual({ person_id: "12" });
+    expect(
+      buildColumnFilterParams(dbColumns, {
+        personId: { kind: "values", values: ["12", "13"] },
+      }),
+    ).toEqual({ "person_id-op": "il", "person_id-0": "12", "person_id-1": "13" });
+    // 枚举列（有 options）同样接受数据库值选出的 values 形态
+    expect(
+      buildColumnFilterParams(dbColumns, {
+        codeTypeId: { kind: "values", values: ["1", "2"] },
+      }),
+    ).toEqual({ "code_type_id-op": "il", "code_type_id-0": "1", "code_type_id-1": "2" });
+  });
+
+  it("空选不算激活；标签文案复用枚举映射（有 options 显示名称，没有显示原值）", () => {
+    expect(isColumnFilterActive({ kind: "values", values: [] })).toBe(false);
+    expect(isColumnFilterActive({ kind: "values", values: ["1"] })).toBe(true);
+    expect(hasActiveColumnFilters(dbColumns, {})).toBe(false);
+    expect(
+      describeColumnFilter(dbColumns[0], { kind: "values", values: ["u-1"] }),
+    ).toBe("等于「u-1」");
+    expect(
+      describeColumnFilter(dbColumns[1], { kind: "values", values: ["1", "2"] }),
+    ).toBe("属于「工号、卡号」");
+    // 枚举列声明 dbValues 前已选的 values 形态也要能描述
+    expect(
+      describeColumnFilter(dbColumns[1], { kind: "enum", values: ["2"] }),
+    ).toBe("等于「卡号」");
+  });
+
+  it("本地全量列表匹配：文本列按 values 多选 OR，空值仍按原有口径", () => {
+    const rows = [
+      { id: "1", personId: 12, codeTypeId: 1 },
+      { id: "2", personId: 13, codeTypeId: 2 },
+      { id: "3", personId: null, codeTypeId: 3 },
+    ];
+    expect(
+      filterRowsByColumnFilters(rows, dbColumns, {
+        personId: { kind: "values", values: ["12", "13"] },
+      }).map((row) => row.id),
+    ).toEqual(["1", "2"]);
+    // values 形态与枚举列兼容
+    expect(
+      filterRowsByColumnFilters(rows, dbColumns, {
+        codeTypeId: { kind: "values", values: ["1"] },
+      }).map((row) => row.id),
+    ).toEqual(["1"]);
+  });
+});

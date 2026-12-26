@@ -14,6 +14,14 @@ export interface CrudApi<T> {
   searchPage: (query?: PageQuery) => Promise<PageRx<T>>;
   /** `{prefix}/search/list`，一次返回全部命中行，供树表使用。 */
   searchList: (query?: PageQuery) => Promise<T[]>;
+  /**
+   * `{prefix}/search/values`：列筛选「数据库值筛选」按当前范围取某列的去重值。
+   *
+   * 查询参数：`_field`（必填，DTO 标 `@values` 的字段）、`_value`（按值关键字）、
+   * `_limit`（默认 50、最大 200）、`_withCount=1`（返回每个值的行数）；
+   * 其余参数与 `search/page` 同口径，用于叠加页面固定范围。
+   */
+  searchValues: (query?: PageQuery) => Promise<ColumnValuesResult>;
   list: (query?: PageQuery) => Promise<T[]>;
   /**
    * 按与列表一致的检索条件统计命中数（服务端计数，数字与列表同源）。
@@ -35,6 +43,23 @@ export interface CrudApi<T> {
   reorder: (ids: string[]) => Promise<unknown>;
 }
 
+/** 列筛选「数据库值筛选」返回的单个值（`count` 仅在开启 `_withCount` 时返回）。 */
+export interface ColumnValueItem {
+  value: string;
+  count?: number;
+}
+
+/** `{prefix}/search/values` 的响应：某列在当前数据范围下的去重值清单。 */
+export interface ColumnValuesResult {
+  /** 查询的字段名（原样回显） */
+  field: string;
+  values: ColumnValueItem[];
+  /** 该列在当前范围内是否存在「为空」的值（字符列含 NULL 与空串） */
+  hasEmpty: boolean;
+  /** 是否还有未返回的值（已按上限截断） */
+  truncated: boolean;
+}
+
 /** 创建某个 robotech CRUD 资源的请求客户端。 */
 export function crudApi<T>(prefix: string): CrudApi<T> {
   return {
@@ -49,6 +74,10 @@ export function crudApi<T>(prefix: string): CrudApi<T> {
     },
     searchList: async (query) =>
       (await request<T[]>(`${prefix}/search/list${toQueryString(query)}`)) ?? [],
+    searchValues: async (query) => {
+      const data = await request<ColumnValuesResult>(`${prefix}/search/values${toQueryString(query)}`);
+      return data ?? { field: "", values: [], hasEmpty: false, truncated: false };
+    },
     list: async (query) => (await request<T[]>(`${prefix}/list${toQueryString(query)}`)) ?? [],
     count: async (query) => {
       const data = await request<PageRx<T>>(

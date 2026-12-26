@@ -15,6 +15,7 @@ import {
 import type {
   ColumnFilterableColumn,
   ColumnFilterValue,
+  ColumnValuesLoader,
   ResolvedColumnFilter,
   ResolvedColumnSubFilter,
 } from "./column-filter";
@@ -32,7 +33,10 @@ import type {
  *   枚举列把空值收进同一个选项清单（「（为空）」一项 + 全选 / 清空），
  *   因为枚举的值本来就是从列表里挑，多一排档位反而多一次点击；
  * - 文本与数值停顿 350ms 自动生效，其余控件改完即生效，不放「确定」按钮；
- * - 一列只有一个条件（枚举多选仍是一个条件），清除即回到「不限」。
+ * - 一列只有一个条件（枚举多选仍是一个条件），清除即回到「不限」；
+ * - 列声明 `dbValues` 且由 `CrudPage` 注入 `loadValues` 时，「按值」改用服务端数据库值
+ *   （`GET {prefix}/search/values`）：可搜索、多选取「或」、按当前数据范围去重；
+ *   文本列保留「数据库值 / 条件」切换，出错或不支持时退回原有输入，不改变拼参口径。
  */
 
 type PanelPosition = Pick<CSSProperties, "left" | "top" | "bottom">;
@@ -344,10 +348,13 @@ function EnumRow({
   label,
   checked,
   onClick,
+  count,
 }: {
   label: string;
   checked: boolean;
   onClick: () => void;
+  /** 可选计数（数据库值筛选开启 withCount 时显示）。 */
+  count?: number;
 }) {
   return (
     <button
@@ -368,9 +375,355 @@ function EnumRow({
       >
         {checked && <Check size={10} strokeWidth={3} />}
       </span>
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {count !== undefined && (
+        <span className="shrink-0 text-[11px] tabular-nums text-muted">{count}</span>
+      )}
     </button>
   );
+}
+
+/** 数据库值筛选的搜索防抖：与列筛选文本输入保持同一节奏。 */
+const DB_VALUES_DEBOUNCE_MS = 350;
+
+/**
+ * 数据库值筛选：从服务端按当前数据范围取该列去重值供勾选。
+ *
+ * - 选中值保留：换关键字 / 再搜索只影响列表展示，不会丢掉之前勾的值；
+ * - 为空：只有服务端确认当前范围存在空值、且列允许为空时才出现；
+ * - 截断：只展示前 limit 项并提示输入关键字缩小范围，「全选」只作用于已列出项；
+ * - 失败：就地提示并可重试，文本列仍可切回「条件」输入。
+ */
+function DbValuesBody({
+  resolved,
+  label,
+  value,
+  onChange,
+  loadValues,
+  valueKind,
+  autoFocus = true,
+}: {
+  resolved: ResolvedColumnFilter;
+  label: string;
+  value: ColumnFilterValue | undefined;
+  onChange: (value: ColumnFilterValue | undefined) => void;
+  loadValues: ColumnValuesLoader;
+  /** 选中值写回的形态：枚举列沿用 `enum`，文本类列用 `values`。 */
+  valueKind: "enum" | "values";
+  autoFocus?: boolean;
+}) {
+  // 兼容列种类由 text 演化为 enum（options 异步到达）时已选的 `values`。
+  const selected = value?.kind === "enum" || value?.kind === "values" ? value.values : [];
+  const emptyMode = value?.kind === "empty" ? value.mode : undefined;
+  const [keyword, setKeyword] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [reload, setReload] = useState(0);
+  const [state, setState] = useState<{
+    values: { value: string; count?: number }[];
+    hasEmpty: boolean;
+    truncated: boolean;
+    loading: boolean;
+    error?: string;
+  }>({ values: [], hasEmpty: false, truncated: false, loading: true });
+  // 父组件每次渲染都会重建 loader：放 ref 里避免重复请求，请求只由字段、上限、关键字驱动。
+  const loaderRef = useRef(loadValues);
+  loaderRef.current = loadValues;
+  const limit = resolved.dbValues?.limit;
+  const withCount = resolved.dbValues?.withCount;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(keyword.trim()), DB_VALUES_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [keyword]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState((prev) => ({ ...prev, loading: true, error: undefined }));
+    void loaderRef
+      .current({ field: resolved.field, keyword: debounced || undefined, limit, withCount })
+      .then((result) => {
+        if (cancelled) return;
+        setState({
+          values: result.values ?? [],
+          hasEmpty: Boolean(result.hasEmpty),
+          truncated: Boolean(result.truncated),
+          loading: false,
+        });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const message = error instanceof Error && error.message ? error.message : "加载失败";
+        setState({ values: [], hasEmpty: false, truncated: false, loading: false, error: message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolved.field, limit, withCount, debounced, reload]);
+
+  const labelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const option of resolved.options ?? []) map.set(option.value, option.label);
+    return map;
+  }, [resolved.options]);
+
+  const setSelected = (next: string[]) => {
+    onChange(next.length ? { kind: valueKind, values: next } : undefined);
+  };
+  const toggle = (item: string) => {
+    setSelected(
+      selected.includes(item) ? selected.filter((current) => current !== item) : [...selected, item],
+    );
+  };
+  const listed = state.values.map((item) => item.value);
+  const listedAllSelected = listed.length > 0 && listed.every((item) => selected.includes(item));
+  const touched = selected.length > 0 || emptyMode !== undefined;
+  const showEmpty = resolved.allowEmpty && state.hasEmpty;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-1 px-0.5">
+        <PanelHint>
+          {selected.length ? `多选取「或」· 已选 ${selected.length} 项` : "多选取「或」"}
+        </PanelHint>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!listed.length || state.loading}
+            onClick={() =>
+              setSelected(
+                listedAllSelected
+                  ? selected.filter((item) => !listed.includes(item))
+                  : Array.from(new Set([...selected, ...listed])),
+              )
+            }
+            className="rounded px-1 text-[11px] text-accent-strong transition-colors hover:bg-accent-soft disabled:opacity-40"
+          >
+            {listedAllSelected
+              ? "取消全选"
+              : state.truncated
+                ? `全选已列出的 ${listed.length} 项`
+                : "全选"}
+          </button>
+          <button
+            type="button"
+            disabled={!touched}
+            onClick={() => onChange(undefined)}
+            className="rounded px-1 text-[11px] text-muted transition-colors hover:bg-sunken disabled:opacity-40"
+          >
+            清空
+          </button>
+        </div>
+      </div>
+      <div className="relative">
+        <Search size={12} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
+        <Input
+          autoFocus={autoFocus}
+          value={keyword}
+          onChange={(event) => setKeyword(event.target.value)}
+          placeholder="搜索数据库值"
+          aria-label={`搜索「${label}」数据库值`}
+          className="h-7 pl-6 text-[12.5px]"
+        />
+      </div>
+      <div
+        role="group"
+        aria-label={`按「${label}」筛选`}
+        className="max-h-[228px] space-y-0.5 overflow-auto pr-0.5"
+      >
+        {showEmpty && (
+          <>
+            <EnumRow
+              label="（为空）"
+              checked={emptyMode === "blank"}
+              onClick={() =>
+                onChange(emptyMode === "blank" ? undefined : { kind: "empty", mode: "blank" })
+              }
+            />
+            <div aria-hidden className="my-1 border-t border-line" />
+          </>
+        )}
+        {state.error ? (
+          <div className="space-y-1 px-0.5 py-1">
+            <PanelHint>数据库值加载失败：{state.error}</PanelHint>
+            <button
+              type="button"
+              onClick={() => setReload((count) => count + 1)}
+              className="rounded px-1 text-[11px] text-accent-strong transition-colors hover:bg-accent-soft"
+            >
+              重试
+            </button>
+          </div>
+        ) : state.loading && !state.values.length ? (
+          <PanelHint>数据库值加载中…</PanelHint>
+        ) : state.values.length === 0 ? (
+          <PanelHint>{debounced ? "没有匹配的值。" : "该列没有可选项。"}</PanelHint>
+        ) : (
+          state.values.map((item) => (
+            <EnumRow
+              key={item.value}
+              label={labelMap.get(item.value) ?? item.value}
+              count={typeof item.count === "number" ? item.count : undefined}
+              checked={selected.includes(item.value)}
+              onClick={() => toggle(item.value)}
+            />
+          ))
+        )}
+      </div>
+      {state.truncated && !state.error ? (
+        <PanelHint>还有更多值，输入关键字缩小范围；「全选」只作用于已列出项。</PanelHint>
+      ) : showEmpty ? (
+        <PanelHint>勾「（为空）」只按空值筛，不能和选项同时生效。</PanelHint>
+      ) : resolved.allowEmpty ? (
+        <PanelHint>值清单按当前页面范围从数据库去重取值；没有空值时不提供「为空」。</PanelHint>
+      ) : (
+        <PanelHint>必填列不会有空值，所以不提供「为空」条件。</PanelHint>
+      )}
+    </div>
+  );
+}
+
+/** 文本类列声明了 `dbValues`：默认列出数据库值，保留「条件」输入作为切换与降级出口。 */
+function TextValuesSwitch({
+  resolved,
+  label,
+  value,
+  onChange,
+  loadValues,
+  autoFocus = true,
+}: {
+  resolved: ResolvedColumnFilter;
+  label: string;
+  value: ColumnFilterValue | undefined;
+  onChange: (value: ColumnFilterValue | undefined) => void;
+  loadValues: ColumnValuesLoader;
+  autoFocus?: boolean;
+}) {
+  const [variant, setVariant] = useState<"db" | "cond">(value?.kind === "text" ? "cond" : "db");
+  return (
+    <div className="space-y-2">
+      <OptionButtons
+        ariaLabel={`「${label}」取值方式`}
+        options={[
+          { value: "db", label: "数据库值" },
+          { value: "cond", label: "条件" },
+        ]}
+        value={variant}
+        onChange={(next) => {
+          if (next !== "db" && next !== "cond") return;
+          if (next === variant) return;
+          setVariant(next);
+          onChange(undefined);
+        }}
+        className="w-full [&>button]:flex-1 [&>button]:justify-center"
+      />
+      {variant === "db" ? (
+        <DbValuesBody
+          resolved={resolved}
+          label={label}
+          value={value}
+          onChange={onChange}
+          loadValues={loadValues}
+          valueKind="values"
+          autoFocus={autoFocus}
+        />
+      ) : (
+        <TextBody
+          resolved={resolved}
+          label={label}
+          value={value}
+          onChange={onChange}
+          autoFocus={autoFocus}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * 单个（或组合列子字段）「按值」控件的统一入口：按解析后的列种类选控件；
+ * 声明了 `dbValues` 且拿到 `loadValues` 时走数据库值筛选，否则保持原控件。
+ */
+function ValueControl({
+  resolved,
+  label,
+  value,
+  onChange,
+  loadValues,
+  autoFocus = true,
+  portalContainer,
+}: {
+  resolved: ResolvedColumnFilter;
+  label: string;
+  value: ColumnFilterValue | undefined;
+  onChange: (value: ColumnFilterValue | undefined) => void;
+  loadValues?: ColumnValuesLoader;
+  autoFocus?: boolean;
+  portalContainer?: HTMLElement | null;
+}) {
+  if (resolved.kind === "enum") {
+    if (resolved.dbValues && loadValues) {
+      return (
+        <DbValuesBody
+          resolved={resolved}
+          label={label}
+          value={value}
+          onChange={onChange}
+          loadValues={loadValues}
+          valueKind="enum"
+          autoFocus={autoFocus}
+        />
+      );
+    }
+    return <EnumBody resolved={resolved} label={label} value={value} onChange={onChange} />;
+  }
+  if (resolved.kind === "text") {
+    if (resolved.dbValues && loadValues) {
+      return (
+        <TextValuesSwitch
+          resolved={resolved}
+          label={label}
+          value={value}
+          onChange={onChange}
+          loadValues={loadValues}
+          autoFocus={autoFocus}
+        />
+      );
+    }
+    return (
+      <TextBody
+        resolved={resolved}
+        label={label}
+        value={value}
+        onChange={onChange}
+        autoFocus={autoFocus}
+      />
+    );
+  }
+  if (resolved.kind === "number") {
+    return <NumberBody label={label} value={value} onChange={onChange} />;
+  }
+  if (resolved.kind === "date") {
+    return (
+      <DateBody
+        resolved={resolved}
+        label={label}
+        value={value}
+        onChange={onChange}
+        portalContainer={portalContainer}
+      />
+    );
+  }
+  if (resolved.kind === "boolean") {
+    return (
+      <BooleanBody
+        label={label}
+        value={value}
+        onChange={onChange}
+        labels={resolved.booleanLabels}
+      />
+    );
+  }
+  return null;
 }
 
 function EmptyBody({ mode, label }: { mode: "blank" | "filled"; label: string }) {
@@ -406,12 +759,14 @@ function MultiPartSection({
   onChange,
   autoFocus,
   portalContainer,
+  loadValues,
 }: {
   part: ResolvedColumnSubFilter;
   value: ColumnFilterValue | undefined;
   onChange: (value: ColumnFilterValue | undefined) => void;
   autoFocus: boolean;
   portalContainer?: HTMLElement | null;
+  loadValues?: ColumnValuesLoader;
 }) {
   const resolved = part.resolved;
   const label = part.label;
@@ -444,35 +799,25 @@ function MultiPartSection({
         />
       )}
       {resolved.kind === "enum" && (
-        <EnumBody resolved={resolved} label={label} value={value} onChange={onChange} />
-      )}
-      {mode === "value" && resolved.kind === "text" && (
-        <TextBody
+        <ValueControl
           resolved={resolved}
           label={label}
           value={value}
           onChange={onChange}
+          loadValues={loadValues}
           autoFocus={autoFocus}
-        />
-      )}
-      {mode === "value" && resolved.kind === "number" && (
-        <NumberBody label={label} value={value} onChange={onChange} />
-      )}
-      {mode === "value" && resolved.kind === "date" && (
-        <DateBody
-          resolved={resolved}
-          label={label}
-          value={value}
-          onChange={onChange}
           portalContainer={portalContainer}
         />
       )}
-      {mode === "value" && resolved.kind === "boolean" && (
-        <BooleanBody
+      {mode === "value" && resolved.kind !== "enum" && (
+        <ValueControl
+          resolved={resolved}
           label={label}
           value={value}
           onChange={onChange}
-          labels={resolved.booleanLabels}
+          loadValues={loadValues}
+          autoFocus={autoFocus}
+          portalContainer={portalContainer}
         />
       )}
       {mode !== "value" && resolved.kind !== "enum" && <EmptyBody mode={mode} label={label} />}
@@ -486,11 +831,13 @@ function MultiBody({
   value,
   onChange,
   portalContainer,
+  loadValues,
 }: {
   resolved: ResolvedColumnFilter;
   value: ColumnFilterValue | undefined;
   onChange: (value: ColumnFilterValue | undefined) => void;
   portalContainer?: HTMLElement | null;
+  loadValues?: ColumnValuesLoader;
 }) {
   const composite = value?.kind === "multi" ? value : undefined;
   const parts = resolved.parts ?? [];
@@ -510,6 +857,7 @@ function MultiBody({
           onChange={(next) => updatePart(part.key, next)}
           autoFocus={index === 0}
           portalContainer={portalContainer}
+          loadValues={loadValues}
         />
       ))}
       <PanelHint>多个字段同时填写按「且」组合；留空的字段不参与筛选。</PanelHint>
@@ -525,12 +873,15 @@ export function ColumnFilterTrigger({
   value,
   onChange,
   requiredFields,
+  loadValues,
 }: {
   column: ColumnFilterableColumn;
   value: ColumnFilterValue | undefined;
   onChange: (value: ColumnFilterValue | undefined) => void;
   /** 页面表单里必填字段（snake_case）：必填列不提供空值条件。 */
   requiredFields?: ReadonlySet<string>;
+  /** 数据库值筛选取数函数（CrudPage 注入，已绑定资源前缀与页面固定范围）。 */
+  loadValues?: ColumnValuesLoader;
 }) {
   const resolved = resolveColumnFilter(column, { requiredFields });
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -679,6 +1030,7 @@ export function ColumnFilterTrigger({
                 value={value}
                 onChange={onChange}
                 portalContainer={panelEl}
+                loadValues={loadValues}
               />
             ) : (
               <>
@@ -702,25 +1054,24 @@ export function ColumnFilterTrigger({
                 )}
 
                 {resolved.kind === "enum" && (
-                  <EnumBody resolved={resolved} label={label} value={value} onChange={onChange} />
-                )}
-                {mode === "value" && resolved.kind === "text" && (
-                  <TextBody resolved={resolved} label={label} value={value} onChange={onChange} />
-                )}
-                {mode === "value" && resolved.kind === "number" && (
-                  <NumberBody label={label} value={value} onChange={onChange} />
-                )}
-                {mode === "value" && resolved.kind === "date" && (
-                  <DateBody
+                  <ValueControl
                     resolved={resolved}
                     label={label}
                     value={value}
                     onChange={onChange}
+                    loadValues={loadValues}
                     portalContainer={panelEl}
                   />
                 )}
-                {mode === "value" && resolved.kind === "boolean" && (
-                  <BooleanBody label={label} value={value} onChange={onChange} labels={resolved.booleanLabels} />
+                {mode === "value" && resolved.kind !== "enum" && (
+                  <ValueControl
+                    resolved={resolved}
+                    label={label}
+                    value={value}
+                    onChange={onChange}
+                    loadValues={loadValues}
+                    portalContainer={panelEl}
+                  />
                 )}
                 {mode !== "value" && resolved.kind !== "enum" && (
                   <EmptyBody mode={mode} label={label} />
