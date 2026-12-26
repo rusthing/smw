@@ -71,6 +71,7 @@ import type {
   ResolvedColumnSubFilter,
 } from "./crud/column-filter";
 import { ColumnFilterTrigger } from "./crud/column-filter-panel";
+import { normalizeSortFields } from "./crud/column-sort";
 import type { PageQuery } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
 import "@/styles/spec-table.css";
@@ -102,7 +103,15 @@ export interface SpecPrefs {
   /** 业务列展示顺序（列 key）；未出现的列按声明顺序排在后面。 */
   order?: string[];
 }
-export type SpecSort = { field: string; dir: "asc" | "desc" };
+/**
+ * 表头排序项。
+ *
+ * - 单字段列：`{ field, dir }`；
+ * - 组合列（一列多字段）：`field` 是列内第一个字段（状态标识，排序标签/激活态都按它匹配），
+ *   `fields` 是按列内展示顺序排列的完整字段组，升降序时整组同向生效
+ *   （下发 `_orderBy=字段1:asc,字段2:asc`），不支持拆开单个子字段独立升降。
+ */
+export type SpecSort = { field: string; dir: "asc" | "desc"; fields?: string[] };
 export type SpecTool = "refresh" | "columns" | "density" | "fullscreen";
 
 /**
@@ -130,14 +139,20 @@ export interface SpecColumnFilter {
   /** 布尔列两个取值的中文文案（开关列用「启用 / 停用」），缺省「是 / 否」。 */
   booleanLabels?: { on: string; off: string };
   /**
-   * 一列展示多个后端字段时的子条件（如「事件编码 / 名称」同时筛 `event_code` 与 `name`）。
-   * 每个子项必须显式写 `field` 与 `label`；子项之间 AND，未填写的子项不下发。
+   * 一列展示多个后端字段时的子条件（如「名称 / 事件编码」同时筛 `name` 与 `event_code`）。
+   * 每个子项必须显式写 `field` 与 `label`，顺序必须与列标题、单元格展示顺序一致；
+   * 子项之间 AND，未填写的子项不下发。组合列的排序字段默认也按此顺序派生。
    */
   fields?: CrudColumnSubFilter[];
 }
 
 export type SpecColumn<T> = ColumnType<T> & {
   sortable?: boolean;
+  /**
+   * 组合列（一列多字段）的排序字段，按列内展示顺序排列，整组同向升降。
+   * 缺省从 `filter.fields` 的字段顺序派生；单字段列不用写。
+   */
+  sortFields?: string[];
   /** `true` 表示按列类型推断；对象形式覆盖字段名、选项与空值口径。 */
   filter?: boolean | SpecColumnFilter;
   /**
@@ -346,6 +361,24 @@ export function pickResidualTargets<
   if (content.length > 0) return { targets: [content[0]], allSized: false };
   const fallback = visible.filter((item) => item.pin !== "right" && widths[item.key] === undefined).slice(0, 1);
   return { targets: fallback, allSized: fallback.length === 0 };
+}
+
+/**
+ * 表头点击排序的纯状态机：未排序追加（升序）→ 同列切降序 → 再点移除。
+ * 组合列传 `fields` 整组升降并保持主字段 `fields[0]` 作为状态标识；单字段列不写 `fields`。
+ */
+export function nextSpecSorts(activeSorts: readonly SpecSort[], fields: readonly string[]): SpecSort[] {
+  const group = normalizeSortFields(fields) ?? [];
+  const field = group[0];
+  if (!field) return [...activeSorts];
+  const make = (dir: "asc" | "desc"): SpecSort =>
+    group.length > 1 ? { field, dir, fields: group } : { field, dir };
+  const current = activeSorts.find((item) => item.field === field);
+  if (!current) return [...activeSorts, make("asc")];
+  if (current.dir === "asc") {
+    return activeSorts.map((item) => (item.field === field ? make("desc") : item));
+  }
+  return activeSorts.filter((item) => item.field !== field);
 }
 
 export function SpecTable<T extends object>({
@@ -578,8 +611,18 @@ export function SpecTable<T extends object>({
   const allColumns = useMemo(() => columns.map((column, index) => {
     const key = columnKey(column, index);
     const dataIndex = column.dataIndex;
-    const sortField = dataIndex == null || column.sortable === false || !sortable
-      ? undefined : sortFields?.[String(dataIndex)] ?? toSnake(String(dataIndex));
+    // 组合列排序字段：显式 sortFields 优先，否则按组合列 filter.fields 的展示顺序派生，
+    // 最后才是单字段 dataIndex → snake_case。组合列整组同向排序，主字段为首项。
+    const declaredSortFields = normalizeSortFields(column.sortFields);
+    const derivedSortFields = !declaredSortFields && column.filter && typeof column.filter === "object"
+      ? normalizeSortFields(column.filter.fields?.map((part) => part.field))
+      : undefined;
+    const sortFieldList = column.sortable === false || !sortable
+      ? undefined
+      : declaredSortFields ?? derivedSortFields ?? (
+        dataIndex == null ? undefined : [sortFields?.[String(dataIndex)] ?? toSnake(String(dataIndex))]
+      );
+    const sortField = sortFieldList?.[0];
     const declared = typeof column.width === "number" ? column.width : 150;
     /** 固定侧：页面声明优先；否则操作列 / 开关列默认右固定（首列的默认左固定见 `visible`）。 */
     const pin = column.fixed === "left" || column.fixed === "right"
@@ -594,7 +637,7 @@ export function SpecTable<T extends object>({
     const width = isStructColumn(column, key)
       ? fitWidths[key] ?? declared
       : widths[key] ?? declared;
-    return { column, key, sortField, width, index, pin };
+    return { column, key, sortField, sortFieldList, width, index, pin };
   }), [columns, widths, sortFields, sortable, actionKey, fitWidths]);
 
   /** 按用户保存的顺序排；没排过的列保持声明顺序追加在后，页面增删列不会打乱已有列。 */
@@ -730,20 +773,21 @@ export function SpecTable<T extends object>({
   // 多字段排序（数组）与旧单字段 sort 共用一套激活态；新页面传 sorts / onSortsChange。
   const activeSorts: SpecSort[] = sorts ?? (sort ? [sort] : []);
   const sortableApi = Boolean(onSortsChange || onSortChange);
-  const applySortClick = (field: string) => {
-    const current = activeSorts.find((item) => item.field === field);
+  const applySortClick = (fields: string[]) => {
+    const group = normalizeSortFields(fields) ?? [];
+    const field = group[0];
+    if (!field) return;
+    // 组合列带 fields 整组升降；单字段列保持旧的 { field, dir } 形状，兼容所有调用方。
+    const make = (dir: "asc" | "desc"): SpecSort =>
+      group.length > 1 ? { field, dir, fields: group } : { field, dir };
     if (onSortsChange) {
-      if (!current) onSortsChange([...activeSorts, { field, dir: "asc" }]);
-      else if (current.dir === "asc") {
-        onSortsChange(activeSorts.map((item) => (item.field === field ? { ...item, dir: "desc" } : item)));
-      } else {
-        onSortsChange(activeSorts.filter((item) => item.field !== field));
-      }
+      onSortsChange(nextSpecSorts(activeSorts, group));
       return;
     }
     if (!onSortChange) return;
-    if (!current) onSortChange({ field, dir: "asc" });
-    else if (current.dir === "asc") onSortChange({ field, dir: "desc" });
+    const current = activeSorts.find((item) => item.field === field);
+    if (!current) onSortChange(make("asc"));
+    else if (current.dir === "asc") onSortChange(make("desc"));
     else onSortChange(null);
   };
 
@@ -1228,14 +1272,14 @@ export function SpecTable<T extends object>({
               )}
               {seq && <th className="spec-th spec-sticky-left text-right" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0), width: SEQ_WIDTH }}>序号</th>}
               {showExpandColumn && <th className="spec-th spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} />}
-              {visible.map(({ column, key, sortField, width }, index) => {
+              {visible.map(({ column, key, sortField, sortFieldList, width }, index) => {
                 const activeSort = sortField ? activeSorts.find((item) => item.field === sortField) : undefined;
                 const active = Boolean(activeSort);
                 const state = activeSort ? activeSort.dir : null;
-                const sortable = Boolean(sortField && sortableApi);
+                const sortable = Boolean(sortFieldList?.length && sortableApi);
                 const activateSort = () => {
-                  if (!sortField || !sortableApi) return;
-                  applySortClick(sortField);
+                  if (!sortFieldList?.length || !sortableApi) return;
+                  applySortClick(sortFieldList);
                 };
                 const style: CSSProperties = {
                   // 用户拖拽宽度优先于列声明；与 <col> 使用同一值，避免刷新后 th 覆盖 col。

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SpecTable, pickResidualTargets, shouldCompactPins } from "./SpecTable";
+import { SpecTable, nextSpecSorts, pickResidualTargets, shouldCompactPins } from "./SpecTable";
 import type { SpecColumn } from "./SpecTable";
 
 afterEach(() => {
@@ -62,6 +62,48 @@ describe("SpecTable 排序表头", () => {
       ],
     }));
     expect(html).toContain('aria-sort="ascending"');
+    expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+  });
+});
+
+describe("SpecTable 组合列排序", () => {
+  it("nextSpecSorts：组合列整组升序 → 整组降序 → 移除，不拆散字段组", () => {
+    const fields = ["name", "event_code"];
+    const first = nextSpecSorts([], fields);
+    expect(first).toEqual([{ field: "name", dir: "asc", fields }]);
+    const second = nextSpecSorts(first, fields);
+    expect(second).toEqual([{ field: "name", dir: "desc", fields }]);
+    expect(nextSpecSorts(second, fields)).toEqual([]);
+  });
+
+  it("单字段列保持 { field, dir } 形状，不附加空的 fields", () => {
+    const next = nextSpecSorts([], ["name"]);
+    expect(next).toEqual([{ field: "name", dir: "asc" }]);
+    expect("fields" in next[0]).toBe(false);
+  });
+
+  it("组合列排序态按主字段高亮，filter.fields 派生的组合列也进入可排序列", () => {
+    const html = renderToStaticMarkup(createElement(SpecTable<{ id: string }>, {
+      pageKey: "combo-sort-render-test",
+      rowKey: "id",
+      dataSource: [],
+      sorts: [{ field: "name", dir: "desc", fields: ["name", "event_code"] }],
+      onSortsChange: vi.fn(),
+      columns: [
+        {
+          title: "名称 / 事件编码",
+          dataIndex: "name",
+          filter: {
+            fields: [
+              { field: "name", label: "名称" },
+              { field: "event_code", label: "事件编码" },
+            ],
+          },
+        },
+        { title: "详情", dataIndex: "id", sortable: false },
+      ],
+    }));
+    expect(html).toContain('aria-sort="descending"');
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
   });
 });

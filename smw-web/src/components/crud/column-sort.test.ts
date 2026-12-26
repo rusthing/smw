@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ColumnSort } from "./column-sort";
 import {
+  columnSortFieldList,
   formatOrderBy,
   formatOrderByList,
   nextColumnSort,
@@ -117,5 +118,44 @@ describe("formatOrderByList", () => {
 
   it("没有用户排序时回落到默认排序", () => {
     expect(formatOrderByList([], () => undefined, "sort_order:asc")).toBe("sort_order:asc");
+  });
+});
+
+describe("组合列（一列多字段）排序字段", () => {
+  it("优先用显式 sortFields，其次按 filter.fields 顺序派生，单字段列退回 snake_case", () => {
+    expect(columnSortFieldList({
+      key: "combo",
+      sortFields: ["display_name", "code"],
+      filter: { fields: [{ field: "other" }] },
+    })).toEqual(["display_name", "code"]);
+    expect(columnSortFieldList({
+      key: "combo",
+      filter: { fields: [{ field: "name" }, { field: "event_code" }] },
+    })).toEqual(["name", "event_code"]);
+    expect(columnSortFieldList({ key: "updateMs" })).toEqual(["update_ms"]);
+  });
+
+  it("显式/子字段内重复字段去重且保持顺序", () => {
+    expect(columnSortFieldList({
+      key: "combo",
+      sortFields: ["name", "name", "event_code"],
+    })).toEqual(["name", "event_code"]);
+  });
+
+  it("formatOrderByList 把组合列字段按展示顺序整组同向展开，默认排序不重复", () => {
+    const fieldsByKey: Record<string, string[]> = {
+      combo: ["name", "event_code"],
+      code: ["code"],
+    };
+    expect(
+      formatOrderByList(
+        [
+          { key: "combo", direction: "asc" },
+          { key: "code", direction: "desc" },
+        ],
+        (key) => fieldsByKey[key],
+        "name:desc,update_ms:desc,event_code:asc",
+      ),
+    ).toBe("name:asc,event_code:asc,code:desc,update_ms:desc");
   });
 });

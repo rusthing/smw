@@ -111,3 +111,34 @@ describe("多字段排序", () => {
     expect(sorted.map((item) => `${item.group}${item.name}`)).toEqual(["az", "aa", "bx"]);
   });
 });
+
+describe("组合列（一列多字段）排序", () => {
+  it("orderByParam 把 fields 组按顺序同向展开（单对象与数组都支持）", () => {
+    expect(orderByParam({ field: "name", dir: "asc", fields: ["name", "event_code"] }, "id:desc"))
+      .toBe("name:asc,event_code:asc");
+    expect(orderByParam([
+      { field: "name", dir: "desc", fields: ["name", "event_code"] },
+      { field: "id", dir: "asc" },
+    ], "id:desc")).toBe("name:desc,event_code:desc,id:asc");
+  });
+
+  it("toggleSort 整组升降/移除并保持主字段状态标识", () => {
+    let sorts = toggleSort([], "name", ["name", "event_code"]);
+    expect(sorts).toEqual([{ field: "name", dir: "asc", fields: ["name", "event_code"] }]);
+    sorts = toggleSort(sorts, "name");
+    expect(sorts).toEqual([{ field: "name", dir: "desc", fields: ["name", "event_code"] }]);
+    expect(toggleSort(sorts, "name")).toEqual([]);
+  });
+
+  it("sortRows 先按首个字段比较，相同时按组内后续字段同向比较", () => {
+    const items = [
+      { name: "b", event_code: "2" },
+      { name: "a", event_code: "2" },
+      { name: "a", event_code: "1" },
+    ];
+    const asc = sortRows(items, { field: "name", dir: "asc", fields: ["name", "event_code"] });
+    expect(asc.map((item) => `${item.name}${item.event_code}`)).toEqual(["a1", "a2", "b2"]);
+    const desc = sortRows(items, { field: "name", dir: "desc", fields: ["name", "event_code"] });
+    expect(desc.map((item) => `${item.name}${item.event_code}`)).toEqual(["b2", "a2", "a1"]);
+  });
+});

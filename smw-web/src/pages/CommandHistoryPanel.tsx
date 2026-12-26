@@ -89,7 +89,12 @@ export default function CommandHistoryPanel({
         <MonoText value={row.command_id} />
         <span className="text-muted smw-compact-time">record=<MonoText value={row.record_id} /></span>
       </div>,
-      filter: { field: 'command_id', type: 'text', placeholder: 'command_id 包含' },
+      filter: {
+        fields: [
+          { label: '命令', field: 'command_id', type: 'text', required: false, placeholder: 'command_id 包含' },
+          { label: '记录 ID', field: 'record_id', type: 'text', required: false, placeholder: 'record_id 包含' },
+        ],
+      },
     },
     {
       title: '类型', dataIndex: 'command_type', width: 110,

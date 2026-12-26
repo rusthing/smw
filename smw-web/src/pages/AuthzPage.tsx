@@ -131,14 +131,15 @@ function ReasonText({ value }: { value: string }) {
 }
 
 function AuditMeta({ grantedBy, updateMs }: { grantedBy: string; updateMs: number }) {
+  // 展示顺序与列标题「授权人 / 更新时间」一致：先授权人，再更新时间。
   return <div className="flex flex-col gap-2">
-    <span className="text-muted smw-compact-time">
-      更新 {formatMs(updateMs)}
-    </span>
     <div className="flex flex-row gap-2">
       <span className="text-muted smw-compact-time">授权人</span>
       <MonoText value={grantedBy} />
     </div>
+    <span className="text-muted smw-compact-time">
+      更新 {formatMs(updateMs)}
+    </span>
   </div>;
 }
 
@@ -266,8 +267,12 @@ function AppGrantPanel() {
     },
     {
       key: 'statusExpiry', title: '状态 / 到期时间', width: 205,
-      // 这一列画的是「启用 + 到期」两件事，漏斗只筛启用位（到期是派生判断）
-      filter: { field: 'enabled', type: 'boolean', required: true },
+      filter: {
+        fields: [
+          { label: '状态', field: 'enabled', type: 'boolean', required: true },
+          { label: '到期时间', field: 'expires_ms', type: 'datetime', precision: 'datetime', required: false },
+        ],
+      },
       render: (_, row) => <div className="flex flex-col gap-2">
         <GrantStatus enabled={row.enabled} expiresMs={row.expires_ms} />
         <ExpiryTime value={row.expires_ms} />
@@ -280,6 +285,12 @@ function AppGrantPanel() {
     },
     {
       key: 'auditMeta', title: '授权人 / 更新时间', width: 195,
+      filter: {
+        fields: [
+          { label: '授权人', field: 'granted_by', type: 'id', required: true, placeholder: '授权人 ID' },
+          { label: '更新时间', field: 'update_ms', type: 'datetime', precision: 'datetime', required: true },
+        ],
+      },
       render: (_, row) => <AuditMeta grantedBy={row.granted_by} updateMs={row.update_ms} />,
     },
     {
@@ -548,7 +559,12 @@ function SubprocessGrantPanel() {
     },
     {
       key: 'sourceProcess', title: '源应用 / 源流程', width: 245,
-      filter: { field: 'source_app_code', exact: true, placeholder: '源 app_code' },
+      filter: {
+        fields: [
+          { label: '源应用', field: 'source_app_code', type: 'text', exact: true, required: true, placeholder: '源 app_code' },
+          { label: '源流程', field: 'source_process_key', type: 'text', exact: true, required: true, placeholder: '源 process_key' },
+        ],
+      },
       render: (_, row) => <div className="flex flex-col gap-2">
         <MonoText value={row.source_app_code} />
         <ProcessKey value={row.source_process_key} />
@@ -556,7 +572,12 @@ function SubprocessGrantPanel() {
     },
     {
       key: 'targetProcess', title: '目标应用 / 目标流程', width: 245,
-      filter: { field: 'target_app_code', exact: true, placeholder: '目标 app_code' },
+      filter: {
+        fields: [
+          { label: '目标应用', field: 'target_app_code', type: 'text', exact: true, required: true, placeholder: '目标 app_code' },
+          { label: '目标流程', field: 'target_process_key', type: 'text', exact: true, required: true, placeholder: '目标 process_key' },
+        ],
+      },
       render: (_, row) => <div className="flex flex-col gap-2">
         <MonoText value={row.target_app_code} />
         <ProcessKey value={row.target_process_key} />
@@ -564,8 +585,12 @@ function SubprocessGrantPanel() {
     },
     {
       key: 'statusExpiry', title: '状态 / 到期时间', width: 205,
-      // 这一列画的是「启用 + 到期」两件事，漏斗只筛启用位（到期是派生判断）
-      filter: { field: 'enabled', type: 'boolean', required: true },
+      filter: {
+        fields: [
+          { label: '状态', field: 'enabled', type: 'boolean', required: true },
+          { label: '到期时间', field: 'expires_ms', type: 'datetime', precision: 'datetime', required: false },
+        ],
+      },
       render: (_, row) => <div className="flex flex-col gap-2">
         <GrantStatus enabled={row.enabled} expiresMs={row.expires_ms} />
         <ExpiryTime value={row.expires_ms} />
@@ -578,6 +603,12 @@ function SubprocessGrantPanel() {
     },
     {
       key: 'auditMeta', title: '授权人 / 更新时间', width: 195,
+      filter: {
+        fields: [
+          { label: '授权人', field: 'granted_by', type: 'id', required: true, placeholder: '授权人 ID' },
+          { label: '更新时间', field: 'update_ms', type: 'datetime', precision: 'datetime', required: true },
+        ],
+      },
       render: (_, row) => <AuditMeta grantedBy={row.granted_by} updateMs={row.update_ms} />,
     },
     {

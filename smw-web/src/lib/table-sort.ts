@@ -19,8 +19,42 @@ export type SortDir = "asc" | "desc";
 
 /** 排序状态；`field` 用数据库列名 */
 export interface SortState {
+  /** 主排序字段（组合列的第一个字段）；同组排序以它作为状态标识 */
   field: string;
   dir: SortDir;
+  /**
+   * 组合列（一列多字段）的排序字段列表，按列内展示顺序排列；整组同向升降。
+   * 缺省时等价于 `[field]`，单字段列不要写。
+   */
+  fields?: string[];
+}
+
+/** 展开一个排序项实际参与比较/下发的字段列表（组合列多项，单字段列 1 项）。 */
+export function sortStateFields(sort: SortState): string[] {
+  const list = sort.fields?.length ? sort.fields : [sort.field];
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    const field = String(raw ?? "").trim();
+    if (!field || seen.has(field)) continue;
+    seen.add(field);
+    result.push(field);
+  }
+  return result.length > 0 ? result : [sort.field];
+}
+
+function withSortFields(field: string, dir: SortDir, fields?: readonly string[]): SortState {
+  const list: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of fields ?? []) {
+    const value = String(raw ?? "").trim();
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    list.push(value);
+  }
+  // 组合列要求主字段就是首个字段；否则按单字段处理，避免状态标识与字段组脱节。
+  if (list.length > 1 && list[0] === field) return { field, dir, fields: list };
+  return { field, dir };
 }
 
 function isEmpty(value: unknown): boolean {
@@ -40,11 +74,16 @@ export function nextSort(current: SortState | null, field: string): SortState | 
 }
 
 /** 多字段排序：未排序的列追加到末尾（升序），已排序列在升序 → 降序 → 移除间切换。 */
-export function toggleSort(sorts: readonly SortState[], field: string): SortState[] {
+export function toggleSort(
+  sorts: readonly SortState[],
+  field: string,
+  fields?: readonly string[],
+): SortState[] {
   const index = sorts.findIndex((item) => item.field === field);
-  if (index < 0) return [...sorts, { field, dir: "asc" }];
+  if (index < 0) return [...sorts, withSortFields(field, "asc", fields)];
   if (sorts[index].dir === "asc") {
-    return sorts.map((item, i) => (i === index ? { ...item, dir: "desc" } : item));
+    const group = fields ?? sorts[index].fields;
+    return sorts.map((item, i) => (i === index ? withSortFields(field, "desc", group) : item));
   }
   return sorts.filter((item) => item.field !== field);
 }
@@ -66,9 +105,11 @@ export function orderByParam(current: SortState | readonly SortState[] | null, f
     const parts: string[] = [];
     const seen = new Set<string>();
     for (const item of sorts) {
-      if (seen.has(item.field)) continue;
-      seen.add(item.field);
-      parts.push(`${item.field}:${item.dir}`);
+      for (const field of sortStateFields(item)) {
+        if (seen.has(field)) continue;
+        seen.add(field);
+        parts.push(`${field}:${item.dir}`);
+      }
     }
     for (const segment of fallback.split(",")) {
       const trimmed = segment.trim();
@@ -81,7 +122,8 @@ export function orderByParam(current: SortState | readonly SortState[] | null, f
     return parts.join(",");
   }
   const single = current as SortState | null;
-  return single ? `${single.field}:${single.dir}` : fallback;
+  if (!single) return fallback;
+  return sortStateFields(single).map((field) => `${field}:${single.dir}`).join(",");
 }
 
 /**
@@ -99,16 +141,18 @@ export function sortRows<T>(
   const pick = getter ?? ((field: string, row: T) => (row as Record<string, unknown>)[field]);
   return [...rows].sort((left, right) => {
     for (const item of sorts) {
-      const a = pick(item.field, left);
-      const b = pick(item.field, right);
-      const aEmpty = isEmpty(a);
-      const bEmpty = isEmpty(b);
-      if (aEmpty && bEmpty) continue;
-      // 空值恒沉底：与升降序无关
-      if (aEmpty) return 1;
-      if (bEmpty) return -1;
-      const result = compare(a, b);
-      if (result !== 0) return item.dir === "asc" ? result : -result;
+      for (const field of sortStateFields(item)) {
+        const a = pick(field, left);
+        const b = pick(field, right);
+        const aEmpty = isEmpty(a);
+        const bEmpty = isEmpty(b);
+        if (aEmpty && bEmpty) continue;
+        // 空值恒沉底：与升降序无关
+        if (aEmpty) return 1;
+        if (bEmpty) return -1;
+        const result = compare(a, b);
+        if (result !== 0) return item.dir === "asc" ? result : -result;
+      }
     }
     return 0;
   });

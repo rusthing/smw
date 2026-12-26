@@ -22,7 +22,7 @@ import { TreeExpandControls } from "@/components/ui/tree-expand-controls";
 import { ResizeHandle, usePaneRatio, usePaneSize } from "@/components/ui/split-pane";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { readTablePrefs, writeTablePrefs, type TablePrefs } from "./table-prefs";
-import { formatOrderByList, removeColumnSort, toSnakeCase } from "./column-sort";
+import { columnSortFieldList, formatOrderByList, removeColumnSort, toSnakeCase } from "./column-sort";
 import type { ColumnSort } from "./column-sort";
 import { AuditPasswordField, verifyAuditPassword } from "@/components/ui/audit-password";
 import { usePaletteActions } from "@/components/layout/CommandPalette";
@@ -88,6 +88,12 @@ export interface CrudColumn<T> {
   sortable?: boolean;
   /** 服务端排序字段，默认把 key 由 camelCase 转 snake_case（`updateMs` → `update_ms`）。 */
   sortKey?: string;
+  /**
+   * 组合列（一列多字段）的排序字段，按列内展示顺序排列；点表头时整组同向升降
+   * （`_orderBy=字段1:asc,字段2:asc`），不支持拆开单个子字段独立排序。
+   * 缺省从 `filter.fields` 的顺序派生（组合列筛选、排序与展示同序）；单字段列不用写。
+   */
+  sortFields?: string[];
   /**
    * 表头列筛选（漏斗）。`true` 按列类型推断控件与运算符；对象形式覆盖字段名、
    * 枚举选项与时间精度。只对真实数据库列开放：计算列（URN、权限数、登录时长）
@@ -668,14 +674,15 @@ export function CrudPage<T extends { id: string }>({
   const showSortColumn = Boolean(sortable) && scopeAllowsSort && columnSorts.length === 0;
 
   /**
-   * 列 key → 下发给后端的排序字段名。必须与 `toSpecColumn` 的 `dataIndex` 在 SpecTable
-   * 里推导出的 `sortField` 完全一致（都走 snake_case），否则 camelCase 列点击表头后
-   * 高亮态和 `_orderBy` 会各自对不上。
+   * 列 key → 下发给后端的排序字段列表。必须与 `SpecTable` 从列声明里推导出的
+   * `sortFieldList` 完全一致：组合列按显式 `sortFields` → `filter.fields` 顺序 → 单字段 snake_case，
+   * 否则表头高亮态和 `_orderBy` 会各自对不上。首项是主字段（排序状态标识）。
    */
-  const sortFieldOf = (key: string) => {
+  const sortFieldsOf = (key: string) => {
     const column = columns.find((item) => item.key === key);
-    return toSnakeCase(String(column?.sortKey ?? column?.key ?? key));
+    return columnSortFieldList(column, key);
   };
+  const sortFieldOf = (key: string) => sortFieldsOf(key)[0];
   /** 实际下发的 `_orderBy`：按点击顺序拼接多列排序，并把页面默认排序作为末尾次级键保证分页稳定。 */
   const orderBy = useMemo(() => {
     const validSorts = columnSorts.filter((sort) => {
@@ -683,8 +690,8 @@ export function CrudPage<T extends { id: string }>({
       return Boolean(column && column.sortable !== false);
     });
     if (validSorts.length === 0) return defaultOrderBy;
-    return formatOrderByList(validSorts, sortFieldOf, defaultOrderBy);
-    // sortFieldOf 只读 columns，列变化时重算即可
+    return formatOrderByList(validSorts, sortFieldsOf, defaultOrderBy);
+    // sortFieldsOf 只读 columns，列变化时重算即可
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columnSorts, columns, defaultOrderBy]);
 
@@ -1588,6 +1595,7 @@ export function CrudPage<T extends { id: string }>({
     minWidth: column.minWidth,
     fitWidth: column.fitWidth,
     ellipsis: column.truncate,
+    sortFields: column.sortFields,
     sortable: headerSortEnabled && column.sortable !== false,
     filter: (() => {
       // 开关列（启用 / 显示 / 锁定）本身就是最常用的筛选维度，页面没写也要给：
@@ -1902,9 +1910,14 @@ export function CrudPage<T extends { id: string }>({
             }}
             onSavePrefs={saveColumnPrefs}
             onResetPrefs={resetColumnPrefs}
-            sorts={columnSorts.map((sort) => ({ field: sortFieldOf(sort.key), dir: sort.direction }))}
+            sorts={columnSorts.map((sort) => {
+              const fields = sortFieldsOf(sort.key);
+              return fields.length > 1
+                ? { field: fields[0], dir: sort.direction, fields }
+                : { field: fields[0], dir: sort.direction };
+            })}
             onSortsChange={(next) => {
-              // SpecTable 的 field 是列的 sortKey/snake_case 字段名，这里反查回列 key 保存。
+              // SpecTable 的 field 是列的主排序字段（组合列取列内第一个字段），这里反查回列 key 保存。
               const toColumnKey = (field: string) =>
                 columns.find((column) => sortFieldOf(column.key) === field || column.key === field)?.key ?? field;
               setColumnSorts(next.map((item) => ({ key: toColumnKey(item.field), direction: item.dir })));

@@ -17,6 +17,46 @@ export interface ColumnSort {
   direction: SortDirection;
 }
 
+/**
+ * 组合列（一列多字段）的排序字段推导输入。
+ *
+ * 与 `SpecTable` 的 `SpecColumn` / `CrudPage` 的 `CrudColumn` 结构兼容：
+ * 显式 `sortFields` 优先；否则按 `filter.fields` 的声明顺序派生（组合列的筛选与排序同序）；
+ * 两者都没有时退回单字段（`sortKey` → key 转 snake_case）。
+ */
+export interface SortableColumnLike {
+  key: string | number;
+  sortKey?: string;
+  sortFields?: readonly string[];
+  filter?: boolean | { fields?: readonly { field: string }[] };
+}
+
+/** 去掉空值与重复字段，保持声明顺序；没有有效字段时返回 undefined。 */
+export function normalizeSortFields(fields: readonly string[] | undefined | null): string[] | undefined {
+  if (!fields?.length) return undefined;
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of fields) {
+    const field = String(raw ?? "").trim();
+    if (!field || seen.has(field)) continue;
+    seen.add(field);
+    result.push(field);
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+/** 一列对应的排序字段列表：单字段列返回 1 项，组合列按列内展示顺序返回多项。 */
+export function columnSortFieldList(column: SortableColumnLike | undefined, fallbackKey?: string): string[] {
+  const key = column?.key ?? fallbackKey ?? "";
+  const explicit = normalizeSortFields(column?.sortFields);
+  if (explicit) return explicit;
+  const fromFilter = column?.filter && typeof column.filter === "object"
+    ? normalizeSortFields(column.filter.fields?.map((part) => part.field))
+    : undefined;
+  if (fromFilter) return fromFilter;
+  return [toSnakeCase(String(column?.sortKey ?? key))];
+}
+
 /** camelCase / PascalCase 转 snake_case；已经是 snake_case 的原样返回。 */
 export function toSnakeCase(value: string): string {
   return value
@@ -76,16 +116,19 @@ export function formatOrderBy(
  */
 export function formatOrderByList(
   sorts: ColumnSort[],
-  fieldOf: (key: string) => string | undefined,
+  fieldOf: (key: string) => string | readonly string[] | undefined,
   fallback?: string,
 ): string | undefined {
   const parts: string[] = [];
   const seen = new Set<string>();
   for (const sort of sorts) {
-    const field = fieldOf(sort.key);
-    if (!field || seen.has(field)) continue;
-    seen.add(field);
-    parts.push(`${field}:${sort.direction}`);
+    const resolved = fieldOf(sort.key);
+    const fields = normalizeSortFields(typeof resolved === "string" ? [resolved] : resolved) ?? [];
+    for (const field of fields) {
+      if (seen.has(field)) continue;
+      seen.add(field);
+      parts.push(`${field}:${sort.direction}`);
+    }
   }
   if (fallback) {
     for (const segment of fallback.split(",")) {
