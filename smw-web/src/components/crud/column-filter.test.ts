@@ -600,6 +600,23 @@ describe("列筛选：数据库值筛选（dbValues）", () => {
     expect(resolveColumnFilter(dbColumns[4])?.dbValues).toBeUndefined();
   });
 
+  it("声明 dbValues 的枚举列仍可按可空列提供为空：options 只做名称映射", () => {
+    expect(resolveColumnFilter(dbColumns[1])?.allowEmpty).toBe(true);
+    expect(
+      resolveColumnFilter(
+        { key: "codeTypeId", type: "id", filter: { dbValues: true, options: [{ value: "1", label: "工号" }] } },
+        { requiredFields: new Set(["code_type_id"]) },
+      )?.allowEmpty,
+    ).toBe(false);
+    expect(
+      resolveColumnFilter({ key: "codeTypeId", type: "id", filter: { dbValues: true, required: true } })?.allowEmpty,
+    ).toBe(false);
+    // 未声明 dbValues 的静态枚举保持不提供空值条件
+    expect(resolveColumnFilter({ key: "status", filter: { options: [{ value: "1", label: "启用" }] } })?.allowEmpty).toBe(
+      false,
+    );
+  });
+
   it("拼参沿用「等值 / il」：单选走字段等值，多选走 -op=il + 序号", () => {
     expect(
       buildColumnFilterParams(dbColumns, {

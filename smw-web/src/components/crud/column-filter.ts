@@ -230,11 +230,13 @@ function resolveSingleColumnFilter(options: {
       : undefined;
   const field = def.field ?? fallbackField;
   /**
-   * 枚举列不给「为空 / 不为空」：取值只能落在有限集合里，写「不为空」等价于全选，
+   * 静态枚举列不给「为空 / 不为空」：取值只能落在有限集合里，写「不为空」等价于全选，
    * 写「为空」等价于查一条脏数据，两个选项都只是给面板添乱。布尔列同理。
+   * 声明了 `dbValues` 的列不在此列：`options` 只用于值→名称映射，空值是否出现以
+   * 服务端 `hasEmpty` 为准，可空列仍需提供「（为空）」。
    */
   const allowEmpty =
-    kind === "enum"
+    kind === "enum" && !dbValues
       ? false
       : def.required === undefined
         ? !(kind === "boolean" || context?.requiredFields?.has(toSnakeCase(field)))
