@@ -63,7 +63,13 @@ import type { ColumnType, TablePaginationConfig, TableProps, TableRowSelection }
 import {
   activeColumnFilters, buildColumnFilterParams, filterRowsByColumnFilters,
 } from "./crud/column-filter";
-import type { ColumnFilterType, ColumnFilterValues, ColumnFilterableColumn } from "./crud/column-filter";
+import type {
+  ColumnFilterType,
+  ColumnFilterValues,
+  ColumnFilterableColumn,
+  CrudColumnSubFilter,
+  ResolvedColumnSubFilter,
+} from "./crud/column-filter";
 import { ColumnFilterTrigger } from "./crud/column-filter-panel";
 import type { PageQuery } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
@@ -123,6 +129,11 @@ export interface SpecColumnFilter {
   exact?: boolean;
   /** 布尔列两个取值的中文文案（开关列用「启用 / 停用」），缺省「是 / 否」。 */
   booleanLabels?: { on: string; off: string };
+  /**
+   * 一列展示多个后端字段时的子条件（如「事件编码 / 名称」同时筛 `event_code` 与 `name`）。
+   * 每个子项必须显式写 `field` 与 `label`；子项之间 AND，未填写的子项不下发。
+   */
+  fields?: CrudColumnSubFilter[];
 }
 
 export type SpecColumn<T> = ColumnType<T> & {
@@ -1480,13 +1491,13 @@ export function filterSpecRows<T extends object>(
   rows: readonly T[],
   columns: SpecColumn<T>[],
   values: ColumnFilterValues,
-  read?: (row: T, key: string) => unknown,
+  read?: (row: T, key: string, part?: ResolvedColumnSubFilter) => unknown,
 ): T[] {
   const filterable = specFilterableColumns(columns).map((item) => item.column);
   return filterRowsByColumnFilters(
     rows,
     filterable,
     values,
-    read ? (row, column) => read(row, String(column.key)) : undefined,
+    read ? (row, column, part) => read(row, String(column.key), part) : undefined,
   );
 }

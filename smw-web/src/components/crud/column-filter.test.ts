@@ -400,3 +400,170 @@ describe("本地行过滤：与拼参数同一套口径", () => {
     expect(matchColumnFilter(plain[0], { kind: "text", text: "zzz" }, "anything")).toBe(true);
   });
 });
+
+describe("一列多字段（组合列）", () => {
+  const compositeColumns: ColumnFilterableColumn[] = [
+    {
+      key: "nameCode",
+      label: "事件编码 / 名称",
+      filter: {
+        fields: [
+          { label: "名称", field: "name", type: "text", placeholder: "名称包含…" },
+          { label: "事件编码", field: "event_code", type: "code" },
+        ],
+      },
+    },
+    {
+      key: "route",
+      label: "来源 / 队列",
+      filter: {
+        fields: [
+          {
+            label: "来源",
+            field: "event_source_id",
+            type: "number",
+            options: [{ value: "1", label: "消防" }],
+          },
+          { label: "队列", field: "message_queue_id", type: "number", required: false },
+        ],
+      },
+    },
+  ];
+
+  it("resolveColumnFilter 展开子字段，各自按自己的类型解析", () => {
+    const resolved = resolveColumnFilter(compositeColumns[0]);
+    expect(resolved?.kind).toBe("multi");
+    expect(resolved?.parts?.map((part) => part.key)).toEqual(["name", "event_code"]);
+    expect(resolved?.parts?.map((part) => part.label)).toEqual(["名称", "事件编码"]);
+    expect(resolved?.parts?.[0].resolved).toMatchObject({
+      kind: "text",
+      field: "name",
+      allowEmpty: true,
+      placeholder: "名称包含…",
+    });
+    expect(resolved?.parts?.[1].resolved).toMatchObject({ kind: "text", field: "event_code" });
+  });
+
+  it("子字段必须显式 field；缺字段或重复字段被跳过，没填子项时整列不算可筛", () => {
+    const resolved = resolveColumnFilter({
+      key: "bad",
+      filter: {
+        fields: [
+          { label: "空字段", field: "  " },
+          { label: "名称", field: "name" },
+          { label: "重复", field: "name" },
+        ],
+      },
+    });
+    expect(resolved?.parts?.map((part) => part.key)).toEqual(["name"]);
+    expect(
+      resolveColumnFilter({ key: "empty", filter: { fields: [] } })?.kind,
+    ).toBeUndefined();
+  });
+
+  it("按子字段拼参数：只填一个字段就只下发一个条件，都填按 AND 一起下发", () => {
+    expect(
+      buildColumnFilterParams(compositeColumns, {
+        nameCode: { kind: "multi", values: { name: { kind: "text", text: "温度" } } },
+      }),
+    ).toEqual({ "name-op": "ct", "name-ic": "true", "name-0": "温度" });
+
+    expect(
+      buildColumnFilterParams(compositeColumns, {
+        nameCode: {
+          kind: "multi",
+          values: {
+            name: { kind: "text", text: "温度" },
+            event_code: { kind: "text", text: "temp" },
+          },
+        },
+      }),
+    ).toEqual({
+      "name-op": "ct",
+      "name-ic": "true",
+      "name-0": "温度",
+      "event_code-op": "ct",
+      "event_code-ic": "true",
+      "event_code-0": "temp",
+    });
+  });
+
+  it("枚举子项走多选 IN，子项空文本不参与", () => {
+    expect(
+      buildColumnFilterParams(compositeColumns, {
+        route: {
+          kind: "multi",
+          values: {
+            event_source_id: { kind: "enum", values: ["1"] },
+            name: { kind: "text", text: "  " },
+          },
+        },
+      }),
+    ).toEqual({ event_source_id: "1" });
+  });
+
+  it("激活判定与条件标签：任一子项生效即激活，标签按「列名：子项 且 子项」拼接", () => {
+    const values: ColumnFilterValues = {
+      nameCode: {
+        kind: "multi",
+        values: {
+          name: { kind: "text", text: "温度" },
+          event_code: { kind: "text", text: "temp" },
+        },
+      },
+    };
+    expect(isColumnFilterActive(values.nameCode)).toBe(true);
+    expect(isColumnFilterActive({ kind: "multi", values: { name: { kind: "text", text: " " } } })).toBe(false);
+    expect(hasActiveColumnFilters(compositeColumns, values)).toBe(true);
+    expect(describeColumnFilter(compositeColumns[0], values.nameCode)).toBe(
+      "：名称包含「温度」 且 事件编码包含「temp」",
+    );
+    expect(activeColumnFilters(compositeColumns, values)).toEqual([
+      {
+        key: "nameCode",
+        label: "事件编码 / 名称：名称包含「温度」 且 事件编码包含「temp」",
+      },
+    ]);
+  });
+
+  it("本地行过滤：子字段按 snake_case / camelCase 取值并 AND", () => {
+    const rows = [
+      { name: "高温告警", eventCode: "temp_high" },
+      { name: "温度超限", eventCode: "temp_low" },
+      { name: "液位告警", eventCode: "level" },
+    ];
+    const hit = filterRowsByColumnFilters(rows, [compositeColumns[0]], {
+      nameCode: {
+        kind: "multi",
+        values: {
+          name: { kind: "text", text: "温度" },
+          event_code: { kind: "text", text: "temp" },
+        },
+      },
+    });
+    expect(hit.map((row) => row.name)).toEqual(["温度超限"]);
+
+    const onlyCode = filterRowsByColumnFilters(rows, [compositeColumns[0]], {
+      nameCode: { kind: "multi", values: { event_code: { kind: "text", text: "TEMP" } } },
+    });
+    expect(onlyCode.map((row) => row.name)).toEqual(["高温告警", "温度超限"]);
+
+    expect(
+      matchColumnFilter(compositeColumns[0], {
+        kind: "multi",
+        values: { name: { kind: "text", text: "高温" } },
+      }, { name: "高温告警", event_code: "temp_high" }),
+    ).toBe(true);
+  });
+
+  it("本地行过滤 read 回调能拿到组合列的子字段信息", () => {
+    const rows = [{ title: "高温告警", code: "temp_high" }];
+    const hit = filterRowsByColumnFilters(
+      rows,
+      [compositeColumns[0]],
+      { nameCode: { kind: "multi", values: { event_code: { kind: "text", text: "temp" } } } },
+      (row, _column, part) => (part?.key === "event_code" ? row.code : row.title),
+    );
+    expect(hit).toHaveLength(1);
+  });
+});

@@ -74,6 +74,35 @@ describe("SpecTable 列筛选", () => {
     expect(params).toEqual({ "name-op": "ey" });
   });
 
+  it("组合列（fields）按子字段拼参数，表头仍只出这一个漏斗", () => {
+    const compositeColumns: SpecColumn<Row>[] = [
+      {
+        title: "事件编码 / 名称",
+        dataIndex: "code",
+        filter: {
+          fields: [
+            { label: "名称", field: "name", type: "text" },
+            { label: "事件编码", field: "event_code", type: "code" },
+          ],
+        },
+      },
+    ];
+    const list = specFilterableColumns(compositeColumns);
+    expect(list).toHaveLength(1);
+    expect(list[0].key).toBe("code");
+    expect(list[0].column.label).toBe("事件编码 / 名称");
+    expect(
+      specColumnFilterParams(compositeColumns, {
+        code: { kind: "multi", values: { event_code: { kind: "text", text: "temp" } } },
+      }),
+    ).toEqual({ "event_code-op": "ct", "event_code-ic": "true", "event_code-0": "temp" });
+    const html = renderToStaticMarkup(createElement(SpecTable<Row>, {
+      pageKey: "spec-filter-composite", rowKey: "id", dataSource: [], columns: compositeColumns,
+      columnFilters: {}, onColumnFiltersChange: vi.fn(),
+    }));
+    expect(html).toContain("按「事件编码 / 名称」筛选");
+  });
+
   it("未声明 onColumnFiltersChange 时不渲染漏斗，声明后每列一个", () => {
     const plain = renderToStaticMarkup(createElement(SpecTable<Row>, {
       pageKey: "spec-filter-off", rowKey: "id", dataSource: [], columns,

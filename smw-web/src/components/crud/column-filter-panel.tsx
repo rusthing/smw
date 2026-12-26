@@ -8,11 +8,15 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { OptionButtons } from "@/components/ui/OptionButtons";
 import { Button, Input } from "@/components/ui/primitives";
 import type { DateRangeValue } from "@/lib/date-range";
-import { isColumnFilterActive, resolveColumnFilter } from "./column-filter";
+import {
+  isColumnFilterActive,
+  resolveColumnFilter,
+} from "./column-filter";
 import type {
   ColumnFilterableColumn,
   ColumnFilterValue,
   ResolvedColumnFilter,
+  ResolvedColumnSubFilter,
 } from "./column-filter";
 
 /**
@@ -59,11 +63,14 @@ function TextBody({
   label,
   value,
   onChange,
+  autoFocus = true,
 }: {
   resolved: ResolvedColumnFilter;
   label: string;
   value: ColumnFilterValue | undefined;
   onChange: (value: ColumnFilterValue | undefined) => void;
+  /** 组合列里只有第一个子字段抢焦点，其余输入框不滚页面。 */
+  autoFocus?: boolean;
 }) {
   const [text, setText] = useState(value?.kind === "text" ? value.text : "");
   useDebouncedCommit(text, (next) => onChange({ kind: "text", text: next }));
@@ -71,7 +78,7 @@ function TextBody({
   return (
     <div className="space-y-2">
       <Input
-        autoFocus
+        autoFocus={autoFocus}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
@@ -381,6 +388,135 @@ function EmptyBody({ mode, label }: { mode: "blank" | "filled"; label: string })
   );
 }
 
+/** 面板标题右侧的一句话口径提示。 */
+function filterModeHint(resolved: ResolvedColumnFilter, mode: "value" | "blank" | "filled"): string {
+  if (mode === "blank") return "为空";
+  if (mode === "filled") return "不为空";
+  if (resolved.kind === "multi") return "多字段";
+  if (resolved.kind === "text") return resolved.exact ? "等于" : "包含";
+  if (resolved.kind === "number" || resolved.kind === "date") return "范围";
+  if (resolved.kind === "enum") return "可多选";
+  return "等于";
+}
+
+/** 组合列里的单个子字段分区：复用单字段列的全部控件，只是条件落在子字段自己身上。 */
+function MultiPartSection({
+  part,
+  value,
+  onChange,
+  autoFocus,
+  portalContainer,
+}: {
+  part: ResolvedColumnSubFilter;
+  value: ColumnFilterValue | undefined;
+  onChange: (value: ColumnFilterValue | undefined) => void;
+  autoFocus: boolean;
+  portalContainer?: HTMLElement | null;
+}) {
+  const resolved = part.resolved;
+  const label = part.label;
+  const mode: "value" | "blank" | "filled" =
+    value?.kind === "empty" ? (value.mode === "blank" ? "blank" : "filled") : "value";
+
+  return (
+    <section
+      aria-label={`按「${label}」筛选`}
+      className="space-y-1.5 rounded-lg border border-line/70 p-2"
+    >
+      <div className="flex items-center justify-between gap-1">
+        <span className="truncate text-[12px] font-medium text-ink-soft">{label}</span>
+        <span className="shrink-0 text-[11px] text-muted">{filterModeHint(resolved, mode)}</span>
+      </div>
+      {resolved.kind !== "enum" && resolved.allowEmpty && (
+        <OptionButtons
+          ariaLabel={`「${label}」筛选方式`}
+          options={[
+            { value: "value", label: "按值" },
+            { value: "blank", label: "为空" },
+            { value: "filled", label: "不为空" },
+          ]}
+          value={mode}
+          onChange={(next) => {
+            if (next === "value") onChange(undefined);
+            else onChange({ kind: "empty", mode: next });
+          }}
+          className="w-full [&>button]:flex-1 [&>button]:justify-center"
+        />
+      )}
+      {resolved.kind === "enum" && (
+        <EnumBody resolved={resolved} label={label} value={value} onChange={onChange} />
+      )}
+      {mode === "value" && resolved.kind === "text" && (
+        <TextBody
+          resolved={resolved}
+          label={label}
+          value={value}
+          onChange={onChange}
+          autoFocus={autoFocus}
+        />
+      )}
+      {mode === "value" && resolved.kind === "number" && (
+        <NumberBody label={label} value={value} onChange={onChange} />
+      )}
+      {mode === "value" && resolved.kind === "date" && (
+        <DateBody
+          resolved={resolved}
+          label={label}
+          value={value}
+          onChange={onChange}
+          portalContainer={portalContainer}
+        />
+      )}
+      {mode === "value" && resolved.kind === "boolean" && (
+        <BooleanBody
+          label={label}
+          value={value}
+          onChange={onChange}
+          labels={resolved.booleanLabels}
+        />
+      )}
+      {mode !== "value" && resolved.kind !== "enum" && <EmptyBody mode={mode} label={label} />}
+    </section>
+  );
+}
+
+/** 组合列面板：按子字段分区，每个子项只写自己的条件；未填的子项不参与筛选。 */
+function MultiBody({
+  resolved,
+  value,
+  onChange,
+  portalContainer,
+}: {
+  resolved: ResolvedColumnFilter;
+  value: ColumnFilterValue | undefined;
+  onChange: (value: ColumnFilterValue | undefined) => void;
+  portalContainer?: HTMLElement | null;
+}) {
+  const composite = value?.kind === "multi" ? value : undefined;
+  const parts = resolved.parts ?? [];
+  const updatePart = (key: string, next: ColumnFilterValue | undefined) => {
+    const map: Record<string, ColumnFilterValue> = { ...(composite?.values ?? {}) };
+    if (next && isColumnFilterActive(next)) map[key] = next;
+    else delete map[key];
+    onChange(Object.keys(map).length ? { kind: "multi", values: map } : undefined);
+  };
+  return (
+    <div className="space-y-2">
+      {parts.map((part, index) => (
+        <MultiPartSection
+          key={part.key}
+          part={part}
+          value={composite?.values[part.key]}
+          onChange={(next) => updatePart(part.key, next)}
+          autoFocus={index === 0}
+          portalContainer={portalContainer}
+        />
+      ))}
+      <PanelHint>多个字段同时填写按「且」组合；留空的字段不参与筛选。</PanelHint>
+    </div>
+  );
+}
+
 /**
  * 表头右侧的漏斗按钮。`column.filter` 未声明时返回 `null`，页面不需要判断。
  */
@@ -419,8 +555,10 @@ export function ColumnFilterTrigger({
     if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) return null;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - PANEL_WIDTH - 8));
     const below = rect.bottom + 6;
-    // 面板高度按 260 估：下方放不下且上方更宽裕就向上翻。
-    const flip = below + 260 > window.innerHeight && rect.top > 300;
+    // 面板高度按内容估：组合列每个子字段多占一块，下方放不下且上方更宽裕就向上翻。
+    const estimate =
+      resolved?.kind === "multi" ? 140 + 110 * (resolved.parts?.length ?? 1) : 260;
+    const flip = below + estimate > window.innerHeight && rect.top > 300;
     return flip
       ? { left, bottom: Math.max(8, window.innerHeight - rect.top + 6) }
       : { left, top: below };
@@ -492,20 +630,7 @@ export function ColumnFilterTrigger({
   const mode: "value" | "blank" | "filled" =
     value?.kind === "empty" ? (value.mode === "blank" ? "blank" : "filled") : "value";
   const title = active ? `「${label}」已有筛选，点击修改` : `按「${label}」筛选`;
-  const modeHint =
-    mode === "blank"
-      ? "为空"
-      : mode === "filled"
-        ? "不为空"
-        : resolved.kind === "text"
-          ? resolved.exact
-            ? "等于"
-            : "包含"
-          : resolved.kind === "number" || resolved.kind === "date"
-            ? "范围"
-            : resolved.kind === "enum"
-              ? "可多选"
-              : "等于";
+  const modeHint = filterModeHint(resolved, mode);
 
   return (
     <>
@@ -548,48 +673,59 @@ export function ColumnFilterTrigger({
               <span className="text-[11px] text-muted">{modeHint}</span>
             </div>
 
-            {resolved.kind !== "enum" && resolved.allowEmpty && (
-              <div className="mb-2">
-                <OptionButtons
-                  ariaLabel={`「${label}」筛选方式`}
-                  options={[
-                    { value: "value", label: "按值" },
-                    { value: "blank", label: "为空" },
-                    { value: "filled", label: "不为空" },
-                  ]}
-                  value={mode}
-                  onChange={(next) => {
-                    if (next === "value") onChange(undefined);
-                    else onChange({ kind: "empty", mode: next });
-                  }}
-                  className="w-full [&>button]:flex-1 [&>button]:justify-center"
-                />
-              </div>
-            )}
-
-            {resolved.kind === "enum" && (
-              <EnumBody resolved={resolved} label={label} value={value} onChange={onChange} />
-            )}
-            {mode === "value" && resolved.kind === "text" && (
-              <TextBody resolved={resolved} label={label} value={value} onChange={onChange} />
-            )}
-            {mode === "value" && resolved.kind === "number" && (
-              <NumberBody label={label} value={value} onChange={onChange} />
-            )}
-            {mode === "value" && resolved.kind === "date" && (
-              <DateBody
+            {resolved.kind === "multi" ? (
+              <MultiBody
                 resolved={resolved}
-                label={label}
                 value={value}
                 onChange={onChange}
                 portalContainer={panelEl}
               />
-            )}
-            {mode === "value" && resolved.kind === "boolean" && (
-              <BooleanBody label={label} value={value} onChange={onChange} labels={resolved.booleanLabels} />
-            )}
-            {mode !== "value" && resolved.kind !== "enum" && (
-              <EmptyBody mode={mode} label={label} />
+            ) : (
+              <>
+                {resolved.kind !== "enum" && resolved.allowEmpty && (
+                  <div className="mb-2">
+                    <OptionButtons
+                      ariaLabel={`「${label}」筛选方式`}
+                      options={[
+                        { value: "value", label: "按值" },
+                        { value: "blank", label: "为空" },
+                        { value: "filled", label: "不为空" },
+                      ]}
+                      value={mode}
+                      onChange={(next) => {
+                        if (next === "value") onChange(undefined);
+                        else onChange({ kind: "empty", mode: next });
+                      }}
+                      className="w-full [&>button]:flex-1 [&>button]:justify-center"
+                    />
+                  </div>
+                )}
+
+                {resolved.kind === "enum" && (
+                  <EnumBody resolved={resolved} label={label} value={value} onChange={onChange} />
+                )}
+                {mode === "value" && resolved.kind === "text" && (
+                  <TextBody resolved={resolved} label={label} value={value} onChange={onChange} />
+                )}
+                {mode === "value" && resolved.kind === "number" && (
+                  <NumberBody label={label} value={value} onChange={onChange} />
+                )}
+                {mode === "value" && resolved.kind === "date" && (
+                  <DateBody
+                    resolved={resolved}
+                    label={label}
+                    value={value}
+                    onChange={onChange}
+                    portalContainer={panelEl}
+                  />
+                )}
+                {mode === "value" && resolved.kind === "boolean" && (
+                  <BooleanBody label={label} value={value} onChange={onChange} labels={resolved.booleanLabels} />
+                )}
+                {mode !== "value" && resolved.kind !== "enum" && (
+                  <EmptyBody mode={mode} label={label} />
+                )}
+              </>
             )}
 
             {active && (

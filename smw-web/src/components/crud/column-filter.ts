@@ -31,6 +31,8 @@ export type ColumnFilterType = "text" | "code" | "datetime" | "date" | "boolean"
 export interface CrudColumnFilter {
   /** 后端字段名，缺省 `sortKey` → key 转 snake_case。 */
   field?: string;
+  /** 该条件的列类型：覆盖列自身的 `type`，组合列的子项必须靠它声明各自控件。 */
+  type?: ColumnFilterType;
   /** 枚举列的静态选项；与 `loadOptions` 二选一，静态优先。 */
   options?: CrudFilterOption[];
   /** 枚举列的异步选项（应用、角色这类动态数据）。 */
@@ -62,6 +64,22 @@ export interface CrudColumnFilter {
    *   否则 Postgres 会拿 `''` 和整数/时间比较而报错（22007 / 22P02）。
    */
   emptyOp?: "blank" | "null";
+  /**
+   * 一列展示多个后端字段时的子条件声明（如「事件编码 / 名称」同时挂 `event_code`、`name`）。
+   *
+   * - 每个子项就是一套完整的单字段筛选声明，必须显式写 `field` 与 `label`，不能从列 key 推断；
+   * - 面板里按子字段分区各自出控件，未填写的子项不下发参数（等价于只筛填了的字段）；
+   * - 子项之间是 AND（当前后端 Bean Searcher 扁平参数天然按字段 AND），同一枚举子项多选仍是 OR。
+   */
+  fields?: CrudColumnSubFilter[];
+}
+
+/** 组合列里的单个子字段筛选声明：沿用单字段列筛选的全部选项，字段名与标签必填。 */
+export interface CrudColumnSubFilter extends Omit<CrudColumnFilter, "field" | "fields"> {
+  /** 面板里的子字段标签（如「名称」「事件编码」）。 */
+  label: string;
+  /** 子项的后端字段名（DB 列名 snake_case）。 */
+  field: string;
 }
 
 /** 一列筛选取值。每种取值自带 `kind`，与解析出的列种类对不上时整列跳过。 */
@@ -71,12 +89,22 @@ export type ColumnFilterValue =
   | { kind: "date"; range: CrudDateRange }
   | { kind: "enum"; values: string[] }
   | { kind: "boolean"; value: string }
-  | { kind: "empty"; mode: "blank" | "filled" };
+  | { kind: "empty"; mode: "blank" | "filled" }
+  /** 组合列：按子字段 `field` 索引各自的条件，只保留生效的子项。 */
+  | { kind: "multi"; values: Record<string, ColumnFilterValue> };
 
 /** 按列 key 索引的列筛选状态。 */
 export type ColumnFilterValues = Record<string, ColumnFilterValue>;
 
-export type ColumnFilterKind = "text" | "number" | "date" | "boolean" | "enum";
+export type ColumnFilterKind = "text" | "number" | "date" | "boolean" | "enum" | "multi";
+
+/** 组合列里解析好的单个子字段筛选。 */
+export interface ResolvedColumnSubFilter {
+  /** 子项键：后端字段名（`value.values` 按它索引）。 */
+  key: string;
+  label: string;
+  resolved: ResolvedColumnFilter;
+}
 
 /** 解析后的列筛选：只保留拼参数与渲染控件需要的信息。 */
 export interface ResolvedColumnFilter {
@@ -92,6 +120,8 @@ export interface ResolvedColumnFilter {
   options?: CrudFilterOption[];
   loadOptions?: () => Promise<CrudFilterOption[]>;
   placeholder?: string;
+  /** `kind === "multi"` 时的子字段筛选（按声明顺序）。 */
+  parts?: ResolvedColumnSubFilter[];
 }
 
 /** `buildColumnFilterParams` / `hasActiveColumnFilters` 只需要列上的这几个字段，避免依赖整个 CrudColumn。 */
@@ -112,16 +142,20 @@ export interface ColumnFilterableColumn {
  * `requiredFields` 是页面表单里必填字段的 snake_case 名，用来推断「这一列允不允许为空」；
  * 不传时按列自身声明判断（拼参数与条件标签不需要这个信息）。
  */
-export function resolveColumnFilter(
-  column: ColumnFilterableColumn,
-  context?: { requiredFields?: ReadonlySet<string> },
-): ResolvedColumnFilter | null {
-  if (!column.filter) return null;
-  const def = column.filter === true ? {} : column.filter;
-  const type = column.type ?? "text";
+function resolveSingleColumnFilter(options: {
+  def: CrudColumnFilter;
+  columnType?: ColumnFilterType;
+  toggle?: unknown;
+  fallbackField: string;
+  context?: { requiredFields?: ReadonlySet<string> };
+}): ResolvedColumnFilter {
+  const { def, columnType, toggle, fallbackField, context } = options;
+  const type = def.type ?? columnType ?? "text";
   const enumLike = Boolean(def.options?.length || def.loadOptions);
   // 开关列（`toggle`）在表格里被挑出来右固定，页面通常不写 `type`：它一定是布尔列。
-  const booleanLike = type === "boolean" || (column.type === undefined && column.toggle !== undefined);
+  const booleanLike =
+    type === "boolean" ||
+    (columnType === undefined && def.type === undefined && toggle !== undefined);
   const kind: ColumnFilterKind = enumLike
     ? "enum"
     : booleanLike
@@ -132,7 +166,7 @@ export function resolveColumnFilter(
           ? "date"
           : "text";
   const numericLike = type === "number" || type === "datetime" || type === "date" || booleanLike;
-  const field = def.field ?? column.sortKey ?? toSnakeCase(String(column.key));
+  const field = def.field ?? fallbackField;
   /**
    * 枚举列不给「为空 / 不为空」：取值只能落在有限集合里，写「不为空」等价于全选，
    * 写「为空」等价于查一条脏数据，两个选项都只是给面板添乱。布尔列同理。
@@ -158,6 +192,54 @@ export function resolveColumnFilter(
   };
 }
 
+export function resolveColumnFilter(
+  column: ColumnFilterableColumn,
+  context?: { requiredFields?: ReadonlySet<string> },
+): ResolvedColumnFilter | null {
+  if (!column.filter) return null;
+  const def = column.filter === true ? {} : column.filter;
+  if (def.fields) {
+    const parts: ResolvedColumnSubFilter[] = [];
+    const seen = new Set<string>();
+    for (const sub of def.fields) {
+      const field = sub.field?.trim();
+      // 组合列的子项必须显式给字段名；同字段重复声明以后出现的为准会互相覆盖，直接去重
+      if (!field || seen.has(field)) continue;
+      seen.add(field);
+      parts.push({
+        key: field,
+        label: sub.label?.trim() || field,
+        resolved: resolveSingleColumnFilter({
+          def: sub,
+          columnType: column.type,
+          fallbackField: field,
+          context,
+        }),
+      });
+    }
+    if (parts.length === 0) return null;
+    const head = parts[0].resolved;
+    return {
+      kind: "multi",
+      field: head.field,
+      precision: head.precision,
+      ignoreCase: head.ignoreCase,
+      exact: head.exact,
+      emptyOp: head.emptyOp,
+      booleanLabels: head.booleanLabels,
+      allowEmpty: false,
+      parts,
+    };
+  }
+  return resolveSingleColumnFilter({
+    def,
+    columnType: column.type,
+    toggle: column.toggle,
+    fallbackField: def.field ?? column.sortKey ?? toSnakeCase(String(column.key)),
+    context,
+  });
+}
+
 /** 单个取值是否生效；空白文本、空数组、两端皆空的区间都不算。 */
 export function isColumnFilterActive(
   value: ColumnFilterValue | undefined,
@@ -175,6 +257,8 @@ export function isColumnFilterActive(
       return value.value !== "";
     case "empty":
       return true;
+    case "multi":
+      return Object.values(value.values).some((item) => isColumnFilterActive(item));
   }
 }
 
@@ -226,6 +310,81 @@ function emptyOperator(emptyOp: "blank" | "null", mode: "blank" | "filled"): str
  *
  * 非法输入（数值列里写了非数字、时间范围只有非法值）整列跳过，不把必然失败的查询发出去。
  */
+function applySingleColumnFilterParams(
+  params: PageQuery,
+  resolved: ResolvedColumnFilter,
+  value: ColumnFilterValue | undefined,
+): void {
+  if (resolved.kind === "multi" || !isColumnFilterActive(value)) return;
+  // 列种类变了（页面改了 type / options）时旧状态不再适用，直接丢弃
+  if (value.kind !== "empty" && value.kind !== resolved.kind) return;
+  const field = resolved.field;
+
+  switch (value.kind) {
+    case "empty": {
+      params[`${field}-op`] = emptyOperator(resolved.emptyOp, value.mode);
+      break;
+    }
+    case "text": {
+      if (resolved.exact) {
+        params[field] = value.text;
+        break;
+      }
+      params[`${field}-op`] = "ct";
+      if (resolved.ignoreCase) params[`${field}-ic`] = "true";
+      params[`${field}-0`] = value.text;
+      break;
+    }
+    case "enum": {
+      if (value.values.length === 1) {
+        params[field] = value.values[0];
+        break;
+      }
+      params[`${field}-op`] = "il";
+      value.values.forEach((item, index) => {
+        params[`${field}-${index}`] = item;
+      });
+      break;
+    }
+    case "boolean": {
+      params[field] = value.value;
+      break;
+    }
+    case "number": {
+      const start = numberOrUndefined(value.range.start);
+      const end = numberOrUndefined(value.range.end);
+      if (start !== undefined && end !== undefined) {
+        params[`${field}-op`] = "bt";
+        params[`${field}-0`] = start;
+        params[`${field}-1`] = end;
+      } else if (start !== undefined) {
+        params[`${field}-op`] = "ge";
+        params[`${field}-0`] = start;
+      } else if (end !== undefined) {
+        params[`${field}-op`] = "le";
+        params[`${field}-0`] = end;
+      }
+      break;
+    }
+    case "date": {
+      const start = rangeValueToMs(value.range.start, resolved.precision, "start");
+      const end = rangeValueToMs(value.range.end, resolved.precision, "end");
+      if (start !== undefined && end !== undefined) {
+        params[`${field}-op`] = "bt";
+        params[`${field}-0`] = start;
+        params[`${field}-1`] = end;
+      } else if (start !== undefined) {
+        params[`${field}-op`] = "ge";
+        params[`${field}-0`] = start;
+      } else if (end !== undefined) {
+        params[`${field}-op`] = "le";
+        params[`${field}-0`] = end;
+      }
+      break;
+    }
+  }
+}
+
 export function buildColumnFilterParams(
   columns: ColumnFilterableColumn[],
   values: ColumnFilterValues,
@@ -236,73 +395,14 @@ export function buildColumnFilterParams(
     if (!resolved) continue;
     const value = values[String(column.key)];
     if (!isColumnFilterActive(value)) continue;
-    // 列种类变了（页面改了 type / options）时旧状态不再适用，直接丢弃
-    if (value.kind !== "empty" && value.kind !== resolved.kind) continue;
-    const field = resolved.field;
-
-    switch (value.kind) {
-      case "empty": {
-        params[`${field}-op`] = emptyOperator(resolved.emptyOp, value.mode);
-        break;
+    if (resolved.kind === "multi") {
+      if (value.kind !== "multi") continue;
+      for (const part of resolved.parts ?? []) {
+        applySingleColumnFilterParams(params, part.resolved, value.values[part.key]);
       }
-      case "text": {
-        if (resolved.exact) {
-          params[field] = value.text;
-          break;
-        }
-        params[`${field}-op`] = "ct";
-        if (resolved.ignoreCase) params[`${field}-ic`] = "true";
-        params[`${field}-0`] = value.text;
-        break;
-      }
-      case "enum": {
-        if (value.values.length === 1) {
-          params[field] = value.values[0];
-          break;
-        }
-        params[`${field}-op`] = "il";
-        value.values.forEach((item, index) => {
-          params[`${field}-${index}`] = item;
-        });
-        break;
-      }
-      case "boolean": {
-        params[field] = value.value;
-        break;
-      }
-      case "number": {
-        const start = numberOrUndefined(value.range.start);
-        const end = numberOrUndefined(value.range.end);
-        if (start !== undefined && end !== undefined) {
-          params[`${field}-op`] = "bt";
-          params[`${field}-0`] = start;
-          params[`${field}-1`] = end;
-        } else if (start !== undefined) {
-          params[`${field}-op`] = "ge";
-          params[`${field}-0`] = start;
-        } else if (end !== undefined) {
-          params[`${field}-op`] = "le";
-          params[`${field}-0`] = end;
-        }
-        break;
-      }
-      case "date": {
-        const start = rangeValueToMs(value.range.start, resolved.precision, "start");
-        const end = rangeValueToMs(value.range.end, resolved.precision, "end");
-        if (start !== undefined && end !== undefined) {
-          params[`${field}-op`] = "bt";
-          params[`${field}-0`] = start;
-          params[`${field}-1`] = end;
-        } else if (start !== undefined) {
-          params[`${field}-op`] = "ge";
-          params[`${field}-0`] = start;
-        } else if (end !== undefined) {
-          params[`${field}-op`] = "le";
-          params[`${field}-0`] = end;
-        }
-        break;
-      }
+      continue;
     }
+    applySingleColumnFilterParams(params, resolved, value);
   }
   return params;
 }
@@ -313,12 +413,13 @@ function enumLabels(resolved: ResolvedColumnFilter, values: string[]): string[] 
 }
 
 /** 条件标签里的一句话说明，例如「包含「abc」」「属于「启用、停用」」「为空」。 */
-export function describeColumnFilter(
-  column: ColumnFilterableColumn,
+/** 单个（非组合）筛选条件的一句话说明。 */
+function describeResolvedColumnFilter(
+  resolved: ResolvedColumnFilter,
   value: ColumnFilterValue | undefined,
 ): string | null {
-  const resolved = resolveColumnFilter(column);
-  if (!resolved || !isColumnFilterActive(value)) return null;
+  if (resolved.kind === "multi" || !isColumnFilterActive(value)) return null;
+  if (value.kind === "multi") return null;
   if (value.kind !== "empty" && value.kind !== resolved.kind) return null;
 
   switch (value.kind) {
@@ -349,6 +450,25 @@ export function describeColumnFilter(
   }
 }
 
+/** 条件标签里的一句话说明，例如「包含「abc」」「属于「启用、停用」」「为空」。 */
+export function describeColumnFilter(
+  column: ColumnFilterableColumn,
+  value: ColumnFilterValue | undefined,
+): string | null {
+  const resolved = resolveColumnFilter(column);
+  if (!resolved || !isColumnFilterActive(value)) return null;
+  if (resolved.kind === "multi") {
+    if (value.kind !== "multi") return null;
+    const texts = (resolved.parts ?? []).flatMap((part) => {
+      const text = describeResolvedColumnFilter(part.resolved, value.values[part.key]);
+      return text ? [`${part.label}${text}`] : [];
+    });
+    // 以冒号接在列名后：「事件编码 / 名称：事件编码包含「x」 且 名称包含「y」」
+    return texts.length ? `：${texts.join(" 且 ")}` : null;
+  }
+  return describeResolvedColumnFilter(resolved, value);
+}
+
 /* ------------------------- 本地（客户端）过滤 ------------------------- */
 
 /** 单元格值 → 毫秒；认毫秒时间戳、ISO 串与 `YYYY-MM-DD HH:mm` 这几类落库前的模样。 */
@@ -373,22 +493,28 @@ function cellBoolean(raw: unknown): boolean | undefined {
   return undefined;
 }
 
-/**
- * 单列的单值匹配：与 `buildColumnFilterParams` 同一套语义，只是作用在**内存里的行**上。
- *
- * 客户端已全量取数的列表（桌面宿主、网关控制台这类一次拉全的页面）不能拼查询参数，
- * 但列筛选的「包含 / 等值 / 区间 / 属于 / 为空」口径必须和后端查询完全一致，否则同一个
- * 表头漏斗换个页面就换了含义。所以判定留在这里，页面只声明列。
- *
- * 列没声明筛选、取值未生效、或取值种类与该列种类对不上时返回 `true`（不参与过滤）。
- */
-export function matchColumnFilter(
-  column: ColumnFilterableColumn,
+/** 子字段的 snake_case 字段名 → 内存行常用的 camelCase 键。 */
+function camelCaseKey(field: string): string {
+  return field.replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+/** 组合列在内存行里取子字段值：先认 DB 列名（snake_case），再认 camelCase。 */
+function valueFromRow(row: unknown, field: string): unknown {
+  if (row === null || typeof row !== "object") return undefined;
+  const record = row as Record<string, unknown>;
+  if (field in record) return record[field];
+  const camel = camelCaseKey(field);
+  return camel !== field && camel in record ? record[camel] : undefined;
+}
+
+/** 单个解析好的筛选条件对内存单元格值的判定。 */
+function matchResolvedColumnFilter(
+  resolved: ResolvedColumnFilter,
   value: ColumnFilterValue | undefined,
   raw: unknown,
 ): boolean {
-  const resolved = resolveColumnFilter(column);
-  if (!resolved || !isColumnFilterActive(value)) return true;
+  if (resolved.kind === "multi" || !isColumnFilterActive(value)) return true;
+  if (value.kind === "multi") return true;
   if (value.kind === "empty") {
     const blank = raw === null || raw === undefined || String(raw).trim() === "";
     return value.mode === "blank" ? blank : !blank;
@@ -447,8 +573,38 @@ export function matchColumnFilter(
 }
 
 /**
+ * 单列的单值匹配：与 `buildColumnFilterParams` 同一套语义，只是作用在**内存里的行**上。
+ *
+ * 客户端已全量取数的列表（桌面宿主、网关控制台这类一次拉全的页面）不能拼查询参数，
+ * 但列筛选的「包含 / 等值 / 区间 / 属于 / 为空」口径必须和后端查询完全一致，否则同一个
+ * 表头漏斗换个页面就换了含义。所以判定留在这里，页面只声明列。
+ *
+ * 组合列（声明了 `fields`）时 `raw` 传整行对象：按子字段的 snake_case / camelCase 键取值，
+ * 子项之间 AND；单字段列仍传单元格值。列没声明筛选、取值未生效、或取值种类与该列种类
+ * 对不上时返回 `true`（不参与过滤）。
+ */
+export function matchColumnFilter(
+  column: ColumnFilterableColumn,
+  value: ColumnFilterValue | undefined,
+  raw: unknown,
+): boolean {
+  const resolved = resolveColumnFilter(column);
+  if (!resolved || !isColumnFilterActive(value)) return true;
+  if (resolved.kind === "multi") {
+    if (value.kind !== "multi") return true;
+    return (resolved.parts ?? []).every((part) => {
+      const subValue = value.values[part.key];
+      if (!isColumnFilterActive(subValue)) return true;
+      return matchResolvedColumnFilter(part.resolved, subValue, valueFromRow(raw, part.resolved.field));
+    });
+  }
+  return matchResolvedColumnFilter(resolved, value, raw);
+}
+
+/**
  * 按列筛选过滤内存行。缺省按列的 `key` 取同名字段（内存数据通常是 camelCase，与列 key 同名）；
- * 数据形状与列 key 不一致时传 `read`。
+ * 数据形状与列 key 不一致时传 `read`。组合列的子字段缺省按字段名的 snake_case / camelCase
+ * 从行里取，需要自定义时 `read` 的第三个参数会拿到子字段信息。
  *
  * 与 `SpecTable` 的 `columnFilters` 配对使用：表头漏斗改状态，这里出结果，
  * 中间不经过后端，口径却与拼参数那条路共用同一份判定。
@@ -457,15 +613,30 @@ export function filterRowsByColumnFilters<T>(
   rows: readonly T[],
   columns: ColumnFilterableColumn[],
   values: ColumnFilterValues,
-  read?: (row: T, column: ColumnFilterableColumn) => unknown,
+  read?: (row: T, column: ColumnFilterableColumn, part?: ResolvedColumnSubFilter) => unknown,
 ): T[] {
   const active = columns.filter(
     (column) => resolveColumnFilter(column) !== null && isColumnFilterActive(values[String(column.key)]),
   );
   if (active.length === 0) return [...rows];
-  const valueOf =
-    read ?? ((row: T, column: ColumnFilterableColumn) => (row as Record<string, unknown>)[String(column.key)]);
   return rows.filter((row) =>
-    active.every((column) => matchColumnFilter(column, values[String(column.key)], valueOf(row, column))),
+    active.every((column) => {
+      const resolved = resolveColumnFilter(column);
+      if (!resolved) return true;
+      const value = values[String(column.key)];
+      if (resolved.kind === "multi") {
+        if (value?.kind !== "multi") return true;
+        return (resolved.parts ?? []).every((part) => {
+          const subValue = value.values[part.key];
+          if (!isColumnFilterActive(subValue)) return true;
+          const raw = read ? read(row, column, part) : valueFromRow(row, part.resolved.field);
+          return matchResolvedColumnFilter(part.resolved, subValue, raw);
+        });
+      }
+      const raw = read
+        ? read(row, column)
+        : (row as Record<string, unknown>)[String(column.key)];
+      return matchResolvedColumnFilter(resolved, value, raw);
+    }),
   );
 }

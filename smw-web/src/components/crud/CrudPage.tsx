@@ -1606,6 +1606,16 @@ export function CrudPage<T extends { id: string }>({
       }
       if (!column.filter) return undefined;
       const declared = column.filter === true ? {} : column.filter;
+      // 组合列（一列多字段）：子字段各自按表单必填推断「能不能筛空值」，未显式写 required 才推断。
+      if (declared.fields) {
+        return {
+          ...declared,
+          fields: declared.fields.map((sub) => ({
+            ...sub,
+            required: sub.required ?? requiredFilterFields.has(toSnakeCase(sub.field)),
+          })),
+        };
+      }
       return {
         ...declared,
         // 表单必填即落库非空：这类列不给「为空 / 不为空」，与列筛选口径一致。
