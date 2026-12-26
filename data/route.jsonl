@@ -7,6 +7,7 @@
 {"m":"GET","p":"/smw/command/search/page","a":"authz","g":"012002001","o":"query"}
 {"m":"GET","p":"/smw/command/{id}","a":"authz","g":"012002001","o":"query"}
 {"m":"GET","p":"/smw/definition/page","a":"authz","g":"012001001","o":"query"}
+{"m":"GET","p":"/smw/definition/search/values","a":"authz","g":"012001001","o":"query"}
 {"m":"GET","p":"/smw/definition/version/{version_id}","a":"authz","g":"012001001","o":"query"}
 {"m":"GET","p":"/smw/definition/{id}/versions","a":"authz","g":"012001001","o":"query"}
 {"m":"GET","p":"/smw/delegate/page","a":"authz","g":"012002004","o":"query"}

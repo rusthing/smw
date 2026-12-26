@@ -34,7 +34,7 @@ pub use smw_compensation_ctrl::{
 pub use smw_definition_admin_ctrl::{publish_definition, save_draft_definition};
 pub use smw_definition_admin_query_ctrl::{
     definition_page, definition_version_detail, definition_versions, delete_definition,
-    search_definitions, set_definition_enabled,
+    search_definition_values, search_definitions, set_definition_enabled,
 };
 pub use smw_definition_ctrl::{diff_definition, trial_definition, validate_definition};
 pub use smw_file_ctrl::{download_file, upload_file};

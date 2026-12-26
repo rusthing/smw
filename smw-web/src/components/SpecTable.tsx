@@ -131,6 +131,11 @@ export interface SpecColumnFilter {
   options?: { value: string; label: string }[];
   /** 枚举列的异步选项。 */
   loadOptions?: () => Promise<{ value: string; label: string }[]>;
+  /**
+   * 开启「数据库值筛选」：列筛选面板从服务端取该列去重值供勾选。
+   * 需要页面同时给 SpecTable 传 `loadColumnValues`，否则自动退回原控件。
+   */
+  dbValues?: boolean | { limit?: number; withCount?: boolean };
   precision?: "date" | "datetime";
   placeholder?: string;
   /** 必填列（含开关列）不提供「为空 / 不为空」。 */

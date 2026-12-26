@@ -16,7 +16,7 @@ use crate::web::ctrl::{
     retention_report, retry_job, retry_link_result, return_targets, return_task, revoke_app_grant,
     revoke_delegate_rule, revoke_subprocess_grant, save_app_grant, save_delegate_rule,
     save_draft_definition, save_endpoint, save_subprocess_grant, send_event,
-    search_audit, search_definitions, search_inbox, search_instances, search_my_instances,
+    search_audit, search_definition_values, search_definitions, search_inbox, search_instances, search_my_instances,
     search_commands, search_delegates, search_endpoints, search_jobs, search_tasks,
     set_definition_enabled, set_endpoint_enabled,
     skip_compensation, skip_job, start_instance, subprocess_grant_page, suspend_instance,
@@ -307,6 +307,10 @@ const ROUTE_SPECS: &[RouteSpec] = &[
     },
     RouteSpec {
         method: "GET",
+        template: "/smw/definition/search/values",
+    },
+    RouteSpec {
+        method: "GET",
         template: "/smw/definition/{id}/versions",
     },
     RouteSpec {
@@ -475,6 +479,7 @@ static SMW_ROUTES: fn() -> Router = || {
         )
         .route("/smw/definition/page", get(definition_page))
         .route("/smw/definition/search/page", get(search_definitions))
+        .route("/smw/definition/search/values", get(search_definition_values))
         .route("/smw/definition/{id}/versions", get(definition_versions))
         .route(
             "/smw/definition/version/{version_id}",

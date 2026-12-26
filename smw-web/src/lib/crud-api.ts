@@ -97,3 +97,29 @@ export function crudApi<T>(prefix: string): CrudApi<T> {
     reorder: (ids) => request(`${prefix}/reorder`, { method: "POST", body: { ids } }),
   };
 }
+
+/** 列值加载器的入参（与 `ColumnValuesLoader` 结构一致，避免 lib 反向依赖组件）。 */
+export interface ColumnValuesQuery {
+  field: string;
+  keyword?: string;
+  limit?: number;
+  withCount?: boolean;
+}
+
+/**
+ * 为直接使用 `SpecTable`（非 CrudPage）的页面生成列筛选「数据库值筛选」加载器。
+ *
+ * @param prefix 资源前缀，如 `/jobx/job`
+ * @param extraQuery 页面固定范围（如分组、应用编码），与列表请求保持同口径
+ */
+export function columnValuesLoader(prefix: string, extraQuery?: PageQuery) {
+  const api = crudApi<unknown>(prefix);
+  return (query: ColumnValuesQuery): Promise<ColumnValuesResult> =>
+    api.searchValues({
+      ...(extraQuery ?? {}),
+      _field: query.field,
+      _value: query.keyword || undefined,
+      _limit: query.limit,
+      _withCount: query.withCount ? "1" : undefined,
+    });
+}

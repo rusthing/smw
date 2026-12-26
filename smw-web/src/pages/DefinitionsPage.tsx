@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CloudUpload, Copy, Download, PlayCircle, Plus, RefreshCw, ShieldCheck, Square, Trash2, Upload,
 } from 'lucide-react';
@@ -19,6 +19,7 @@ import {
 } from '../components/SpecTable';
 import type { ColumnFilterValues } from '../components/crud/column-filter';
 import type { PageQuery } from '../lib/api-types';
+import { columnValuesLoader } from '../lib/crud-api';
 import expenseRequestExample from '../examples/expense-request.json';
 import leaveRequestExample from '../examples/leave-request.json';
 import purchaseRequestExample from '../examples/purchase-request.json';
@@ -55,6 +56,12 @@ export default function DefinitionsPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const [appCode, setAppCodeState] = useState(() => readAppCode(APP_CODE_KEY));
+  /** 分类列的数据库值筛选：固定当前应用域，与流程定义列表范围同口径 */
+  const loadColumnValues = useMemo(
+    () =>
+      columnValuesLoader('/smw/definition', appCode.trim() ? { app_code: appCode.trim() } : undefined),
+    [appCode],
+  );
   const appCodeRef = useRef(appCode);
   const definitionsRequest = useRef(0);
   const setAppCode = (value: string) => {
@@ -440,7 +447,7 @@ export default function DefinitionsPage() {
     },
     {
       key: 'category', title: '分类', dataIndex: 'category', width: 110,
-      filter: { field: 'category', type: 'text', exact: true, placeholder: '分类' },
+      filter: { field: 'category', type: 'text', exact: true, placeholder: '分类', dbValues: true },
     },
     {
       key: 'enabled', title: '状态', dataIndex: 'enabled', width: 80,
@@ -497,6 +504,7 @@ export default function DefinitionsPage() {
         loading={definitionsLoading}
         columnFilters={columnFilters}
         onColumnFiltersChange={onColumnFiltersChange}
+        loadColumnValues={loadColumnValues}
         minWidth={1080}
         onReload={() => void refreshDefinitions()}
         locale={{ emptyText: definitionsError ? '查询失败，请重试' : '当前条件下暂无流程定义' }}

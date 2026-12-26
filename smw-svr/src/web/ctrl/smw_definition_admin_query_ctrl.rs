@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
 use robotech::api::{Ro, U64};
-use robotech::dao::{SearchParams, build_search_condition};
+use robotech::dao::{ColumnValues, SearchParams, build_search_condition, query_column_values};
 use robotech::web::CtrlError;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -528,6 +528,62 @@ async fn require_definition<C: sea_orm::ConnectionTrait>(
         .await
         .map_err(http_db)?
         .ok_or_else(|| http_error(WorkflowError::DefinitionNotFound(id.to_string())))
+}
+
+/// 列筛选「数据库值筛选」：只开放分类列 `category`。
+///
+/// 条件与 `search_definitions` 同源：应用域 `app_code` 强制等值，其余检索参数走
+/// `SearchParams`；返回该分类列在当前范围内的去重值。
+pub async fn search_definition_values(
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<ColumnValues>>, CtrlError> {
+    const VALUE_FIELDS: &[&str] = &["category"];
+    let field = query.get("_field").map(|value| value.trim()).unwrap_or_default();
+    if !VALUE_FIELDS.contains(&field) {
+        return Err(validation("字段不允许数据库值筛选"));
+    }
+    let db = db()?;
+    let app_code = query
+        .get("app_code")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let params = SearchParams::from_query(&query);
+    let cond = build_search_condition(
+        &params,
+        &[
+            smw_definition::Column::ProcessKey,
+            smw_definition::Column::Name,
+            smw_definition::Column::Description,
+        ],
+    );
+    let cond = match app_code {
+        Some(app_code) => sea_orm::Condition::all()
+            .add(cond)
+            .add(smw_definition::Column::AppCode.eq(app_code)),
+        None => cond,
+    };
+    let value_keyword = query
+        .get("_value")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty());
+    let limit = query
+        .get("_limit")
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(robotech::dao::COLUMN_VALUES_DEFAULT_LIMIT);
+    let with_count = query.get("_withCount").is_some_and(|value| {
+        matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true")
+    });
+    let values = query_column_values::<_, smw_definition::Entity>(
+        db.as_ref(),
+        cond,
+        field,
+        value_keyword,
+        limit,
+        with_count,
+    )
+    .await
+    .map_err(|error| CtrlError::Runtime(anyhow::anyhow!(error.to_string())))?;
+    Ok(Json(Ro::success("查询成功".into()).extra(Some(values))))
 }
 
 fn db() -> Result<std::sync::Arc<sea_orm::DatabaseConnection>, CtrlError> {
