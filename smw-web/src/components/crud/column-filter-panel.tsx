@@ -431,21 +431,88 @@ function DbValuesBody({
   const limit = resolved.dbValues?.limit;
   const withCount = resolved.dbValues?.withCount;
 
+  const labelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const option of resolved.options ?? []) map.set(option.value, option.label);
+    return map;
+  }, [resolved.options]);
+  // 搜索时要同时按「展示标签」匹配当前已加载的基值清单，但不必因此重拉基值。
+  const labelMapRef = useRef(labelMap);
+  labelMapRef.current = labelMap;
+
+  const [base, setBase] = useState<{
+    values: { value: string; count?: number }[];
+    hasEmpty: boolean;
+    truncated: boolean;
+    error?: string;
+  } | null>(null);
+
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(keyword.trim()), DB_VALUES_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [keyword]);
 
+  // 当前数据范围的全量去重值（未带关键字），用于「为空」提示、初次展示与标签本地匹配。
   useEffect(() => {
+    let cancelled = false;
+    setBase(null);
+    void loaderRef
+      .current({ field: resolved.field, limit, withCount })
+      .then((result) => {
+        if (cancelled) return;
+        setBase({
+          values: result.values ?? [],
+          hasEmpty: Boolean(result.hasEmpty),
+          truncated: Boolean(result.truncated),
+        });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const message = error instanceof Error && error.message ? error.message : "加载失败";
+        setBase({ values: [], hasEmpty: false, truncated: false, error: message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolved.field, limit, withCount, reload]);
+
+  useEffect(() => {
+    if (!debounced) {
+      if (!base) {
+        setState((prev) => ({ ...prev, loading: true, error: undefined }));
+        return;
+      }
+      if (base.error) {
+        setState({ values: [], hasEmpty: false, truncated: false, loading: false, error: base.error });
+        return;
+      }
+      setState({
+        values: base.values,
+        hasEmpty: base.hasEmpty,
+        truncated: base.truncated,
+        loading: false,
+      });
+      return;
+    }
+    // 服务端 `_value` 只能匹配数据库原值；映射了展示标签的列（人员姓名、操作类型名）
+    // 还要在已加载的基值里按标签匹配，把命中的项与服务端原值命中合并去重。
+    const needle = debounced.toLowerCase();
+    const map = labelMapRef.current;
+    const local = (base?.values ?? []).filter((item) => {
+      const label = map.get(item.value);
+      return (label ? label.toLowerCase().includes(needle) : false) || item.value.toLowerCase().includes(needle);
+    });
     let cancelled = false;
     setState((prev) => ({ ...prev, loading: true, error: undefined }));
     void loaderRef
-      .current({ field: resolved.field, keyword: debounced || undefined, limit, withCount })
+      .current({ field: resolved.field, keyword: debounced, limit, withCount })
       .then((result) => {
         if (cancelled) return;
+        const serverValues = result.values ?? [];
+        const serverKeys = new Set(serverValues.map((item) => item.value));
         setState({
-          values: result.values ?? [],
-          hasEmpty: Boolean(result.hasEmpty),
+          values: [...local.filter((item) => !serverKeys.has(item.value)), ...serverValues],
+          hasEmpty: Boolean(result.hasEmpty || base?.hasEmpty),
           truncated: Boolean(result.truncated),
           loading: false,
         });
@@ -458,13 +525,7 @@ function DbValuesBody({
     return () => {
       cancelled = true;
     };
-  }, [resolved.field, limit, withCount, debounced, reload]);
-
-  const labelMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const option of resolved.options ?? []) map.set(option.value, option.label);
-    return map;
-  }, [resolved.options]);
+  }, [resolved.field, limit, withCount, debounced, reload, base]);
 
   const setSelected = (next: string[]) => {
     onChange(next.length ? { kind: valueKind, values: next } : undefined);
