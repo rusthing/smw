@@ -903,8 +903,10 @@ export function StatCardRow({
   title?: string;
   /**
    * 列模板覆盖。**默认不要传**：卡片列数由容器实际宽度决定
-   * （`repeat(auto-fit, minmax(210px, 1fr))`），视口再窄也不会因为断点掉档把一行拆成两行，
-   * 容器再宽也不会把卡片压到读不清。只有特殊排布（单行横向滚动、容器查询分档小卡）才显式传。
+   * （`repeat(auto-fit, minmax(190px, 1fr))`），视口再窄也不会因为断点掉档把一行拆成两行，
+   * 容器再宽也不会把卡片压到读不清。190 是实测出来的下限：内容区 856px 时 4 卡并排（205px/卡）、
+   * 1096px 时 5 卡并排（209px/卡），再大就会在小窗里 4 卡硬塞后被压到 157px、标签截断、分母掉行。
+   * 只有特殊排布（单行横向滚动、容器查询分档小卡）才显式传。
    */
   cols?: string;
   defaultCollapsed?: boolean;
@@ -1029,9 +1031,9 @@ export function StatCardRow({
 
   return (
     <div className="mb-4 flex shrink-0 items-stretch gap-3">
-      {/* 列数跟容器宽度走，不用视口断点：宽度够就一行铺满，压到 210px 以下才折行。
+      {/* 列数跟容器宽度走，不用视口断点：宽度够就一行铺满，压到 190px 以下才折行。
           视口断点（sm/xl）在窄窗口、浏览器缩放、uiam 桌面小窗里都会凭空掉档，把一行拆成两行。 */}
-      <div className={cn("grid min-w-0 flex-1 gap-3", cols ?? "grid-cols-[repeat(auto-fit,minmax(210px,1fr))]")}>
+      <div className={cn("grid min-w-0 flex-1 gap-3", cols ?? "grid-cols-[repeat(auto-fit,minmax(190px,1fr))]")}>
         {children}
       </div>
       <button
