@@ -584,11 +584,23 @@ describe("列筛选：数据库值筛选（dbValues）", () => {
       },
     },
     { key: "age", label: "年龄", type: "number", filter: { dbValues: true } },
+    {
+      key: "personType",
+      label: "人员类型",
+      type: "number",
+      filter: {
+        dbValues: true,
+        options: [
+          { value: "1", label: "员工" },
+          { value: "2", label: "访客" },
+        ],
+      },
+    },
     { key: "createdMs", label: "创建时间", type: "datetime", filter: { dbValues: true } },
     { key: "enabled", label: "启用", type: "boolean", filter: { dbValues: true } },
   ];
 
-  it("解析：文本类与枚举列接受 dbValues，上限夹在 1..200；范围 / 布尔列忽略", () => {
+  it("解析：文本类与枚举列（含数值型枚举）接受 dbValues，上限夹在 1..200；纯数值范围 / 时间 / 布尔列忽略", () => {
     expect(resolveColumnFilter(dbColumns[0])?.dbValues).toEqual({ limit: 50, withCount: false });
     expect(resolveColumnFilter(dbColumns[1])?.dbValues).toEqual({ limit: 200, withCount: true });
     expect(resolveColumnFilter({ key: "x", filter: { dbValues: { limit: 0 } } })?.dbValues).toEqual({
@@ -596,8 +608,10 @@ describe("列筛选：数据库值筛选（dbValues）", () => {
       withCount: false,
     });
     expect(resolveColumnFilter(dbColumns[2])?.dbValues).toBeUndefined();
-    expect(resolveColumnFilter(dbColumns[3])?.dbValues).toBeUndefined();
+    expect(resolveColumnFilter(dbColumns[3])?.dbValues).toEqual({ limit: 50, withCount: false });
+    expect(resolveColumnFilter(dbColumns[3])?.emptyOp).toBe("null");
     expect(resolveColumnFilter(dbColumns[4])?.dbValues).toBeUndefined();
+    expect(resolveColumnFilter(dbColumns[5])?.dbValues).toBeUndefined();
   });
 
   it("声明 dbValues 的枚举列仍可按可空列提供为空：options 只做名称映射", () => {

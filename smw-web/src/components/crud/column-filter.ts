@@ -220,9 +220,12 @@ function resolveSingleColumnFilter(options: {
           ? "date"
           : "text";
   const numericLike = type === "number" || type === "datetime" || type === "date" || booleanLike;
-  // 数据库值筛选只对离散值列有意义：范围（数值/时间）与布尔三态列不看值清单
+  // 数据库值筛选只对离散值列有意义：纯数值范围（无 options/loadOptions）、时间与布尔列不看值清单。
+  // 数值型 ID / 编码 / 枚举列（带 options 或 loadOptions 做值→名称映射，如 person_type、group_id）
+  // 仍按枚举列处理，允许数据库值筛选并提供「为空」条件。
+  const rangeOnly = (type === "number" && !enumLike) || type === "datetime" || type === "date" || booleanLike;
   const dbValues =
-    def.dbValues && !numericLike
+    def.dbValues && !rangeOnly
       ? {
           limit: Math.min(200, Math.max(1, Math.trunc(def.dbValues === true ? 50 : (def.dbValues.limit ?? 50)))),
           withCount: def.dbValues !== true && Boolean(def.dbValues.withCount),
