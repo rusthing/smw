@@ -33,6 +33,7 @@ export interface UseCrudStatCardsOptions {
   storageKey: string;
   title: string;
   unit?: string;
+  /** 列模板覆盖，缺省由 `StatCardRow` 按容器宽度自适应（每卡最小 210px）；只有特殊排布才传。 */
   cols?: string;
   buckets: CrudStatBucket[];
   /** 仅作范围收窄、不参与用户筛选的条件（领域 / 组织 / 分组）；分母按它算。 */
@@ -44,7 +45,7 @@ export function useCrudStatCards({
   storageKey,
   title,
   unit = "个",
-  cols = "sm:grid-cols-3",
+  cols,
   buckets,
   scopeQuery,
 }: UseCrudStatCardsOptions) {

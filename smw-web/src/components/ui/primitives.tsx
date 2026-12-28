@@ -894,13 +894,18 @@ function readCollapsed(key: string, fallback: boolean): boolean {
 export function StatCardRow({
   storageKey,
   title = "统计概览",
-  cols = "sm:grid-cols-2 xl:grid-cols-4",
+  cols,
   defaultCollapsed = false,
   children,
 }: {
   /** 持久化键：同一页面唯一，建议沿用表格 pageKey。 */
   storageKey: string;
   title?: string;
+  /**
+   * 列模板覆盖。**默认不要传**：卡片列数由容器实际宽度决定
+   * （`repeat(auto-fit, minmax(210px, 1fr))`），视口再窄也不会因为断点掉档把一行拆成两行，
+   * 容器再宽也不会把卡片压到读不清。只有特殊排布（单行横向滚动、容器查询分档小卡）才显式传。
+   */
   cols?: string;
   defaultCollapsed?: boolean;
   children: ReactNode;
@@ -1024,7 +1029,11 @@ export function StatCardRow({
 
   return (
     <div className="mb-4 flex shrink-0 items-stretch gap-3">
-      <div className={cn("grid min-w-0 flex-1 gap-3", cols)}>{children}</div>
+      {/* 列数跟容器宽度走，不用视口断点：宽度够就一行铺满，压到 210px 以下才折行。
+          视口断点（sm/xl）在窄窗口、浏览器缩放、uiam 桌面小窗里都会凭空掉档，把一行拆成两行。 */}
+      <div className={cn("grid min-w-0 flex-1 gap-3", cols ?? "grid-cols-[repeat(auto-fit,minmax(210px,1fr))]")}>
+        {children}
+      </div>
       <button
         type="button"
         onClick={toggle}
