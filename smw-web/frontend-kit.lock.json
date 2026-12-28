@@ -1,5 +1,5 @@
 {
-  "version": "1.1.55",
+  "version": "1.1.56",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -61,7 +61,7 @@
     "src/components/ui/form.test.tsx": "76277a7d95894ae59438f46dc86723e1251de6308577256b82eb2ab4c5f41da9",
     "src/components/ui/form.tsx": "ed577804a04fc6859e10b1631adc9016e0e6ec36285bf5847c9929fd2c0f1cbd",
     "src/components/ui/overlay.tsx": "2f56e377c3577a67292d99140ab09a068cde812791ae2794faf59bdfdb2fee13",
-    "src/components/ui/primitives.tsx": "ef8e121e20a17eab8603cbfcc5ee27ee9df06a7f5576112f82de2036dd9f5dcd",
+    "src/components/ui/primitives.tsx": "e71b117a154367f27d75e54d778f42ed32a48b44163393ed67da63a8d78eb103",
     "src/components/ui/row-actions-menu.tsx": "87b1392cbd766595e5614758ad1b0eda627a323384d666b8869bcc5c458cd641",
     "src/components/ui/status-tag.test.tsx": "3c28060636641d5db804acb2235ba9cc54fd036f5193c235360d1c51072c849c",
     "src/components/ui/status-tag.tsx": "efd8c285182052d0eeeaf5bef562195cc726a82caaf7b6dfb67757547f059020",

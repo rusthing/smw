@@ -881,6 +881,10 @@ export function StatCard({
  * 刷新 / 重进沿用。卡片本身是否可点过滤由各页通过 StatCard 的 onPress / active 决定。
  */
 const STATS_COLLAPSE_PREFIX = "spec.stats.";
+/** 统计卡行：卡片理想宽度 / 可压到的下限 / 卡片间距（与 gap-3 一致，改一处要同时改另一处）。 */
+const STATS_CARD_IDEAL_PX = 190;
+const STATS_CARD_MIN_PX = 150;
+const STATS_GAP_PX = 12;
 
 function readCollapsed(key: string, fallback: boolean): boolean {
   try {
@@ -1029,11 +1033,20 @@ export function StatCardRow({
     );
   }
 
+  // 列宽口径：按卡片数量等分铺满一行，单卡理想宽度 190px，但容器不够时允许压到 150px 换「不折行」，
+  // 只有单卡真低于 150px（再压就标题截断、分母掉行）才减列折行。min(max(150, 等分宽), 190) 用纯 CSS 表达，
+  // 不引入 JS 测量与首帧抖动。gap 必须与下面的 gap-3(12px) 保持一致。
+  const cardCount = Math.max(1, summary.length);
+  const equalShare = `calc((100% - ${(cardCount - 1) * STATS_GAP_PX}px) / ${cardCount})`;
+  const autoTemplate = `repeat(auto-fit, minmax(min(${STATS_CARD_IDEAL_PX}px, max(${STATS_CARD_MIN_PX}px, ${equalShare})), 1fr))`;
+
   return (
     <div className="mb-4 flex shrink-0 items-stretch gap-3">
-      {/* 列数跟容器宽度走，不用视口断点：宽度够就一行铺满，压到 190px 以下才折行。
-          视口断点（sm/xl）在窄窗口、浏览器缩放、uiam 桌面小窗里都会凭空掉档，把一行拆成两行。 */}
-      <div className={cn("grid min-w-0 flex-1 gap-3", cols ?? "grid-cols-[repeat(auto-fit,minmax(190px,1fr))]")}>
+      {/* 列数跟容器宽度走，不用视口断点：视口断点（sm/xl）在窄窗口、浏览器缩放、uiam 桌面小窗里都会凭空掉档。 */}
+      <div
+        className={cn("grid min-w-0 flex-1 gap-3", cols)}
+        style={cols ? undefined : { gridTemplateColumns: autoTemplate }}
+      >
         {children}
       </div>
       <button
