@@ -73,6 +73,51 @@ export type ColumnValuesLoader = (query: {
   withCount?: boolean;
 }) => Promise<ColumnValuesResult>;
 
+/**
+ * 合并「数据库值筛选」关键字搜索命中的候选值。
+ *
+ * - 基值清单（当前范围前 `limit` 条）里同时按数据库原值与 `options` 展示标签匹配；
+ * - 基值被截断时，当前范围的实际值没有取全，单靠基值会漏掉展示标签命中但不在前 `limit`
+ *   条里的值（例如「人员档案」列的值是人员 ID，按姓名搜「张」时张姓人员的 ID 可能排在 50 条之后）。
+ *   这时用完整的 `options` 标签 / 原值匹配补齐，保证按名称搜得到；
+ * - 基值未截断时，当前范围的值已经全在基值里，不再引入范围外的 `options` 项，避免把库里
+ *   没出现过的值列出来；
+ * - 最后并入服务端按数据库原值 `_value` 命中的结果，按 value 去重；同一值的基值命中带 count 时保留。
+ */
+export function mergeColumnValueSearchMatches(params: {
+  base: { values: ColumnValueOption[]; truncated: boolean } | null;
+  options?: ReadonlyArray<{ value: string; label: string }>;
+  keyword: string;
+  serverValues: ColumnValueOption[];
+}): ColumnValueOption[] {
+  const needle = params.keyword.trim().toLowerCase();
+  if (!needle) return [];
+  const labelOf = new Map<string, string>();
+  for (const option of params.options ?? []) {
+    if (!labelOf.has(option.value)) labelOf.set(option.value, option.label);
+  }
+  const matches = (value: string) =>
+    value.toLowerCase().includes(needle) ||
+    (labelOf.get(value)?.toLowerCase().includes(needle) ?? false);
+  const merged: ColumnValueOption[] = [];
+  const seen = new Set<string>();
+  const push = (item: ColumnValueOption) => {
+    if (seen.has(item.value)) return;
+    seen.add(item.value);
+    merged.push(item);
+  };
+  for (const item of params.base?.values ?? []) {
+    if (matches(item.value)) push(item);
+  }
+  if (params.base?.truncated) {
+    for (const [value, label] of labelOf) {
+      if (matches(value) || label.toLowerCase().includes(needle)) push({ value });
+    }
+  }
+  for (const item of params.serverValues) push(item);
+  return merged;
+}
+
 export interface CrudColumnFilter {
   /** 后端字段名，缺省 `sortKey` → key 转 snake_case。 */
   field?: string;

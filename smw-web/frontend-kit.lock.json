@@ -1,5 +1,5 @@
 {
-  "version": "1.1.56",
+  "version": "1.1.57",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -14,9 +14,9 @@
     "src/components/crud/CrudPage.tsx": "576248da19847fb327e569edc350e5f743f171deabdcbaf30a445f0499cf226d",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "63d9f0560d1d8af301fe401746b9e24e1a49ea62b89d3f8e3e490d538be03789",
-    "src/components/crud/column-filter-panel.tsx": "787016b0ed6aae6d7bbacd8446c7ccb8d5798caec6aa33e83762d575d2f391bd",
-    "src/components/crud/column-filter.test.ts": "2ac4fb63a0b221f2ead9b49de0eb1beb7581f278a8899f256be096219d07b7f5",
-    "src/components/crud/column-filter.ts": "cfc6791759f14b3dbe640681bc73038607d6a36021957500a26197a0a1df03ed",
+    "src/components/crud/column-filter-panel.tsx": "34c4cb371de87fabeaeebb202c5dc47837330111acc130e2eb9262b090c67b4b",
+    "src/components/crud/column-filter.test.ts": "0466c0070b708edf78f873869b8fad24842d44194c493c21e0e175a68045911c",
+    "src/components/crud/column-filter.ts": "c51370de04b092939f3cefba43270c3ef0c78373be3cc7aa839e15a00c15e8f5",
     "src/components/crud/column-sort.test.ts": "dd6c65ed7f1a73502f43b7112b8200f455afe4473da7a347cdc829a7ccfe3a33",
     "src/components/crud/column-sort.ts": "02987fdfd86a88cdfe3daa693bb829299b38f702015840429683e16e4ff1787e",
     "src/components/crud/crud-stats.tsx": "7ef7a9819d18470600cdfcfa8e2fb0a8894180fd06e5b228bbccbd937016ea93",

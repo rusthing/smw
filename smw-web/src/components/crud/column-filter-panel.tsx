@@ -10,6 +10,7 @@ import { Button, Input } from "@/components/ui/primitives";
 import type { DateRangeValue } from "@/lib/date-range";
 import {
   isColumnFilterActive,
+  mergeColumnValueSearchMatches,
   resolveColumnFilter,
 } from "./column-filter";
 import type {
@@ -436,9 +437,11 @@ function DbValuesBody({
     for (const option of resolved.options ?? []) map.set(option.value, option.label);
     return map;
   }, [resolved.options]);
-  // 搜索时要同时按「展示标签」匹配当前已加载的基值清单，但不必因此重拉基值。
-  const labelMapRef = useRef(labelMap);
-  labelMapRef.current = labelMap;
+  const options = resolved.options;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  // 选项映射异步到达（或替换）时重算标签命中；数量不变的重渲染不触发重复请求。
+  const optionsCount = options?.length ?? 0;
 
   const [base, setBase] = useState<{
     values: { value: string; count?: number }[];
@@ -495,13 +498,8 @@ function DbValuesBody({
       return;
     }
     // 服务端 `_value` 只能匹配数据库原值；映射了展示标签的列（人员姓名、操作类型名）
-    // 还要在已加载的基值里按标签匹配，把命中的项与服务端原值命中合并去重。
-    const needle = debounced.toLowerCase();
-    const map = labelMapRef.current;
-    const local = (base?.values ?? []).filter((item) => {
-      const label = map.get(item.value);
-      return (label ? label.toLowerCase().includes(needle) : false) || item.value.toLowerCase().includes(needle);
-    });
+    // 由 mergeColumnValueSearchMatches 在基值 + 截断时的完整 options 里按标签匹配，
+    // 再与服务端原值命中合并去重。
     let cancelled = false;
     setState((prev) => ({ ...prev, loading: true, error: undefined }));
     void loaderRef
@@ -509,9 +507,14 @@ function DbValuesBody({
       .then((result) => {
         if (cancelled) return;
         const serverValues = result.values ?? [];
-        const serverKeys = new Set(serverValues.map((item) => item.value));
+        const values = mergeColumnValueSearchMatches({
+          base,
+          options: optionsRef.current,
+          keyword: debounced,
+          serverValues,
+        });
         setState({
-          values: [...local.filter((item) => !serverKeys.has(item.value)), ...serverValues],
+          values,
           hasEmpty: Boolean(result.hasEmpty || base?.hasEmpty),
           truncated: Boolean(result.truncated),
           loading: false,
@@ -525,7 +528,7 @@ function DbValuesBody({
     return () => {
       cancelled = true;
     };
-  }, [resolved.field, limit, withCount, debounced, reload, base]);
+  }, [resolved.field, limit, withCount, debounced, reload, base, optionsCount]);
 
   const setSelected = (next: string[]) => {
     onChange(next.length ? { kind: valueKind, values: next } : undefined);

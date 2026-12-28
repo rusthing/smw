@@ -7,6 +7,7 @@ import {
   filterRowsByColumnFilters,
   isColumnFilterActive,
   matchColumnFilter,
+  mergeColumnValueSearchMatches,
   resolveColumnFilter,
 } from "./column-filter";
 import type { ColumnFilterableColumn, ColumnFilterValues } from "./column-filter";
@@ -683,5 +684,66 @@ describe("列筛选：数据库值筛选（dbValues）", () => {
         codeTypeId: { kind: "values", values: ["1"] },
       }).map((row) => row.id),
     ).toEqual(["1"]);
+  });
+
+  it("关键字搜索：基值截断时用完整 options 标签补齐，避免按姓名搜不到排在 50 条后的值", () => {
+    const options = [
+      { value: "1001", label: "张爱如" },
+      { value: "1002", label: "李四" },
+      { value: "1003", label: "张丙秀" },
+      { value: "1004", label: "张柏子" },
+    ];
+    const merged = mergeColumnValueSearchMatches({
+      // 当前范围前 50 条数据库值（人员 ID）里没有张姓人员
+      base: { values: [{ value: "9001" }, { value: "9002" }], truncated: true },
+      options,
+      keyword: "张",
+      serverValues: [],
+    });
+    expect(merged).toEqual([
+      { value: "1001" },
+      { value: "1003" },
+      { value: "1004" },
+    ]);
+  });
+
+  it("关键字搜索：基值未截断时只认当前范围实际出现过的值，不把范围外 options 列出来", () => {
+    const options = [
+      { value: "1001", label: "张爱如" },
+      { value: "1003", label: "张丙秀" },
+    ];
+    expect(
+      mergeColumnValueSearchMatches({
+        base: { values: [{ value: "1001", count: 2 }, { value: "9001" }], truncated: false },
+        options,
+        keyword: "张",
+        serverValues: [],
+      }),
+    ).toEqual([{ value: "1001", count: 2 }]);
+  });
+
+  it("关键字搜索：合并基值原值 / 标签命中与服务端 _value 原始值命中并去重，保留基值计数", () => {
+    const options = [
+      { value: "1001", label: "张爱如" },
+      { value: "1003", label: "张丙秀" },
+      { value: "2001", label: "Alice Zhang" },
+    ];
+    expect(
+      mergeColumnValueSearchMatches({
+        base: {
+          values: [
+            { value: "1001", count: 5 },
+            { value: "1003", count: 1 },
+          ],
+          truncated: true,
+        },
+        options,
+        keyword: "张",
+        serverValues: [
+          { value: "1001", count: 99 },
+          { value: "9998" },
+        ],
+      }),
+    ).toEqual([{ value: "1001", count: 5 }, { value: "1003", count: 1 }, { value: "9998" }]);
   });
 });
