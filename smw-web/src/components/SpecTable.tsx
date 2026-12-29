@@ -324,6 +324,23 @@ const PIN_MIN_CONTENT_WIDTH = 48;
 export function shouldCompactPins(leftWidth: number, rightWidth: number, availableWidth: number): boolean {
   return leftWidth + rightWidth + PIN_MIN_CONTENT_WIDTH > availableWidth;
 }
+/**
+ * 放不下左右两组时的让位顺序（规范 6c）：
+ * `none` 两组都钉；`right` 右固定组让位、**行身份（首列 + 序号）继续钉**；
+ * `left` 左组太宽时反过来只保留右组（操作/开关）；`both` 连一组都放不下才整体放弃。
+ *
+ * 以前只有「全钉 / 全不钉」两档：操作列宽的页面（角色管理 授权/菜单/应用范围 + 编辑/删除
+ * 五颗按钮）在 1152px 视口下 `222 + 397 + 48 > 606`，整张表的固定列一起失效，用户看到
+ * 的就是「列跟着横向滚动跑掉」。行身份列绝对不能跟着跑，所以先让右组，再让左组。
+ */
+export type PinSides = "none" | "right" | "left" | "both";
+export function pinnedSides(leftWidth: number, rightWidth: number, availableWidth: number): PinSides {
+  if (!shouldCompactPins(leftWidth, rightWidth, availableWidth)) return "none";
+  const fits = (width: number) => width + PIN_MIN_CONTENT_WIDTH <= availableWidth;
+  if (fits(leftWidth)) return "right";
+  if (fits(rightWidth)) return "left";
+  return "both";
+}
 
 /**
  * 工具条下拉面板的定位（规范 4）：走 Portal 贴着触发按钮右对齐，
@@ -982,7 +999,11 @@ export function SpecTable<T extends object>({
       );
       const leftWidth = pinnedWidth("thead th.spec-sticky-left");
       const rightWidth = pinnedWidth("thead th.spec-sticky-right");
-      scroll.toggleAttribute("data-compact-pins", shouldCompactPins(leftWidth, rightWidth, scroll.clientWidth));
+      // 让位分档：宽度只放得下一组时，右固定组（操作/开关）先让位，行身份列继续钉。
+      const sides = pinnedSides(leftWidth, rightWidth, scroll.clientWidth);
+      scroll.toggleAttribute("data-compact-pins", sides === "both");
+      scroll.toggleAttribute("data-compact-right", sides === "right");
+      scroll.toggleAttribute("data-compact-left", sides === "left");
     };
     sync();
     setViewportW(scroll.clientWidth);

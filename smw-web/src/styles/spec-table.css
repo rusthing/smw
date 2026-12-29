@@ -126,3 +126,23 @@ thead .spec-sticky-right {
   z-index: 40;
   background: var(--color-sunken);
 }
+/*
+ * 分档让位：宽度只够一组时先让右固定组（操作/开关），行身份（首列/序号）继续钉；
+ * 左组自己就超宽时才反过来只留右组。两个属性各自只归零自己那一侧。
+ */
+.spec-scroll[data-compact-right] .spec-table .spec-sticky-right {
+  right: auto !important;
+  box-shadow: none;
+}
+.spec-scroll[data-compact-right] .spec-table thead .spec-sticky-right {
+  z-index: 40;
+  background: var(--color-sunken);
+}
+.spec-scroll[data-compact-left] .spec-table .spec-sticky-left {
+  left: auto !important;
+  box-shadow: none;
+}
+.spec-scroll[data-compact-left] .spec-table thead .spec-sticky-left {
+  z-index: 40;
+  background: var(--color-sunken);
+}

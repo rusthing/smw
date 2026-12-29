@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SpecTable, nextSpecSorts, pickResidualTargets, shouldCompactPins } from "./SpecTable";
+import { SpecTable, nextSpecSorts, pickResidualTargets, pinnedSides, shouldCompactPins } from "./SpecTable";
 import type { SpecColumn } from "./SpecTable";
 
 afterEach(() => {
@@ -173,6 +173,26 @@ describe("shouldCompactPins", () => {
     expect(shouldCompactPins(100, 80, 228)).toBe(false);
     expect(shouldCompactPins(250, 232, 554)).toBe(false);
     expect(shouldCompactPins(56, 170, 1118)).toBe(false);
+  });
+});
+
+describe("pinnedSides 分档让位", () => {
+  it("两组都放得下就都钉", () => {
+    expect(pinnedSides(222, 268, 606)).toBe("none");
+    expect(pinnedSides(222, 268, 538)).toBe("none");
+  });
+
+  it("只放得下左组时右固定组让位，行身份列继续钉（角色管理 1152 视口的旧全关场景）", () => {
+    expect(pinnedSides(222, 397, 606)).toBe("right");
+    expect(pinnedSides(278, 397, 606)).toBe("right");
+  });
+
+  it("左组自己就超宽时反过来只留右组", () => {
+    expect(pinnedSides(600, 200, 400)).toBe("left");
+  });
+
+  it("连一组都放不下才整体放弃钉列", () => {
+    expect(pinnedSides(400, 380, 400)).toBe("both");
   });
 });
 

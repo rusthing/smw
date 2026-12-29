@@ -1,5 +1,5 @@
 {
-  "version": "1.1.59",
+  "version": "1.1.60",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -10,7 +10,7 @@
     "src/auth/RequireAuth.tsx": "e3a77183b19453f2a4f4fed142523fc199df58a1ebdfdfe6978f278e40510983",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
-    "src/components/SpecTable.tsx": "86dc7e693d7c9a5475506d3c4fada445ef6e474b816c6bc876e19c62450ba45b",
+    "src/components/SpecTable.tsx": "ab4147fe2c70d2f5731345418f78163e962dafaebfec4702631732c36f6c3b53",
     "src/components/crud/CrudPage.tsx": "3e92e89186168df2be3d413a30380a8608ea5340cbada03a69656880a7552839",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "63d9f0560d1d8af301fe401746b9e24e1a49ea62b89d3f8e3e490d538be03789",
@@ -42,7 +42,7 @@
     "src/components/layout/use-shell-apps.ts": "cd72fcbab67acbe9877df38a4de3b31e79f22f54f38d09e35eeb35bbd91744ab",
     "src/components/picker/ManagedPicker.tsx": "7627f5a20e8e2b57b718fd7cb46227e83990f4f59268c140df0112610da04a03",
     "src/components/spec-column-filter.test.tsx": "b46c96c8a5dc421252d1d4839693327ea8bf0e20e5d93efcb884b98306c104f2",
-    "src/components/spec-table-sort.test.tsx": "4530298dc6ced51f3d90bf016a3a0ff5c36a607b2db81590c2f9f263667dfdd4",
+    "src/components/spec-table-sort.test.tsx": "eaee574135d89f9b229fa4b198eed6c0d6a91a670cd7376810e9161ac2c1d664",
     "src/components/table-types.ts": "7bca62f2f42c907bb27b7b0504948a4070f88f1f4d50b5061623ca2cbffebaf1",
     "src/components/ui/DicStatusTag.tsx": "79c23a306ed102e56601b3eda0c51bb2908187f611ef37f06f6f2ce47955d71c",
     "src/components/ui/JsonEditor.tsx": "bbdc80dbc964a4cdf42b5ec2828e3073738bc7d6a90bfd414695354bb66b3eaa",
@@ -124,7 +124,7 @@
     "src/login/kit.css": "e9e625bc216e09b1f27021f4977d484b4c820256e375090e84267b795ae5d3ab",
     "src/pages/NotFoundPage.tsx": "cf2a23cf9317c83807abbdc554b8f169df7780a2ea3c56785350623e46cf84da",
     "src/pages/ProfilePage.tsx": "91f5312c522c4b66081f258cb4eb0c5ad2c0119608b1377a1c6dc93841bf9f9b",
-    "src/styles/spec-table.css": "2a76fff4e1baee55ed29b82dccced0b1d3cd0805cf1db6a1b5fa8051e5365eb3",
+    "src/styles/spec-table.css": "f88b5007b6e596ea2a7daba7a51d11e06d0fce116e271e12d1847aa45ecf2cfc",
     "vite-plugin-scope-utilities.d.mts": "006d5d79e44298c82a6fa2df3511e49da57fb091b852062d25bbe988c5174b55",
     "vite-plugin-scope-utilities.mjs": "37c8322683b03ee02ef1c3bb1a8ed2c71414ac7b8eec8c299cd6a44b388d58a5",
     "src/lib/keyword.ts": "d7edfb88e7e49c6c4c321c38e6e9bd3401143000db78cc20013af267f1307a41",
