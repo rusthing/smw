@@ -883,7 +883,7 @@ export function StatCard({
 const STATS_COLLAPSE_PREFIX = "spec.stats.";
 /** 统计卡行：卡片理想宽度 / 可压到的下限 / 卡片间距（与 gap-3 一致，改一处要同时改另一处）。 */
 const STATS_CARD_IDEAL_PX = 190;
-const STATS_CARD_MIN_PX = 150;
+const STATS_CARD_MIN_PX = 140;
 const STATS_GAP_PX = 12;
 
 function readCollapsed(key: string, fallback: boolean): boolean {
@@ -1033,8 +1033,8 @@ export function StatCardRow({
     );
   }
 
-  // 列宽口径：按卡片数量等分铺满一行，单卡理想宽度 190px，但容器不够时允许压到 150px 换「不折行」，
-  // 只有单卡真低于 150px（再压就标题截断、分母掉行）才减列折行。min(max(150, 等分宽), 190) 用纯 CSS 表达，
+  // 列宽口径：按卡片数量等分铺满一行，单卡理想宽度 190px，但容器不够时允许压到 140px 换「不折行」，
+  // 只有单卡真低于 140px（再压就标题截断、分母掉行）才减列折行。min(max(140, 等分宽), 190) 用纯 CSS 表达，
   // 不引入 JS 测量与首帧抖动。gap 必须与下面的 gap-3(12px) 保持一致。
   const cardCount = Math.max(1, summary.length);
   const equalShare = `calc((100% - ${(cardCount - 1) * STATS_GAP_PX}px) / ${cardCount})`;
