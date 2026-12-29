@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { formatKeywordQuery } from "@/lib/keyword";
 import { useAuth } from "@/auth/AuthContext";
 import { ExportMenu } from "./export-menu";
+import { ImportMenu } from "./import-menu";
+import type { ListImportConfig } from "@/lib/list-import";
 import type { ExportFormat } from "./export-menu";
 import type { TableRowSelection } from "@/components/table-types";
 import { SpecTable } from "@/components/SpecTable";
@@ -285,6 +287,12 @@ interface CrudPageProps<T extends { id: string }> {
   onScopeChange?: (query: PageQuery) => void;
   /** 审计日志导出端点（如 `/adm/op-log/export`）；传入且当前账号有导出权限时工具栏出现「导出」。 */
   exportEndpoint?: string;
+  /**
+   * 列表导入：传了且当前账号能新建时，工具栏「导出」右侧出现导入图标下拉
+   * （下载导入模板 / 导入数据…），导入走 adm 代理经 IEH 逐行调用新增接口。
+   * 一般用 `listImportConfig({ prefix, title, columns })` 生成；只读列表不传。
+   */
+  importConfig?: ListImportConfig | null;
   /** 多选与批量操作配置；不传则不显示勾选列。 */
   selection?: CrudSelection<T>;
   /** 表格与分页之下的详情/联动区域；不影响其他页面布局。 */
@@ -479,6 +487,7 @@ export function CrudPage<T extends { id: string }>({
   onStatFiltersChange,
   onScopeChange,
   exportEndpoint,
+  importConfig = null,
   selection,
   footerPanel,
   createDefaults,
@@ -1274,7 +1283,10 @@ export function CrudPage<T extends { id: string }>({
     .map((id) => selectedRowsRef.current.get(id))
     .filter((row): row is T => Boolean(row));
   const hasSelectionBar = Boolean(selection) && selectedKeys.length > 0;
-  const toolbarRight = canExport || hasSelectionBar ? (
+  // 没有新建权限就不给导入入口；真正的权限仍由 adm 在发起时按新增接口的 URN 再判一次。
+  const activeImport = canCreate ? importConfig : null;
+  const canImport = Boolean(activeImport && activeImport.columns.length > 0);
+  const toolbarRight = canExport || canImport || hasSelectionBar ? (
     <div className="mr-1 flex min-w-0 flex-wrap items-center gap-1.5">
       {hasSelectionBar && selection ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[12px] text-accent-strong">
@@ -1294,6 +1306,9 @@ export function CrudPage<T extends { id: string }>({
       ) : null}
       {canExport && exportEndpoint ? (
         <ExportMenu onExport={(format) => void handleExport(format)} exporting={exporting} />
+      ) : null}
+      {canImport && activeImport ? (
+        <ImportMenu config={activeImport} onImported={() => void refreshTable()} />
       ) : null}
     </div>
   ) : undefined;

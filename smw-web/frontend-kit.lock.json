@@ -1,5 +1,5 @@
 {
-  "version": "1.1.63",
+  "version": "1.1.64",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -10,8 +10,8 @@
     "src/auth/RequireAuth.tsx": "e3a77183b19453f2a4f4fed142523fc199df58a1ebdfdfe6978f278e40510983",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
-    "src/components/SpecTable.tsx": "ae4d96893849397b780351c31f95853f9394a56e0888dbf64524486de4f63df8",
-    "src/components/crud/CrudPage.tsx": "3e92e89186168df2be3d413a30380a8608ea5340cbada03a69656880a7552839",
+    "src/components/SpecTable.tsx": "7d750537b4e9c512774aa7d93e6ae422f161772fb792ecb7ef9ab7f3fd9def55",
+    "src/components/crud/CrudPage.tsx": "554cdf5939bc9757d9805fbc81a2bde8b1d00e4c2dca3c0a9ea28e4eed258d0d",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "63d9f0560d1d8af301fe401746b9e24e1a49ea62b89d3f8e3e490d538be03789",
     "src/components/crud/column-filter-panel.tsx": "34c4cb371de87fabeaeebb202c5dc47837330111acc130e2eb9262b090c67b4b",
@@ -21,6 +21,7 @@
     "src/components/crud/column-sort.ts": "02987fdfd86a88cdfe3daa693bb829299b38f702015840429683e16e4ff1787e",
     "src/components/crud/crud-stats.tsx": "7ef7a9819d18470600cdfcfa8e2fb0a8894180fd06e5b228bbccbd937016ea93",
     "src/components/crud/export-menu.tsx": "b132fd03214bdbe62f95ecf4bc99a7318254cd9b194ae4396d274e45c39df2c2",
+    "src/components/crud/import-menu.tsx": "c872933d25b6aa907269f4fb1550351be19700da1c8c6b9284a0e11f8557e1ea",
     "src/components/crud/fields.test.ts": "ee85f97ffdb036824aa41f388cc944de9a3d0c991afef95a59020ce832560c42",
     "src/components/crud/fields.ts": "14f7433b6d696a9c2d3af81cb3c213081e2f3c88d649063519efd5f7eb98d0d1",
     "src/components/crud/filters.test.ts": "3832b10017a0aec66e983d55a5a3c955b69f54a3ba8fb0d1b5f1bd7d36aa5fcf",
@@ -92,6 +93,7 @@
     "src/lib/active.ts": "f35bff8cb8e145e76bdbc11ec57bd51a2318d9dc150fc6f122701c6cac1848ec",
     "src/lib/http.ts": "bc872e362a0cedf625d1ae3c9f2eef43868a2ad7d8e2b091044b7e3a8d2dd2e9",
     "src/lib/list-export.ts": "cadb8b7005f082a4b4b043a7644aaccf2a65a66c6a0d35d391580e3c7ccec708",
+    "src/lib/list-import.ts": "5585ae550c92cf2233b7d7ab33a8dc31456ad81961bef065bd2fef25a83a0208",
     "src/lib/list-meta.ts": "7b5b7ea53cd35f1ca92c6e95c91c318e0709a80c521119ddd9e187d38fd6cd2d",
     "src/lib/json.test.ts": "ed6e5c782cd51b3e603fb5d501d0eef415b3755765a868e8d99a8579826de0b0",
     "src/lib/json.ts": "539421710f5150b199df8e80b9b2fcebd6792c4c1a353a076b0168e585fb4a1f",

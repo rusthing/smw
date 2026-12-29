@@ -48,6 +48,8 @@ import { AlignJustify, Check, ChevronDown, ChevronRight, Columns3, List, Maximiz
 import { Button, EmptyState, LoadingBlock } from "@/components/ui/primitives";
 import { overlayPortalTarget, useToastOptional } from "@/components/ui/overlay";
 import { ExportMenu } from "@/components/crud/export-menu";
+import { ImportMenu } from "@/components/crud/import-menu";
+import type { ListImportConfig } from "@/lib/list-import";
 import { listMetaForRows, listQuerySignature } from "@/lib/list-meta";
 import {
   MAX_LIST_EXPORT_ROWS,
@@ -303,6 +305,12 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
    */
   autoExport?: boolean;
   /**
+   * 列表导入：传了就在工具栏「导出」右侧出现导入图标下拉（模板下载 / 导入数据…）。
+   * 列声明对齐该列表的新增接口字段，导入时经 adm 代理走 IEH 逐行调用新增接口；
+   * 只读 / 审计列表不传。
+   */
+  importConfig?: ListImportConfig | null;
+  /**
    * 自动多选：默认开启。带分页的数据表自动出现多选列与「导出所选」批量条；
    * 已选按 rowKey 跨页保留（翻页 / 改排序都不清空，筛选口径变化才清空），
    * 页面显式传 rowSelection 时由页面接管，不再叠加自动多选。
@@ -426,7 +434,7 @@ export function SpecTable<T extends object>({
   rowSelection, onRow, expandable, rowClassName, className, style,
   columnFilters = {}, onColumnFiltersChange, loadColumnValues,
   prefs, onPrefsChange, onSavePrefs, onResetPrefs, rowDrag,
-  autoExport = true, autoSelect = true,
+  autoExport = true, autoSelect = true, importConfig = null,
 }: SpecTableProps<T>) {
   const toast = useToastOptional();
   const [autoSelectedKeys, setAutoSelectedKeys] = useState<string[]>([]);
@@ -724,6 +732,7 @@ export function SpecTable<T extends object>({
       },
     }));
   const autoExportAvailable = autoExport && Boolean(listMeta) && autoExportColumns.length > 0;
+  const importAvailable = Boolean(importConfig && importConfig.columns.length > 0);
   const autoSelectedRows = autoSelectionActive
     ? autoSelectedKeys
         .map((id) => autoRowsRef.current.get(id) ?? dataSource.find((record) => keyOf(record, rowKey) === id))
@@ -757,7 +766,7 @@ export function SpecTable<T extends object>({
       setAutoExporting(null);
     }
   };
-  const autoToolbar = autoSelectionActive && autoSelectedKeys.length > 0 || autoExportAvailable ? (
+  const autoToolbar = autoSelectionActive && autoSelectedKeys.length > 0 || autoExportAvailable || importAvailable ? (
     <div className="mr-1 flex min-w-0 flex-wrap items-center gap-1.5">
       {autoSelectionActive && autoSelectedKeys.length > 0 ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[12px] text-accent-strong">
@@ -780,6 +789,9 @@ export function SpecTable<T extends object>({
       ) : null}
       {autoExportAvailable ? (
         <ExportMenu onExport={(format) => void handleAutoExport(format)} exporting={autoExporting} />
+      ) : null}
+      {importAvailable && importConfig ? (
+        <ImportMenu config={importConfig} onImported={() => onReload?.()} />
       ) : null}
     </div>
   ) : undefined;
