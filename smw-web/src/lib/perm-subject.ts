@@ -40,8 +40,6 @@ export const PERM_SUBJECTS: PermSubjectOption[] = [
   { value: "应用", label: "应用", section: "系统配置" },
   { value: "操作类型", label: "操作类型", section: "系统配置" },
   { value: "选项", label: "选项", section: "系统配置" },
-  { value: "首页配置", label: "首页配置", section: "系统配置" },
-  { value: "widget 数据", label: "widget 数据", section: "系统配置" },
   { value: "登录日志", label: "登录日志", section: "审计日志" },
   { value: "操作日志", label: "操作日志", section: "审计日志" },
   { value: "锁定日志", label: "锁定日志", section: "审计日志" },

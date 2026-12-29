@@ -62,7 +62,7 @@ export interface AdmRoleScopeContract {
   scopeType: string;
 }
 
-/** `GET /adm/auth/me`；dashboard 仅 adm 首页消费，其他端不需要知道其内部结构。 */
+/** `GET /adm/auth/me`：当前账号 + 角色 + 权限点 + 可见菜单 + 数据范围。 */
 export interface AdmMeContract {
   user: AdmAccountUser;
   roles: AdmAccountRole[];
@@ -70,18 +70,16 @@ export interface AdmMeContract {
   menus: AdmMenuContract[];
   permUrns: string[];
   scopes: AdmRoleScopeContract[];
-  dashboard?: unknown;
 }
 
 /** 前端鉴权视图，缓存按 userId 隔离。 */
-export interface Authz<TDashboard = unknown> {
+export interface Authz {
   userId: string;
   roles: AdmAccountRole[];
   perms: AdmAccountPerm[];
   menus: AdmMenuContract[];
   permUrns: string[];
   scopes: AdmRoleScopeContract[];
-  dashboard?: TDashboard;
   loadedAt: string;
   /** 演示模式等临时兜底数据：只保存在内存，不写入真实 authz 缓存。 */
   ephemeral?: boolean;

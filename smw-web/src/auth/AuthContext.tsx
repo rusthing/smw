@@ -52,7 +52,6 @@ async function loadAuthz(expectedUserId: string): Promise<SharedAuthz> {
     menus: me.menus ?? [],
     permUrns: me.permUrns ?? [],
     scopes: me.scopes ?? [],
-    dashboard: me.dashboard,
     loadedAt: String(Date.now()),
   };
 }
