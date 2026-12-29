@@ -9,10 +9,12 @@ export type ExportFormat = "csv" | "xlsx";
 /**
  * 列表工具栏的「导出」紧凑下拉：当前筛选结果导出 CSV / Excel。
  *
- * 按钮固定显示在工具区，正在导出时禁用并转圈，避免重复触发；菜单用 portal
- * 贴在按钮下方（靠近底部时上翻），不被表格滚动容器裁切。键盘可达：打开后
- * 自动聚焦首个菜单项，↑↓ / Home / End 在项间移动，Esc / Tab 关闭并把焦点
- * 还给触发按钮（菜单挂在 body 末尾，不管理焦点会让 Tab 穿过整页）。
+ * 触发按钮与刷新 / 密度 / 列设置 / 全屏同款：**只显示图标 + 下拉箭头，不带文字**
+ * （文字只进 `aria-label` 与 `title`，菜单项里再写清格式）。固定显示在工具区，
+ * 正在导出时禁用并转圈，避免重复触发；菜单用 portal 贴在按钮下方（靠近底部时
+ * 上翻），不被表格滚动容器裁切。键盘可达：打开后自动聚焦首个菜单项，
+ * ↑↓ / Home / End 在项间移动，Esc / Tab 关闭并把焦点还给触发按钮
+ * （菜单挂在 body 末尾，不管理焦点会让 Tab 穿过整页）。
  */
 export function ExportMenu({
   onExport,
@@ -114,15 +116,14 @@ export function ExportMenu({
         disabled={busy}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          "inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] text-ink-soft transition-colors",
-          "hover:bg-sunken hover:text-ink disabled:cursor-wait disabled:opacity-60",
+          "inline-flex h-7 select-none items-center gap-0.5 rounded-md border border-transparent px-1 text-ink-soft transition-colors",
+          "hover:bg-sunken disabled:cursor-wait disabled:opacity-60",
           open && "bg-sunken text-ink",
         )}
-        title={busy ? "正在导出当前筛选结果" : "导出当前筛选结果"}
+        title={busy ? "正在导出当前筛选结果" : label}
       >
-        {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-        <span>{busy ? "导出中" : label}</span>
-        <ChevronDown size={12} className="opacity-70" aria-hidden />
+        {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+        <ChevronDown size={10} className="opacity-55" aria-hidden />
       </button>
       {open &&
         createPortal(
