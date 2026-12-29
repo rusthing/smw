@@ -55,6 +55,12 @@
   display: block;
   margin: 0 auto;
 }
+/* 序号列：普通单元格左右各 10px 内边距对两位数字是纯空白，收到 6px；
+   表头「序号」约 23px + 12 = 35，配合 40px 列宽刚好不截断。 */
+.spec-seq-cell {
+  padding-left: 6px;
+  padding-right: 6px;
+}
 .spec-sticky-left,
 .spec-sticky-right {
   position: sticky;

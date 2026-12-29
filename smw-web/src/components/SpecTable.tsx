@@ -77,7 +77,11 @@ import type { PageQuery } from "@/lib/api-types";
 import { cn } from "@/lib/utils";
 import "@/styles/spec-table.css";
 
-const SEQ_WIDTH = 56;
+/**
+ * 序号列宽：表头「序号」11.5px 约 23px，加 `.spec-seq-cell` 左右各 6px 内边距正好 35px；
+ * 三位数（每页 ≤100 行）tabular-nums 约 22px，40 留 5px 余量。再窄表头就会被截。
+ */
+const SEQ_WIDTH = 40;
 /** 多选列：只给复选框留必要宽度，表头与数据行都紧贴内容居中（见 .spec-select-cell）。 */
 const SELECT_WIDTH = 32;
 const EXPAND_WIDTH = 34;
@@ -674,7 +678,7 @@ export function SpecTable<T extends object>({
 
   /**
    * 余量归弹性列（规范 §2.2）：列宽全写成像素、总和又小于容器时，`table-layout: fixed`
-   * 会把多出来的那几十像素**按比例摊给每一列**——序号列于是从 56 变成 65，字典列从
+   * 会把多出来的那几十像素**按比例摊给每一列**——序号列于是从 40 变成 48，字典列从
    * 67 变成 90，看上去就是「列宽不受控」。这里把余量只补给没有声明宽度的弹性列
    * （都被钉住或都写了宽度时给第一个非固定列），结构列与序号列保持自己的像素宽。
    */
@@ -1233,7 +1237,7 @@ export function SpecTable<T extends object>({
 
       <div ref={scrollRef} className="spec-scroll min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-surface [container-type:inline-size]">
         {/* minWidth 只是「横向至少要有多宽」的下限，不能大于列宽之和：
-            否则表格被撑到 minWidth，差额又会被按比例摊给每一列，序号列就不再是 56。
+            否则表格被撑到 minWidth，差额又会被按比例摊给每一列，序号列就不再是 40。
             空态行靠 100cqw 的粘性容器对齐到滚动视口宽度，不按整张宽表居中。 */}
         <table
           className="spec-table border-separate border-spacing-0 table-fixed"
@@ -1282,7 +1286,7 @@ export function SpecTable<T extends object>({
                   {rowDrag.label ?? "序号"}
                 </th>
               )}
-              {seq && <th className="spec-th spec-sticky-left text-right" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0), width: SEQ_WIDTH }}>序号</th>}
+              {seq && <th className="spec-th spec-seq-cell spec-sticky-left text-right" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0), width: SEQ_WIDTH }}>序号</th>}
               {showExpandColumn && <th className="spec-th spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} />}
               {visible.map(({ column, key, sortField, sortFieldList, width }, index) => {
                 const activeSort = sortField ? activeSorts.find((item) => item.field === sortField) : undefined;
@@ -1433,7 +1437,7 @@ export function SpecTable<T extends object>({
                       {rowDrag.render(record, rowIndex)}
                     </td>
                   )}
-                  {seq && <td className="spec-td tnum text-right text-muted spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) }}>{rowIndex + 1}</td>}
+                  {seq && <td className="spec-td spec-seq-cell tnum text-right text-muted spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) }}>{rowIndex + 1}</td>}
                   {showExpandColumn && expandable && (
                     <td className="spec-td spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }}>
                       {hasChildren ? (

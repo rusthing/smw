@@ -1911,7 +1911,7 @@ export function CrudPage<T extends { id: string }>({
             rowKey="id"
             loading={query.isLoading}
             refreshing={refreshing || (query.isFetching && !query.isLoading)}
-            rowDrag={showSortColumn ? { render: (row) => renderSortCell(row), width: isTreeTable ? 150 : 112 } : undefined}
+            rowDrag={showSortColumn ? { render: (row) => renderSortCell(row), width: isTreeTable ? 150 : 96 } : undefined}
             onReload={() => void refreshTable()}
             prefs={{
               hidden: tablePrefs.hidden,

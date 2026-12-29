@@ -1236,7 +1236,8 @@ export function ErrorBlock({ error, onRetry, title = "读取失败" }: { error: 
 
 
 /** 序号列宽度：所有列表表格的第一列，跨端一致，第二个左固定列用它做 left 偏移。 */
-export const SEQ_WIDTH = 56;
+/** 序号列宽 40：表头「序号」+ 左右各 6px 内边距 35，三位数 22，见 SpecTable 同名常量。 */
+export const SEQ_WIDTH = 40;
 
 
 
