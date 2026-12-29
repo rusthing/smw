@@ -54,6 +54,9 @@ export function buildImportColumnJson(columns: readonly ListImportColumn[]): str
     target: column.field,
     kind: column.kind ?? 0,
     required: Boolean(column.required),
+    // 可空列空单元格写 NULL：否则文本列会送空串 `""`，目标 DTO 的 Option<u64> 反序列化失败、
+    // 带 @len/@check 的字段（手机号、邮箱等）也会被判不合法；必填列保持默认，空值由 IEH 报必填。
+    ...(column.required ? {} : { emptyAction: 1 }),
   })));
 }
 
