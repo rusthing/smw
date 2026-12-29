@@ -10,7 +10,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -833,40 +833,67 @@ export function StatCard({
     danger: "text-danger",
   }[accent];
   const clickable = typeof onPress === "function";
+  // 卡片根节点本身是容器查询容器（`@container`）：卡片被挤窄时内部自动降一档密度
+  // （内边距 / 图标 / 字号 / 脚注），而不是把卡片行折成两行、第二行只剩一张孤卡。
+  // 148px 与 StatCardRow 的单卡下限 112px 配套，口径见《前端表格统一规范》§4.2.1。
   const cardClass = cn(
-    "flex flex-col justify-between gap-0 rounded-[var(--radius-panel)] border px-4 py-3.5 shadow-[var(--shadow-panel)] text-left",
+    "@container flex flex-col rounded-[var(--radius-panel)] border shadow-[var(--shadow-panel)] text-left",
     active ? "border-accent/60 bg-accent-soft" : "border-line bg-surface",
     clickable && !active && "cursor-pointer hover:border-accent/40 hover:bg-sunken",
     clickable && "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent/50",
     className,
   );
   const iconBadge = icon ? (
-    <span aria-hidden className={cn("flex shrink-0 items-center justify-center [&_svg]:size-10", iconTone)}>
+    <span
+      aria-hidden
+      className={cn(
+        "flex shrink-0 items-center justify-center [&_svg]:size-10 @max-[148px]:[&_svg]:size-6",
+        iconTone,
+      )}
+    >
       {icon}
     </span>
   ) : null;
+  const footerText = typeof footer === "string" || typeof footer === "number" ? String(footer) : undefined;
   const body = (
-    <>
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-1 flex-col justify-between gap-0 px-4 py-3.5 @max-[148px]:px-2.5 @max-[148px]:py-2.5">
+      <div className="flex items-center justify-between gap-3 @max-[148px]:gap-1.5">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[12px] font-medium text-muted">{label}</div>
-          <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-            <span className={cn("tnum shrink-0 text-[27px] leading-none font-semibold tracking-[-0.02em]", valueTone)}>{value}</span>
+          <div className="truncate text-[12px] font-medium text-muted @max-[148px]:text-[11px]">{label}</div>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 @max-[148px]:mt-1">
+            <span
+              className={cn(
+                "tnum shrink-0 text-[27px] leading-none font-semibold tracking-[-0.02em] @max-[148px]:text-[20px]",
+                valueTone,
+              )}
+            >
+              {value}
+            </span>
             {denominator != null ? (
               // 「/ 分母 单位」作为一个 nowrap 整体：卡片被挤窄时整组一起换行，不让斜杠 / 分母 / 单位拆散
               <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-                <span className="tnum text-[14px] font-medium text-muted/60">/ {denominator}</span>
-                {suffix ? <span className="text-[12px] text-muted">{suffix}</span> : null}
+                <span className="tnum text-[14px] font-medium text-muted/60 @max-[148px]:text-[12px]">
+                  / {denominator}
+                </span>
+                {suffix ? <span className="text-[12px] text-muted @max-[148px]:text-[11px]">{suffix}</span> : null}
               </span>
             ) : suffix ? (
-              <span className="whitespace-nowrap text-[12px] text-muted">{suffix}</span>
+              <span className="whitespace-nowrap text-[12px] text-muted @max-[148px]:text-[11px]">{suffix}</span>
             ) : null}
           </div>
         </div>
         {iconBadge}
       </div>
-      {footer ? <div className="mt-3 text-[11px] text-muted">{footer}</div> : null}
-    </>
+      {footer ? (
+        // 紧凑档脚注只留一行（整句挂 title，悬停看全），否则窄卡里三行说明会把整行卡片撑高。
+        <div
+          className="mt-3 text-[11px] text-muted @max-[148px]:mt-1.5 @max-[148px]:line-clamp-1 @max-[148px]:text-[10px]"
+          title={footerText}
+        >
+          {footer}
+        </div>
+      ) : null}
+    </div>
   );
   if (!clickable) return <section className={cardClass}>{body}</section>;
   return (
@@ -881,10 +908,55 @@ export function StatCard({
  * 刷新 / 重进沿用。卡片本身是否可点过滤由各页通过 StatCard 的 onPress / active 决定。
  */
 const STATS_COLLAPSE_PREFIX = "spec.stats.";
-/** 统计卡行：卡片理想宽度 / 可压到的下限 / 卡片间距（与 gap-3 一致，改一处要同时改另一处）。 */
+/**
+ * 统计卡行：单卡理想宽度 / 可压到的下限 / 卡片间距（与 gap-3 一致，改一处要同时改另一处）。
+ * 下限 112px 配套 StatCard 的紧凑档（`@container` 断点 148px）：112px 时标题仍不截断、
+ * 分子 + 后缀不折行、脚注收成一行，再窄就该减列折行。
+ */
 const STATS_CARD_IDEAL_PX = 190;
-const STATS_CARD_MIN_PX = 140;
+const STATS_CARD_MIN_PX = 112;
 const STATS_GAP_PX = 12;
+
+/**
+ * 一行放几张卡：容器宽度 ÷（单卡下限 + 间距），下限到 1、上限到卡片数。
+ * 一行放不下时按「行数均衡」减列——6 张在 646px 里折成 3+3，而不是 `repeat(auto-fit, …)`
+ * 那样把最后一张甩到第二行、右边空一大片。纯 CSS 表达不了这种均衡折行，所以这里要实测宽度。
+ */
+export function statCardColumns(width: number, count: number): number {
+  if (count <= 1) return 1;
+  if (!Number.isFinite(width) || width <= 0) return count;
+  const fit = Math.max(1, Math.floor((width + STATS_GAP_PX) / (STATS_CARD_MIN_PX + STATS_GAP_PX)));
+  if (fit >= count) return count;
+  const rows = Math.ceil(count / fit);
+  return Math.ceil(count / rows);
+}
+
+/**
+ * 统计卡行列数：按容器实测宽度算，返回 0 表示还没测到（用 CSS 模板兜底）。
+ * 在 layout 阶段就测量定稿，首帧即为最终列数、不会看到列数跳变；
+ * 窗口缩放、侧栏收起、uiam 窗口拖动都会经 ResizeObserver 重算。
+ */
+function useStatCardCols(
+  ref: { current: HTMLDivElement | null },
+  count: number,
+  overridden: boolean,
+  collapsed: boolean,
+): number {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (overridden || collapsed) return;
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setWidth(el.getBoundingClientRect().width);
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, overridden, collapsed, count]);
+  if (overridden || collapsed) return 0;
+  return width > 0 ? statCardColumns(width, count) : 0;
+}
 
 function readCollapsed(key: string, fallback: boolean): boolean {
   try {
@@ -906,10 +978,8 @@ export function StatCardRow({
   storageKey: string;
   title?: string;
   /**
-   * 列模板覆盖。**默认不要传**：卡片列数由容器实际宽度决定
-   * （`repeat(auto-fit, minmax(190px, 1fr))`），视口再窄也不会因为断点掉档把一行拆成两行，
-   * 容器再宽也不会把卡片压到读不清。190 是实测出来的下限：内容区 856px 时 4 卡并排（205px/卡）、
-   * 1096px 时 5 卡并排（209px/卡），再大就会在小窗里 4 卡硬塞后被压到 157px、标签截断、分母掉行。
+   * 列模板覆盖。**默认不要传**：卡片列数由容器实测宽度决定（按卡数等分铺满一行，
+   * 单卡下限 112px + 紧凑档，见 §4.2.1），视口再窄也不会因为断点掉档把一行拆成两行。
    * 只有特殊排布（单行横向滚动、容器查询分档小卡）才显式传。
    */
   cols?: string;
@@ -957,6 +1027,11 @@ export function StatCardRow({
 
   const toneOf = (accent: "default" | "success" | "warn" | "danger") =>
     ({ default: "text-ink", success: "text-success", warn: "text-warn", danger: "text-danger" })[accent];
+
+  // 卡片列数由容器实测宽度决定（hooks 必须在收起态的提前 return 之前调用，顺序不能挪）。
+  const cardCount = Math.max(1, summary.length);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const measuredCols = useStatCardCols(gridRef, cardCount, Boolean(cols), collapsed);
 
   const renderSummaryItem = (item: (typeof summary)[number], index: number) => {
     const valueTone = item.active ? "text-accent" : toneOf(item.accent);
@@ -1033,19 +1108,21 @@ export function StatCardRow({
     );
   }
 
-  // 列宽口径：按卡片数量等分铺满一行，单卡理想宽度 190px，但容器不够时允许压到 140px 换「不折行」，
-  // 只有单卡真低于 140px（再压就标题截断、分母掉行）才减列折行。min(max(140, 等分宽), 190) 用纯 CSS 表达，
-  // 不引入 JS 测量与首帧抖动。gap 必须与下面的 gap-3(12px) 保持一致。
-  const cardCount = Math.max(1, summary.length);
+  // 列宽口径：按卡片数量等分铺满一行；一行真放不下时按「行数均衡」折，不再让第二行剩下孤卡。
+  // 单卡下限 112px 是紧凑档（见 StatCard 的 @container 断点 148px）实测出来的：112px 时
+  // 标题 5 个 11px 汉字不截断、分子 + 后缀不折行、脚注压成一行。gap 必须与下面的 gap-3(12px) 一致。
+  // 首帧 / 无 ResizeObserver（jsdom 测试）时退回同口径的纯 CSS 模板，避免卡片列数跳变。
   const equalShare = `calc((100% - ${(cardCount - 1) * STATS_GAP_PX}px) / ${cardCount})`;
   const autoTemplate = `repeat(auto-fit, minmax(min(${STATS_CARD_IDEAL_PX}px, max(${STATS_CARD_MIN_PX}px, ${equalShare})), 1fr))`;
+  const columnTemplate = measuredCols ? `repeat(${measuredCols}, minmax(0, 1fr))` : autoTemplate;
 
   return (
     <div className="mb-4 flex shrink-0 items-stretch gap-3">
       {/* 列数跟容器宽度走，不用视口断点：视口断点（sm/xl）在窄窗口、浏览器缩放、uiam 桌面小窗里都会凭空掉档。 */}
       <div
+        ref={gridRef}
         className={cn("grid min-w-0 flex-1 gap-3", cols)}
-        style={cols ? undefined : { gridTemplateColumns: autoTemplate }}
+        style={cols ? undefined : { gridTemplateColumns: columnTemplate }}
       >
         {children}
       </div>

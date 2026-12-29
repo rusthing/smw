@@ -1,5 +1,5 @@
 {
-  "version": "1.1.64",
+  "version": "1.1.65",
   "master": "adm-rs/adm-web",
   "scopeClassSuffix": "-federated",
   "packageManager": "pnpm@12.14.0",
@@ -89,6 +89,7 @@
     "src/components/ui/form.test.tsx",
     "src/components/ui/form.tsx",
     "src/components/ui/overlay.tsx",
+    "src/components/ui/primitives.test.ts",
     "src/components/ui/primitives.tsx",
     "src/components/ui/row-actions-menu.tsx",
     "src/components/ui/status-tag.test.tsx",
@@ -256,6 +257,7 @@
     "src/components/ui/form.test.tsx",
     "src/components/ui/form.tsx",
     "src/components/ui/overlay.tsx",
+    "src/components/ui/primitives.test.ts",
     "src/components/ui/primitives.tsx",
     "src/components/ui/row-actions-menu.tsx",
     "src/components/ui/tabs.tsx",
