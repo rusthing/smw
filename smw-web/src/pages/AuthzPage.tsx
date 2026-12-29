@@ -23,6 +23,36 @@ import { Modal, useToast } from "@/components/ui/overlay";
 import { SegmentTabs } from "@/components/ui/tabs";
 import { DateTimeInput } from "@/components/ui/date-time-input";
 
+import { listImportConfig } from "@/lib/list-import";
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /smw/authz/app/save`。 */
+const appImportConfig = listImportConfig({
+  prefix: "/smw/authz/app/save",
+  title: "应用授权",
+  columns: [
+    { label: "应用编码", field: "app_code", required: true },
+    { label: "主体", field: "subject", required: true },
+    { label: "授权类型", field: "grant_kind", kind: 1, required: true },
+    { label: "原因", field: "reason", required: true },
+    { label: "到期时间戳（毫秒）", field: "expires_ms", kind: 1 },
+  ],
+});
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /smw/authz/subprocess/save`。 */
+const subprocessImportConfig = listImportConfig({
+  prefix: "/smw/authz/subprocess/save",
+  title: "子流程授权",
+  columns: [
+    { label: "调用者主体", field: "caller_subject", required: true },
+    { label: "来源应用", field: "source_app_code", required: true },
+    { label: "来源流程", field: "source_process_key", required: true },
+    { label: "目标应用", field: "target_app_code", required: true },
+    { label: "目标流程", field: "target_process_key", required: true },
+    { label: "原因", field: "reason", required: true },
+    { label: "到期时间戳（毫秒）", field: "expires_ms", kind: 1 },
+  ],
+});
+
 const PAGE_SIZE = 20;
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -321,6 +351,7 @@ function AppGrantPanel() {
       </div>}
     >
       <SpecTable<AppGrant>
+        importConfig={appImportConfig}
         pageKey="smw-authz-app"
         rowKey="id"
         columns={columns}
@@ -639,6 +670,7 @@ function SubprocessGrantPanel() {
       </div>}
     >
       <SpecTable<SubprocessGrant>
+        importConfig={subprocessImportConfig}
         pageKey="smw-authz-subprocess"
         rowKey="id"
         columns={columns}

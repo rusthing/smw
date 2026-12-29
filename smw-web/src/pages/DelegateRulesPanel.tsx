@@ -22,6 +22,23 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { msToRangeValue, rangeValueToMs } from "@/lib/date-range";
 import { formatMs, MonoText } from "./consoleShared";
 
+import { listImportConfig } from "@/lib/list-import";
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /smw/delegate/save`。 */
+const importConfig = listImportConfig({
+  prefix: "/smw/delegate/save",
+  title: "委托规则",
+  columns: [
+    { label: "委托人ID", field: "delegator_id", required: true },
+    { label: "受委托人ID", field: "delegatee_id", required: true },
+    { label: "应用编码", field: "app_code" },
+    { label: "流程编码", field: "process_key" },
+    { label: "生效开始时间戳（毫秒）", field: "start_ms", kind: 1, required: true },
+    { label: "生效结束时间戳（毫秒）", field: "end_ms", kind: 1, required: true },
+    { label: "原因", field: "reason", required: true },
+  ],
+});
+
 const PAGE_SIZE = 50;
 
 interface CreateValues {
@@ -282,6 +299,7 @@ export default function DelegateRulesPanel({ open, onClose, appCode }: {
         {error && <Hint tone="danger"><p className="font-medium">委托规则加载失败</p><p className="mt-0.5 text-[11.5px] leading-5">{error}</p></Hint>}
         <Panel title={`与我相关的委托（${total}）`}>
           <SpecTable<DelegateRule>
+            importConfig={importConfig}
             pageKey="smw-delegate-rules"
             rowKey="id"
             columns={columns}
