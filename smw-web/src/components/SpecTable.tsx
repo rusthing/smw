@@ -82,6 +82,11 @@ import "@/styles/spec-table.css";
  * 三位数（每页 ≤100 行）tabular-nums 约 22px，40 留 5px 余量。再窄表头就会被截。
  */
 const SEQ_WIDTH = 40;
+/**
+ * 多选列与序号列合并成一格时的宽度：复选框 14 + 间距 4 + 三位数 22 + 左右各 6 内边距 = 52，
+ * 取 56 留 4px（表头是全选 + 「序号」，约 55）。比原来拆成 32 + 40 = 72 省 16px。
+ */
+const LEAD_CELL_WIDTH = 56;
 /** 多选列：只给复选框留必要宽度，表头与数据行都紧贴内容居中（见 .spec-select-cell）。 */
 const SELECT_WIDTH = 32;
 const EXPAND_WIDTH = 34;
@@ -782,10 +787,20 @@ export function SpecTable<T extends object>({
   const selectWidth = effectiveRowSelection ? effectiveRowSelection.columnWidth ?? SELECT_WIDTH : 0;
   const showExpandColumn = Boolean(expandable) && expandable?.showColumn !== false;
   const indentFirstColumn = !expandable || expandable.indentFirstColumn !== false;
-  const structuralWidth = selectWidth
-    + (seq ? SEQ_WIDTH : 0)
-    + (showExpandColumn ? EXPAND_WIDTH : 0)
-    + (rowDrag ? rowDragWidth : 0);
+  /**
+   * 多选列与序号列合并成一格（规范 §4.1.2）：复选框在左、序号数字在右，
+   * 「32 + 40」两个结构列压成一列 56，宽度和观感都是「一列」。
+   * 与行拖拽列并存时不合并——那里的序号是拖拽排序体系的一部分，自成一组。
+   */
+  const mergesLeadCells = Boolean(effectiveRowSelection && seq && !rowDrag);
+  /** 首业务列让位的总宽：合并时只有一格，未合并时是多选列（含序号列）之后。 */
+  const leadTailWidth = mergesLeadCells ? LEAD_CELL_WIDTH : selectWidth + (seq ? SEQ_WIDTH : 0);
+  const structuralWidth = mergesLeadCells
+    ? LEAD_CELL_WIDTH + (showExpandColumn ? EXPAND_WIDTH : 0) + (rowDrag ? rowDragWidth : 0)
+    : selectWidth
+      + (seq ? SEQ_WIDTH : 0)
+      + (showExpandColumn ? EXPAND_WIDTH : 0)
+      + (rowDrag ? rowDragWidth : 0);
   const visibleSum = visible.reduce((sum, item) => sum + item.width, 0);
   const residual = viewportW > 0 ? viewportW - structuralWidth - visibleSum : 0;
   let fixedTableWidth: number | undefined;
@@ -937,18 +952,70 @@ export function SpecTable<T extends object>({
   const selectedOnPage = selectableIds.filter((id) => selected.has(id)).length;
   const allSelected = selectableIds.length > 0 && selectedOnPage === selectableIds.length;
   const someSelected = selectedOnPage > 0 && !allSelected;
+  /** 表头全选：合并格里它与「序号」并排（左勾选、右标题），未合并时独占一格。 */
+  const selectAllCheckbox = effectiveRowSelection?.type === "checkbox" ? (
+    <input
+      type="checkbox"
+      aria-label="全选当前页"
+      title={allSelected ? "取消全选当前页" : "全选当前页"}
+      checked={allSelected}
+      ref={(element) => {
+        if (element) element.indeterminate = someSelected;
+      }}
+      onChange={() => {
+        const next = allSelected
+          ? [...selected].filter((selectedId) => !selectableIds.includes(selectedId))
+          : Array.from(new Set([...selected, ...selectableIds]));
+        const nextRows = rows
+          .filter(({ record }) => next.includes(keyOf(record, rowKey)))
+          .map(({ record }) => record);
+        effectiveRowSelection.onChange?.(next, nextRows);
+      }}
+    />
+  ) : null;
+  /** 行内勾选/单选：结构列与「多选 + 序号」合并格共用同一份，避免两处逻辑漂移。 */
+  const rowSelectInput = (record: T, id: string) => {
+    if (!effectiveRowSelection) return null;
+    const disabled = checkboxDisabled(record);
+    const labelSource = record as Record<string, unknown>;
+    const displayName = ["name", "title", "label", "account", "userName"]
+      .map((field) => labelSource[field])
+      .find((value): value is string => typeof value === "string" && value.trim().length > 0);
+    return (
+      <input
+        type={effectiveRowSelection.type === "checkbox" ? "checkbox" : "radio"}
+        aria-label={`选择${displayName ? ` ${displayName}` : `行 ${id}`}`}
+        checked={selected.has(id)}
+        disabled={disabled}
+        title={disabled ? "该行不允许批量操作" : undefined}
+        onChange={() => {
+          if (disabled) return;
+          const next = effectiveRowSelection.type === "checkbox"
+            ? (selected.has(id) ? [...selected].filter((selectedId) => selectedId !== id) : [...selected, id])
+            : [id];
+          const nextRows = rows
+            .filter(({ record: item }) => next.includes(keyOf(item, rowKey)))
+            .map(({ record: item }) => item);
+          effectiveRowSelection.onChange?.(next, nextRows);
+        }}
+      />
+    );
+  };
   const leftOffsets = useMemo(() => {
     let offset = 0;
-    if (effectiveRowSelection) offset += selectWidth;
+    if (mergesLeadCells) offset += LEAD_CELL_WIDTH;
+    else {
+      if (effectiveRowSelection) offset += selectWidth;
+      if (seq) offset += SEQ_WIDTH;
+    }
     if (rowDrag) offset += rowDragWidth;
-    if (seq) offset += SEQ_WIDTH;
     if (showExpandColumn) offset += EXPAND_WIDTH;
     return visible.map((item) => {
       const left = item.pin === "left" ? offset : undefined;
       if (left !== undefined) offset += item.width;
       return left;
     });
-  }, [visible, seq, effectiveRowSelection, selectWidth, showExpandColumn, rowDrag, rowDragWidth]);
+  }, [visible, seq, effectiveRowSelection, selectWidth, showExpandColumn, rowDrag, rowDragWidth, mergesLeadCells]);
   const rightOffsets = useMemo(() => {
     let offset = 0;
     return [...visible].reverse().map((item) => {
@@ -987,7 +1054,10 @@ export function SpecTable<T extends object>({
       window.removeEventListener("scroll", sync, true);
     };
   }, [columnMenu, densityMenu]);
-  const colCount = visible.length + (seq ? 1 : 0) + (effectiveRowSelection ? 1 : 0) + (showExpandColumn ? 1 : 0) + (rowDrag ? 1 : 0);
+  const colCount = visible.length
+    + (mergesLeadCells ? 1 : (seq ? 1 : 0) + (effectiveRowSelection ? 1 : 0))
+    + (showExpandColumn ? 1 : 0)
+    + (rowDrag ? 1 : 0);
 
   useEffect(() => {
     const scroll = scrollRef.current;
@@ -1270,45 +1340,35 @@ export function SpecTable<T extends object>({
           <colgroup>
             {/* 行拖拽列必须占一个 <col>：漏掉它，colgroup 与表头就整体错位一格，
                 拖「组织」列改到的是「排序」列的宽度。 */}
-            {effectiveRowSelection && <col style={{ width: selectWidth }} />}
+            {mergesLeadCells
+              ? <col style={{ width: LEAD_CELL_WIDTH }} />
+              : (effectiveRowSelection ? <col style={{ width: selectWidth }} /> : null)}
             {rowDrag && <col style={{ width: rowDragWidth }} />}
-            {seq && <col style={{ width: SEQ_WIDTH }} />}
+            {seq && !mergesLeadCells && <col style={{ width: SEQ_WIDTH }} />}
             {showExpandColumn && <col style={{ width: EXPAND_WIDTH }} />}
             {visible.map(({ key, width }) => <col key={key} style={{ width }} />)}
           </colgroup>
           <thead className="spec-head">
             <tr>
-              {effectiveRowSelection && (
-                <th className="spec-th spec-select-cell text-center spec-sticky-left" style={{ left: 0, width: selectWidth }}>
-                  {effectiveRowSelection.type === "checkbox" ? (
-                    <input
-                      type="checkbox"
-                      aria-label="全选当前页"
-                      title={allSelected ? "取消全选当前页" : "全选当前页"}
-                      checked={allSelected}
-                      ref={(element) => {
-                        if (element) element.indeterminate = someSelected;
-                      }}
-                      onChange={() => {
-                        const next = allSelected
-                          ? [...selected].filter((id) => !selectableIds.includes(id))
-                          : Array.from(new Set([...selected, ...selectableIds]));
-                        const nextRows = rows
-                          .filter(({ record }) => next.includes(keyOf(record, rowKey)))
-                          .map(({ record }) => record);
-                        effectiveRowSelection.onChange?.(next, nextRows);
-                      }}
-                    />
-                  ) : null}
+              {mergesLeadCells ? (
+                <th className="spec-th spec-lead-cell spec-sticky-left" style={{ left: 0, width: LEAD_CELL_WIDTH }}>
+                  <span className="spec-lead-inner">
+                    {selectAllCheckbox}
+                    <span className="spec-lead-seq">序号</span>
+                  </span>
                 </th>
-              )}
+              ) : effectiveRowSelection ? (
+                <th className="spec-th spec-select-cell text-center spec-sticky-left" style={{ left: 0, width: selectWidth }}>
+                  {selectAllCheckbox}
+                </th>
+              ) : null}
               {rowDrag && (
                 <th className="spec-th spec-sticky-left text-center" style={{ left: selectWidth, width: rowDragWidth }}>
                   {rowDrag.label ?? "序号"}
                 </th>
               )}
-              {seq && <th className="spec-th spec-seq-cell spec-sticky-left text-right" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0), width: SEQ_WIDTH }}>序号</th>}
-              {showExpandColumn && <th className="spec-th spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }} />}
+              {seq && !mergesLeadCells && <th className="spec-th spec-seq-cell spec-sticky-left text-right" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0), width: SEQ_WIDTH }}>序号</th>}
+              {showExpandColumn && <th className="spec-th spec-sticky-left" style={{ left: leadTailWidth + (rowDrag ? rowDragWidth : 0) }} />}
               {visible.map(({ column, key, sortField, sortFieldList, width }, index) => {
                 const activeSort = sortField ? activeSorts.find((item) => item.field === sortField) : undefined;
                 const active = Boolean(activeSort);
@@ -1404,34 +1464,18 @@ export function SpecTable<T extends object>({
                   style={rowProps?.style}
                   onClick={rowProps?.onClick}
                 >
-                  {effectiveRowSelection && (() => {
-                    const disabled = checkboxDisabled(record);
-                    const labelSource = record as Record<string, unknown>;
-                    const displayName = ["name", "title", "label", "account", "userName"]
-                      .map((field) => labelSource[field])
-                      .find((value): value is string => typeof value === "string" && value.trim().length > 0);
-                    return (
-                      <td className="spec-td spec-select-cell text-center spec-sticky-left" style={{ left: 0, width: selectWidth }} onClick={(event) => event.stopPropagation()}>
-                        <input
-                          type={effectiveRowSelection.type === "checkbox" ? "checkbox" : "radio"}
-                          aria-label={`选择${displayName ? ` ${displayName}` : `行 ${id}`}`}
-                          checked={selected.has(id)}
-                          disabled={disabled}
-                          title={disabled ? "该行不允许批量操作" : undefined}
-                          onChange={() => {
-                            if (disabled) return;
-                            const next = effectiveRowSelection.type === "checkbox"
-                              ? (selected.has(id) ? [...selected].filter((key) => key !== id) : [...selected, id])
-                              : [id];
-                            const nextRows = rows
-                              .filter(({ record: item }) => next.includes(keyOf(item, rowKey)))
-                              .map(({ record: item }) => item);
-                            effectiveRowSelection.onChange?.(next, nextRows);
-                          }}
-                        />
-                      </td>
-                    );
-                  })()}
+                  {mergesLeadCells ? (
+                    <td className="spec-td spec-lead-cell spec-sticky-left" style={{ left: 0, width: LEAD_CELL_WIDTH }} onClick={(event) => event.stopPropagation()}>
+                      <span className="spec-lead-inner">
+                        {rowSelectInput(record, id)}
+                        <span className="tnum text-muted">{rowIndex + 1}</span>
+                      </span>
+                    </td>
+                  ) : effectiveRowSelection ? (
+                    <td className="spec-td spec-select-cell text-center spec-sticky-left" style={{ left: 0, width: selectWidth }} onClick={(event) => event.stopPropagation()}>
+                      {rowSelectInput(record, id)}
+                    </td>
+                  ) : null}
                   {rowDrag && (
                     <td
                       className="spec-td spec-sticky-left whitespace-nowrap"
@@ -1458,9 +1502,9 @@ export function SpecTable<T extends object>({
                       {rowDrag.render(record, rowIndex)}
                     </td>
                   )}
-                  {seq && <td className="spec-td spec-seq-cell tnum text-right text-muted spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) }}>{rowIndex + 1}</td>}
+                  {seq && !mergesLeadCells && <td className="spec-td spec-seq-cell tnum text-right text-muted spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) }}>{rowIndex + 1}</td>}
                   {showExpandColumn && expandable && (
-                    <td className="spec-td spec-sticky-left" style={{ left: selectWidth + (rowDrag ? rowDragWidth : 0) + (seq ? SEQ_WIDTH : 0) }}>
+                    <td className="spec-td spec-sticky-left" style={{ left: leadTailWidth + (rowDrag ? rowDragWidth : 0) }}>
                       {hasChildren ? (
                         <button type="button" aria-label={expandable.expandedRowKeys?.includes(id) ? "收起子级" : "展开子级"} onClick={(event) => { event.stopPropagation(); toggleExpand(record); }}>
                           {expandable.expandedRowKeys?.includes(id) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}

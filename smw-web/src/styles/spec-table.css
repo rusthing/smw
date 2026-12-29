@@ -61,6 +61,30 @@
   padding-left: 6px;
   padding-right: 6px;
 }
+/* 多选 + 序号合并成一列（规范 §4.1.2）：复选框贴左、序号数字贴右，中间不画分隔线。
+   两个结构列 32 + 40 压成一列 56，滚动时也不会出现「勾选框 | 数字」两段空白。 */
+.spec-lead-cell {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.spec-lead-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.spec-lead-cell input {
+  display: block;
+  margin: 0;
+  flex: none;
+}
+.spec-lead-seq {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
 .spec-sticky-left,
 .spec-sticky-right {
   position: sticky;
