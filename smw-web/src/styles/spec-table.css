@@ -170,3 +170,7 @@ thead .spec-sticky-right {
   z-index: 40;
   background: var(--color-sunken);
 }
+
+/* 操作列右对齐（规范 §1 第5条）：表头与单元格统一贴右，flex 内容容器也贴右。 */
+.spec-td.spec-action-cell { text-align: right; }
+.spec-td.spec-action-cell > * { justify-content: flex-end; }

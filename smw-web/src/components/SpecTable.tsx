@@ -695,8 +695,15 @@ export function SpecTable<T extends object>({
   // 结构列（开关列、操作列）始终显示；第一列业务列也不可隐藏（规范 4「至少保留一列」）。
   const structuralKeys = new Set(allColumns.filter(({ column }) => column.hideable === false).map(({ key }) => key));
   const firstBusinessKey = allColumns.find(({ key }) => !structuralKeys.has(key))?.key;
-  const visible = ranked(allColumns.filter(({ key, column }) =>
+  const visibleBase = ranked(allColumns.filter(({ key, column }) =>
     column.hideable === false || key === firstBusinessKey || !hidden.includes(key)));
+  // 右固定组永远贴表格最右：开关列等右固定列紧邻操作列，操作列固定最后一列（规范 §1 第5条）。
+  // 页面声明顺序把更新时间等列夹在启用/操作之间也不影响渲染顺序。
+  const visible = [
+    ...visibleBase.filter((item) => item.pin !== "right"),
+    ...visibleBase.filter((item) => item.pin === "right" && item.key !== actionKey),
+    ...visibleBase.filter((item) => item.pin === "right" && item.key === actionKey),
+  ];
   /**
    * 首列默认左固定（规范 6c）：序号后面那一列跟着横向滚动跑掉是常见事故，所以不依赖
    * 页面写 `fixed`。左右都钉会让中间可滚区域太窄，列数少于 4 时不钉。
@@ -1395,7 +1402,7 @@ export function SpecTable<T extends object>({
                   width,
                   left: leftOffsets[index],
                   right: rightOffsets[index],
-                  textAlign: column.align ?? "left",
+                  textAlign: column.align ?? (key === actionKey ? "right" : "left"),
                 };
                 const sticky = style.left !== undefined ? "spec-sticky-left" : style.right !== undefined ? "spec-sticky-right" : "";
                 return (
@@ -1530,14 +1537,14 @@ export function SpecTable<T extends object>({
                     const style: CSSProperties = {
                       width,
                       left: leftOffsets[index], right: rightOffsets[index],
-                      textAlign: column.align ?? "left",
+                      textAlign: column.align ?? (key === actionKey ? "right" : "left"),
                       paddingLeft: index === 0 && depth && indentFirstColumn ? 10 + depth * 18 : undefined,
                     };
                     const sticky = style.left !== undefined ? "spec-sticky-left" : style.right !== undefined ? "spec-sticky-right" : "";
                     return (
                       <td
                         key={key}
-                        className={cn("spec-td", column.ellipsis && "truncate", sticky)}
+                        className={cn("spec-td", key === actionKey && "spec-action-cell", column.ellipsis && "truncate", sticky)}
                         style={style}
                         title={column.ellipsis ? (value == null ? undefined : String(value)) : undefined}
                       >
