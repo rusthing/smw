@@ -534,6 +534,17 @@ async fn require_definition<C: sea_orm::ConnectionTrait>(
 ///
 /// 条件与 `search_definitions` 同源：应用域 `app_code` 强制等值，其余检索参数走
 /// `SearchParams`；返回该分类列在当前范围内的去重值。
+#[utoipa::path(
+    get,
+    path = "/smw/definition/search/values",
+    params(
+        ("_field" = String, Query, description = "要取值的字段，须为 DTO 标注 @values 的字段"),
+        ("_value" = Option<String>, Query, description = "按值关键字搜索（包含匹配，忽略大小写）"),
+        ("_limit" = Option<u32>, Query, description = "返回条数上限，默认 50，最大 200"),
+        ("_withCount" = Option<String>, Query, description = "是否返回每个值的命中行数：1 / true 开启"),
+    ),
+    responses((status = OK, body = Ro<ColumnValues>))
+)]
 pub async fn search_definition_values(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Ro<ColumnValues>>, CtrlError> {

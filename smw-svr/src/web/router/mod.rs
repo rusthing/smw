@@ -54,6 +54,10 @@ mod tests {
     fn actual_routes() -> BTreeSet<Route> {
         robotech::web::collect_route_specs()
             .into_iter()
+            // 契约面（`/{svc}/swagger-ui` 两条）属框架面：`route.jsonl` 里是 `authn`
+            // 行、下面会被跳过，所以这里也只比业务路由。运行期路由表是进程级共享的，
+            // 是否先被其它单测 `declare_swagger_routes` 声明不该改变本用例结论。
+            .filter(|spec| !robotech::web::is_swagger_ui_route(spec.template))
             .map(|spec| (spec.method.to_ascii_uppercase(), shape(spec.template)))
             .collect()
     }

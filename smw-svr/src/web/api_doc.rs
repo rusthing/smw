@@ -85,6 +85,7 @@ use utoipa::OpenApi as OpenApiDerive;
         crate::web::ctrl::smw_delegate_ctrl::save_delegate_rule,
         crate::web::ctrl::smw_delegate_ctrl::revoke_delegate_rule,
         crate::web::ctrl::smw_definition_admin_query_ctrl::definition_page,
+        crate::web::ctrl::smw_definition_admin_query_ctrl::search_definition_values,
         crate::web::ctrl::smw_definition_admin_query_ctrl::definition_versions,
         crate::web::ctrl::smw_definition_admin_query_ctrl::definition_version_detail,
         crate::web::ctrl::smw_definition_admin_query_ctrl::set_definition_enabled,
