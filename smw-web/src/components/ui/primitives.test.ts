@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DecimalInput, isDecimalDraft, NumberInput, statCardColumns } from "./primitives";
+import { DecimalInput, isDecimalDraft, normalizeDecimalText, NumberInput, statCardColumns } from "./primitives";
 
 describe("小数输入", () => {
   it("中间态放行：空串、负号、前/后置小数点与结尾小数点", () => {
@@ -14,6 +14,14 @@ describe("小数输入", () => {
     for (const text of ["12..5", "1e5", "abc", "1,5", " 1", "1 "]) {
       expect(isDecimalDraft(text), text).toBe(false);
     }
+  });
+
+  it("中文输入法全角数字/标点归一成半角，不切输入法也能输小数", () => {
+    expect(normalizeDecimalText("１２．５")).toBe("12.5");
+    expect(normalizeDecimalText("12。5")).toBe("12.5");
+    expect(normalizeDecimalText("－０.５")).toBe("-0.5");
+    expect(isDecimalDraft(normalizeDecimalText("３。１４"))).toBe(true);
+    expect(normalizeDecimalText("abc")).toBe("abc");
   });
 
   it("DecimalInput 用 text + decimal 键盘，避免 type=number 清空 12. 的受控值", () => {

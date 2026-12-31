@@ -221,6 +221,17 @@ export function isDecimalDraft(text: string): boolean {
   return /^-?(?:\d+\.?\d*|\.\d*)?$/.test(text);
 }
 
+/** 中文输入法下常被敲成全角的小数相关字符；网页无法切系统输入法，这里直接归一成半角。 */
+const DECIMAL_FULLWIDTH: Record<string, string> = {
+  "０": "0", "１": "1", "２": "2", "３": "3", "４": "4",
+  "５": "5", "６": "6", "７": "7", "８": "8", "９": "9",
+  "．": ".", "。": ".", "－": "-", "−": "-", "﹣": "-",
+};
+
+export function normalizeDecimalText(text: string): string {
+  return text.replace(/[０-９．。－−﹣]/g, (char) => DECIMAL_FULLWIDTH[char] ?? char);
+}
+
 export interface DecimalInputProps extends Omit<InputProps, "type" | "value" | "onChange" | "inputMode"> {
   value: string;
   onChange?: (value: string) => void;
@@ -244,7 +255,7 @@ export const DecimalInput = forwardRef<HTMLInputElement, DecimalInputProps>(func
       {...rest}
       value={value}
       onChange={(event) => {
-        const next = event.target.value;
+        const next = normalizeDecimalText(event.target.value);
         if (isDecimalDraft(next)) onChange?.(next);
       }}
     />
