@@ -235,7 +235,11 @@ interface CrudPageProps<T extends { id: string }> {
    * 编辑/删除挤到中间。
    */
   rowActions?: (row: T, helpers: CrudRowHelpers<T>) => ReactNode;
-  /** 行内次级操作，渲染成操作列末尾的「更多」内容（通常是一个 `RowActionsMenu`）。 */
+  /**
+   * 行内次级操作，渲染成操作列末尾的「更多」内容（通常是一个 `RowActionsMenu`）。
+   * 一旦提供 rowMore，删除属于低频高危操作，必须同时传 `canDelete={false}` 并把删除项
+   * 收进 rowMore（调用 `helpers.remove(row)` 保留审核口令确认），操作列不再直接渲染删除按钮。
+   */
   rowMore?: (row: T, helpers: CrudRowHelpers<T>) => ReactNode;
   emptyDescription?: string;
   /**

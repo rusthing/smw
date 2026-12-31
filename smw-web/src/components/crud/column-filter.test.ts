@@ -747,3 +747,83 @@ describe("列筛选：数据库值筛选（dbValues）", () => {
     ).toEqual([{ value: "1001", count: 5 }, { value: "1003", count: 1 }, { value: "9998" }]);
   });
 });
+
+describe("树形列筛选（type: tree）", () => {
+  const treeColumn: ColumnFilterableColumn = {
+    key: "alertLevelId",
+    label: "事件级别",
+    filter: {
+      type: "tree",
+      tree: {
+        data: [
+          { value: "g:1", label: "安全分级（sec）", children: [{ value: "l:10", label: "严重（p0）" }] },
+          { value: "g:2", label: "运行分级（ops）", children: [{ value: "l:20", label: "提示（p2）" }] },
+        ],
+        toParams: (value) =>
+          value.startsWith("g:")
+            ? { levelGroupId: value.slice(2) }
+            : { alertLevelId: value.slice(2) },
+      },
+    },
+  };
+
+  it("按树形解析：不给空值档位，树节点保留层级", () => {
+    const resolved = resolveColumnFilter(treeColumn);
+    expect(resolved?.kind).toBe("tree");
+    expect(resolved?.allowEmpty).toBe(false);
+    expect(resolved?.tree?.defaultExpandAll).toBe(true);
+    expect(resolved?.tree?.nodes).toHaveLength(2);
+    expect(resolved?.tree?.nodes[0].children?.[0].label).toBe("严重（p0）");
+  });
+
+  it("选中值走 toParams 映射；未给 toParams 时按字段等值", () => {
+    expect(
+      buildColumnFilterParams([treeColumn], { alertLevelId: { kind: "tree", value: "g:1" } }),
+    ).toEqual({ levelGroupId: "1" });
+    expect(
+      buildColumnFilterParams([treeColumn], { alertLevelId: { kind: "tree", value: "l:10" } }),
+    ).toEqual({ alertLevelId: "10" });
+    expect(
+      buildColumnFilterParams(
+        [{ key: "groupCode", filter: { type: "tree", tree: { data: [] } } }],
+        { groupCode: { kind: "tree", value: "cam" } },
+      ),
+    ).toEqual({ group_code: "cam" });
+  });
+
+  it("条件标签从树节点查 label，找不到退回原值", () => {
+    expect(describeColumnFilter(treeColumn, { kind: "tree", value: "l:10" })).toBe(
+      "等于「严重（p0）」",
+    );
+    expect(describeColumnFilter(treeColumn, { kind: "tree", value: "x" })).toBe("等于「x」");
+  });
+
+  it("本地过滤默认等值，也支持自定义 match", () => {
+    const rows = [{ alertLevelId: "l:10" }, { alertLevelId: "l:20" }];
+    expect(
+      filterRowsByColumnFilters(rows, [treeColumn], {
+        alertLevelId: { kind: "tree", value: "l:10" },
+      }),
+    ).toEqual([{ alertLevelId: "l:10" }]);
+    const groupColumn: ColumnFilterableColumn = {
+      key: "alertLevelId",
+      filter: {
+        type: "tree",
+        tree: {
+          data: [],
+          match: (value, raw) => String(raw).startsWith(value),
+        },
+      },
+    };
+    expect(
+      filterRowsByColumnFilters(rows, [groupColumn], {
+        alertLevelId: { kind: "tree", value: "l:" },
+      }),
+    ).toHaveLength(2);
+  });
+
+  it("空值不算生效", () => {
+    expect(isColumnFilterActive({ kind: "tree", value: "" })).toBe(false);
+    expect(isColumnFilterActive({ kind: "tree", value: "l:10" })).toBe(true);
+  });
+});

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ListFilter, Search, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ListFilter, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { overlayPortalTarget } from "@/components/ui/overlay";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
@@ -15,6 +15,7 @@ import {
 } from "./column-filter";
 import type {
   ColumnFilterableColumn,
+  ColumnFilterTreeNode,
   ColumnFilterValue,
   ColumnValuesLoader,
   ResolvedColumnFilter,
@@ -646,6 +647,189 @@ function DbValuesBody({
   );
 }
 
+/** 树形筛选的搜索框阈值：节点不多时不占一行。 */
+const TREE_SEARCH_THRESHOLD = 8;
+
+function countTreeNodes(nodes: ColumnFilterTreeNode[]): number {
+  return nodes.reduce((sum, node) => sum + 1 + countTreeNodes(node.children ?? []), 0);
+}
+
+/** 搜索时按 label 过滤：命中节点保留整棵子树，未命中节点只保留仍有命中的祖先链。 */
+function filterTreeNodes(nodes: ColumnFilterTreeNode[], needle: string): ColumnFilterTreeNode[] {
+  if (!needle) return nodes;
+  const result: ColumnFilterTreeNode[] = [];
+  for (const node of nodes) {
+    if (node.label.toLowerCase().includes(needle)) {
+      result.push(node);
+      continue;
+    }
+    const children = node.children ? filterTreeNodes(node.children, needle) : [];
+    if (children.length > 0) result.push({ ...node, children });
+  }
+  return result;
+}
+
+/** 树形筛选项：分组标题不可选时点它只展开 / 收起；可选节点单选，再点已选节点取消。 */
+function TreeRows({
+  nodes,
+  depth,
+  selected,
+  isExpanded,
+  onToggle,
+  onSelect,
+}: {
+  nodes: ColumnFilterTreeNode[];
+  depth: number;
+  selected: string;
+  isExpanded: (key: string) => boolean;
+  onToggle: (key: string) => void;
+  onSelect: (node: ColumnFilterTreeNode) => void;
+}) {
+  return (
+    <>
+      {nodes.map((node) => {
+        const hasChildren = Boolean(node.children?.length);
+        const open = hasChildren && isExpanded(node.value);
+        const selectable = node.selectable !== false && !node.disabled;
+        const active = selectable && selected === node.value;
+        return (
+          <div key={node.value}>
+            <div className="flex items-center gap-0.5" style={{ paddingLeft: depth * 12 }}>
+              {hasChildren ? (
+                <button
+                  type="button"
+                  aria-label={open ? `收起「${node.label}」` : `展开「${node.label}」`}
+                  onClick={() => onToggle(node.value)}
+                  className="inline-flex size-[18px] shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-sunken hover:text-ink"
+                >
+                  {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                </button>
+              ) : (
+                <span aria-hidden className="inline-block size-[18px] shrink-0" />
+              )}
+              <button
+                type="button"
+                disabled={node.disabled}
+                aria-pressed={selectable ? active : undefined}
+                title={node.label}
+                onClick={() =>
+                  selectable ? onSelect(node) : hasChildren ? onToggle(node.value) : undefined
+                }
+                className={cn(
+                  "flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-[12.5px] transition-colors",
+                  active
+                    ? "bg-accent-soft text-accent-strong"
+                    : selectable
+                      ? "text-ink-soft hover:bg-sunken"
+                      : "cursor-default font-medium text-muted",
+                  node.disabled && "cursor-not-allowed opacity-50",
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{node.label}</span>
+                {active && <Check size={11} strokeWidth={3} className="shrink-0" />}
+              </button>
+            </div>
+            {open && hasChildren && (
+              <TreeRows
+                nodes={node.children!}
+                depth={depth + 1}
+                selected={selected}
+                isExpanded={isExpanded}
+                onToggle={onToggle}
+                onSelect={onSelect}
+              />
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * 树形筛选：搜索 + 层级展开，单选。
+ *
+ * 树数据随列声明传入（页面按当前来源 / 范围构建），选中值是页面自定义的不透明字符串，
+ * 值 → 查询参数由 `tree.toParams` 决定；面板只负责把节点选出来。
+ */
+function TreeBody({
+  resolved,
+  label,
+  value,
+  onChange,
+}: {
+  resolved: ResolvedColumnFilter;
+  label: string;
+  value: ColumnFilterValue | undefined;
+  onChange: (value: ColumnFilterValue | undefined) => void;
+}) {
+  const tree = resolved.tree;
+  const nodes = tree?.nodes ?? [];
+  const selected = value?.kind === "tree" ? value.value : "";
+  const [keyword, setKeyword] = useState("");
+  // 记录「与默认展开状态相反」的节点：树数据随来源切换重建时，展开状态自动跟着新树走。
+  const [toggled, setToggled] = useState<Set<string>>(new Set());
+  const needle = keyword.trim().toLowerCase();
+  const visibleNodes = useMemo(() => filterTreeNodes(nodes, needle), [nodes, needle]);
+  const total = useMemo(() => countTreeNodes(nodes), [nodes]);
+  const defaultExpandAll = tree?.defaultExpandAll ?? true;
+  const searching = needle !== "";
+  const isExpanded = (key: string) =>
+    searching || (defaultExpandAll ? !toggled.has(key) : toggled.has(key));
+  const toggleExpanded = (key: string) =>
+    setToggled((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const select = (node: ColumnFilterTreeNode) => {
+    if (node.disabled || node.selectable === false) return;
+    onChange(selected === node.value ? undefined : { kind: "tree", value: node.value });
+  };
+
+  if (!nodes.length) return <PanelHint>没有可选项。</PanelHint>;
+
+  return (
+    <div className="space-y-1.5">
+      {total > TREE_SEARCH_THRESHOLD && (
+        <div className="relative">
+          <Search
+            size={12}
+            className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted"
+          />
+          <Input
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            placeholder={tree?.placeholder ?? "搜索节点"}
+            aria-label={`搜索「${label}」节点`}
+            className="h-7 pl-6 text-[12.5px]"
+          />
+        </div>
+      )}
+      <div
+        role="group"
+        aria-label={`按「${label}」筛选`}
+        className="max-h-[228px] space-y-0.5 overflow-auto pr-0.5"
+      >
+        {visibleNodes.length === 0 ? (
+          <PanelHint>没有匹配的节点。</PanelHint>
+        ) : (
+          <TreeRows
+            nodes={visibleNodes}
+            depth={0}
+            selected={selected}
+            isExpanded={isExpanded}
+            onToggle={toggleExpanded}
+            onSelect={select}
+          />
+        )}
+      </div>
+      <PanelHint>{tree?.hint ?? "单选；点已选节点可取消。"}</PanelHint>
+    </div>
+  );
+}
+
 /** 文本类列声明了 `dbValues`：默认列出数据库值，保留「条件」输入作为切换与降级出口。 */
 function TextValuesSwitch({
   resolved,
@@ -724,6 +908,9 @@ function ValueControl({
   autoFocus?: boolean;
   portalContainer?: HTMLElement | null;
 }) {
+  if (resolved.kind === "tree") {
+    return <TreeBody resolved={resolved} label={label} value={value} onChange={onChange} />;
+  }
   if (resolved.kind === "enum") {
     if (resolved.dbValues && loadValues) {
       return (
@@ -813,6 +1000,7 @@ function filterModeHint(resolved: ResolvedColumnFilter, mode: "value" | "blank" 
   if (resolved.kind === "text") return resolved.exact ? "等于" : "包含";
   if (resolved.kind === "number" || resolved.kind === "date") return "范围";
   if (resolved.kind === "enum") return "可多选";
+  if (resolved.kind === "tree") return "树选择";
   return "等于";
 }
 
@@ -972,7 +1160,11 @@ export function ColumnFilterTrigger({
     const below = rect.bottom + 6;
     // 面板高度按内容估：组合列每个子字段多占一块，下方放不下且上方更宽裕就向上翻。
     const estimate =
-      resolved?.kind === "multi" ? 140 + 110 * (resolved.parts?.length ?? 1) : 260;
+      resolved?.kind === "multi"
+        ? 140 + 110 * (resolved.parts?.length ?? 1)
+        : resolved?.kind === "tree"
+          ? 360
+          : 260;
     const flip = below + estimate > window.innerHeight && rect.top > 300;
     return flip
       ? { left, bottom: Math.max(8, window.innerHeight - rect.top + 6) }

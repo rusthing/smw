@@ -103,6 +103,44 @@ describe("SpecTable 列筛选", () => {
     expect(html).toContain("按「事件编码 / 名称」筛选");
   });
 
+  it("树形列筛选（tree）按 toParams 拼参数并显示条件标签", () => {
+    const treeColumns: SpecColumn<Row>[] = [
+      {
+        title: "事件级别",
+        dataIndex: "alertLevelId",
+        filter: {
+          type: "tree",
+          tree: {
+            data: [
+              {
+                value: "g:1",
+                label: "安全分级（sec）",
+                children: [{ value: "l:10", label: "严重（p0）" }],
+              },
+            ],
+            toParams: (value) =>
+              value.startsWith("g:")
+                ? { levelGroupId: value.slice(2) }
+                : { alertLevelId: value.slice(2) },
+          },
+        },
+      },
+    ];
+    expect(
+      specColumnFilterParams(treeColumns, { alertLevelId: { kind: "tree", value: "l:10" } }),
+    ).toEqual({ alertLevelId: "10" });
+    expect(
+      specColumnFilterParams(treeColumns, { alertLevelId: { kind: "tree", value: "g:1" } }),
+    ).toEqual({ levelGroupId: "1" });
+    const html = renderToStaticMarkup(createElement(SpecTable<Row>, {
+      pageKey: "spec-filter-tree", rowKey: "id", dataSource: [], columns: treeColumns,
+      columnFilters: { alertLevelId: { kind: "tree", value: "l:10" } },
+      onColumnFiltersChange: vi.fn(),
+    }));
+    expect(html).toContain("「事件级别」已有筛选");
+    expect(html).toContain("事件级别等于「严重（p0）」");
+  });
+
   it("未声明 onColumnFiltersChange 时不渲染漏斗，声明后每列一个", () => {
     const plain = renderToStaticMarkup(createElement(SpecTable<Row>, {
       pageKey: "spec-filter-off", rowKey: "id", dataSource: [], columns,

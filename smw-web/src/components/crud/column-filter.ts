@@ -26,7 +26,7 @@ import type { CrudDateRange, CrudFilterOption } from "./filters";
  * 同一字段不要在 `filters` 与列筛选里重复声明：参数同名，后合并的列筛选会覆盖筛选行的值。
  */
 /** 列类型：决定列筛选控件与运算符，也用于单元格渲染。 */
-export type ColumnFilterType = "text" | "code" | "datetime" | "date" | "boolean" | "id" | "number";
+export type ColumnFilterType = "text" | "code" | "datetime" | "date" | "boolean" | "id" | "number" | "tree";
 
 /**
  * 「数据库值筛选」声明：列筛选面板从服务端按当前范围取该列的去重值供勾选。
@@ -118,6 +118,40 @@ export function mergeColumnValueSearchMatches(params: {
   return merged;
 }
 
+/** 树形筛选节点：`value` 是页面自定义的不透明字符串，`label` 用于面板与条件标签展示。 */
+export interface ColumnFilterTreeNode {
+  value: string;
+  label: string;
+  children?: ColumnFilterTreeNode[];
+  /** 仅作分组标题、不可选中（例如按来源分组时的来源节点）；缺省可选。 */
+  selectable?: boolean;
+  disabled?: boolean;
+}
+
+/**
+ * 树形筛选配置（`type: "tree"` 时生效，写了它也可省略 type）。
+ *
+ * 适用于「分级体系 / 级别」「来源 / 分组」这类有层级、且选中不同层级要落到不同查询字段
+ * 的条件：面板内是带搜索的树，单选，选中值是页面自定义的不透明字符串；
+ * 值 → 后端参数由 `toParams` 决定，因此不绑定某一种编码规则。
+ */
+export interface CrudColumnFilterTree {
+  /** 树数据；页面按当前范围（来源、租户等）构建，列每次渲染重建即可。 */
+  data: ColumnFilterTreeNode[];
+  /** 选中值 → 后端查询参数；缺省 `params[field] = value`。 */
+  toParams?: (value: string) => PageQuery;
+  /** 条件标签里的展示文案；缺省从 `data` 按 value 查 label，再退回原值。 */
+  valueLabel?: (value: string) => string;
+  /** 本地行过滤（全量快照视图）：选中值是否命中该行；缺省 `String(raw) === value`。 */
+  match?: (value: string, raw: unknown) => boolean;
+  /** 面板底部说明；缺省「单选；点已选节点可取消。」。 */
+  hint?: string;
+  /** 面板搜索框占位文案；缺省「搜索节点」。 */
+  placeholder?: string;
+  /** 默认展开全部节点，缺省 true。 */
+  defaultExpandAll?: boolean;
+}
+
 export interface CrudColumnFilter {
   /** 后端字段名，缺省 `sortKey` → key 转 snake_case。 */
   field?: string;
@@ -167,6 +201,8 @@ export interface CrudColumnFilter {
    * - 子项之间是 AND（当前后端 Bean Searcher 扁平参数天然按字段 AND），同一枚举子项多选仍是 OR。
    */
   fields?: CrudColumnSubFilter[];
+  /** 树形筛选：与 `type: "tree"` 搭配，写了它就按树筛选。 */
+  tree?: CrudColumnFilterTree;
 }
 
 /** 组合列里的单个子字段筛选声明：沿用单字段列筛选的全部选项，字段名与标签必填。 */
@@ -187,13 +223,15 @@ export type ColumnFilterValue =
   | { kind: "values"; values: string[] }
   | { kind: "boolean"; value: string }
   | { kind: "empty"; mode: "blank" | "filled" }
+  /** 树形筛选：选中节点的不透明值。 */
+  | { kind: "tree"; value: string }
   /** 组合列：按子字段 `field` 索引各自的条件，只保留生效的子项。 */
   | { kind: "multi"; values: Record<string, ColumnFilterValue> };
 
 /** 按列 key 索引的列筛选状态。 */
 export type ColumnFilterValues = Record<string, ColumnFilterValue>;
 
-export type ColumnFilterKind = "text" | "number" | "date" | "boolean" | "enum" | "multi";
+export type ColumnFilterKind = "text" | "number" | "date" | "boolean" | "enum" | "tree" | "multi";
 
 /** 组合列里解析好的单个子字段筛选。 */
 export interface ResolvedColumnSubFilter {
@@ -201,6 +239,17 @@ export interface ResolvedColumnSubFilter {
   key: string;
   label: string;
   resolved: ResolvedColumnFilter;
+}
+
+/** 解析后的树形筛选配置。 */
+export interface ResolvedColumnFilterTree {
+  nodes: ColumnFilterTreeNode[];
+  defaultExpandAll: boolean;
+  hint?: string;
+  placeholder?: string;
+  toParams?: (value: string) => PageQuery;
+  valueLabel?: (value: string) => string;
+  match?: (value: string, raw: unknown) => boolean;
 }
 
 /** 解析后的列筛选：只保留拼参数与渲染控件需要的信息。 */
@@ -219,6 +268,8 @@ export interface ResolvedColumnFilter {
   /** 数据库值筛选配置；未声明或列类型不支持时为 undefined。 */
   dbValues?: ResolvedDbValues;
   placeholder?: string;
+  /** `kind === "tree"` 时的树数据与映射。 */
+  tree?: ResolvedColumnFilterTree;
   /** `kind === "multi"` 时的子字段筛选（按声明顺序）。 */
   parts?: ResolvedColumnSubFilter[];
 }
@@ -251,26 +302,31 @@ function resolveSingleColumnFilter(options: {
   const { def, columnType, toggle, fallbackField, context } = options;
   const type = def.type ?? columnType ?? "text";
   const enumLike = Boolean(def.options?.length || def.loadOptions);
+  // 树形筛选优先于枚举推断：树节点本身也是一组取值，但面板要展示层级而不是平铺勾选。
+  const treeLike = Boolean(def.tree) || type === "tree";
   // 开关列（`toggle`）在表格里被挑出来右固定，页面通常不写 `type`：它一定是布尔列。
   const booleanLike =
-    type === "boolean" ||
-    (columnType === undefined && def.type === undefined && toggle !== undefined);
-  const kind: ColumnFilterKind = enumLike
-    ? "enum"
-    : booleanLike
-      ? "boolean"
-      : type === "number"
-        ? "number"
-        : type === "datetime" || type === "date"
-          ? "date"
-          : "text";
+    !treeLike &&
+    (type === "boolean" ||
+      (columnType === undefined && def.type === undefined && toggle !== undefined));
+  const kind: ColumnFilterKind = treeLike
+    ? "tree"
+    : enumLike
+      ? "enum"
+      : booleanLike
+        ? "boolean"
+        : type === "number"
+          ? "number"
+          : type === "datetime" || type === "date"
+            ? "date"
+            : "text";
   const numericLike = type === "number" || type === "datetime" || type === "date" || booleanLike;
   // 数据库值筛选只对离散值列有意义：纯数值范围（无 options/loadOptions）、时间与布尔列不看值清单。
   // 数值型 ID / 编码 / 枚举列（带 options 或 loadOptions 做值→名称映射，如 person_type、group_id）
-  // 仍按枚举列处理，允许数据库值筛选并提供「为空」条件。
+  // 仍按枚举列处理，允许数据库值筛选并提供「为空」条件。树形筛选自己取树节点，不走值清单。
   const rangeOnly = (type === "number" && !enumLike) || type === "datetime" || type === "date" || booleanLike;
   const dbValues =
-    def.dbValues && !rangeOnly
+    def.dbValues && !rangeOnly && !treeLike
       ? {
           limit: Math.min(200, Math.max(1, Math.trunc(def.dbValues === true ? 50 : (def.dbValues.limit ?? 50)))),
           withCount: def.dbValues !== true && Boolean(def.dbValues.withCount),
@@ -280,11 +336,12 @@ function resolveSingleColumnFilter(options: {
   /**
    * 静态枚举列不给「为空 / 不为空」：取值只能落在有限集合里，写「不为空」等价于全选，
    * 写「为空」等价于查一条脏数据，两个选项都只是给面板添乱。布尔列同理。
+   * 树形筛选的值是节点编码，空值口径由节点值自行表达，不提供空值档位。
    * 声明了 `dbValues` 的列不在此列：`options` 只用于值→名称映射，空值是否出现以
    * 服务端 `hasEmpty` 为准，可空列仍需提供「（为空）」。
    */
   const allowEmpty =
-    kind === "enum" && !dbValues
+    kind === "tree" || (kind === "enum" && !dbValues)
       ? false
       : def.required === undefined
         ? !(kind === "boolean" || context?.requiredFields?.has(toSnakeCase(field)))
@@ -302,6 +359,17 @@ function resolveSingleColumnFilter(options: {
     loadOptions: def.loadOptions,
     dbValues,
     placeholder: def.placeholder,
+    tree: treeLike
+      ? {
+          nodes: def.tree?.data ?? [],
+          defaultExpandAll: def.tree?.defaultExpandAll ?? true,
+          hint: def.tree?.hint,
+          placeholder: def.tree?.placeholder,
+          toParams: def.tree?.toParams,
+          valueLabel: def.tree?.valueLabel,
+          match: def.tree?.match,
+        }
+      : undefined,
   };
 }
 
@@ -341,6 +409,7 @@ export function resolveColumnFilter(
       emptyOp: head.emptyOp,
       booleanLabels: head.booleanLabels,
       allowEmpty: false,
+      tree: head.tree,
       parts,
     };
   }
@@ -371,6 +440,8 @@ export function isColumnFilterActive(
       return value.value !== "";
     case "empty":
       return true;
+    case "tree":
+      return value.value !== "";
     case "multi":
       return Object.values(value.values).some((item) => isColumnFilterActive(item));
   }
@@ -499,6 +570,14 @@ function applySingleColumnFilterParams(
       }
       break;
     }
+    case "tree": {
+      if (resolved.tree?.toParams) {
+        Object.assign(params, resolved.tree.toParams(value.value));
+      } else {
+        params[field] = value.value;
+      }
+      break;
+    }
   }
 }
 
@@ -527,6 +606,22 @@ export function buildColumnFilterParams(
 /** 枚举值转成可读文案：有选项时用选项名，没有时退回原值。 */
 function enumLabels(resolved: ResolvedColumnFilter, values: string[]): string[] {
   return values.map((value) => resolved.options?.find((item) => item.value === value)?.label ?? value);
+}
+
+/** 在树里按 value 找 label；找不到返回 undefined。 */
+function findTreeLabel(nodes: ColumnFilterTreeNode[] | undefined, value: string): string | undefined {
+  if (!nodes) return undefined;
+  for (const node of nodes) {
+    if (node.value === value) return node.label;
+    const hit = findTreeLabel(node.children, value);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
+/** 树形筛选选中值的展示文案：优先页面给的 valueLabel，其次从树节点里查，最后退回原值。 */
+export function treeFilterValueLabel(tree: ResolvedColumnFilterTree | undefined, value: string): string {
+  return tree?.valueLabel?.(value) ?? findTreeLabel(tree?.nodes, value) ?? value;
 }
 
 /** 条件标签里的一句话说明，例如「包含「abc」」「属于「启用、停用」」「为空」。 */
@@ -566,6 +661,8 @@ function describeResolvedColumnFilter(
       const text = formatRangeText(value.range, resolved.precision);
       return text ? ` ${text}` : null;
     }
+    case "tree":
+      return `等于「${treeFilterValueLabel(resolved.tree, value.value)}」`;
   }
 }
 
@@ -656,6 +753,10 @@ function matchResolvedColumnFilter(
   ) {
     const text = raw === null || raw === undefined ? "" : String(raw);
     return value.values.includes(text);
+  }
+  if (resolved.kind === "tree" && value.kind === "tree") {
+    if (resolved.tree?.match) return resolved.tree.match(value.value, raw);
+    return raw !== null && raw !== undefined && String(raw) === value.value;
   }
   if (resolved.kind === "boolean" && value.kind === "boolean") {
     const actual = cellBoolean(raw);

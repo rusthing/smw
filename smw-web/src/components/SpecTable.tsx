@@ -70,6 +70,7 @@ import type {
   ColumnFilterValues,
   ColumnFilterableColumn,
   ColumnValuesLoader,
+  CrudColumnFilterTree,
   CrudColumnSubFilter,
   ResolvedColumnSubFilter,
 } from "./crud/column-filter";
@@ -162,6 +163,11 @@ export interface SpecColumnFilter {
    * 子项之间 AND，未填写的子项不下发。组合列的排序字段默认也按此顺序派生。
    */
   fields?: CrudColumnSubFilter[];
+  /**
+   * 树形筛选：与 `type: "tree"` 搭配（写了它也可省略 type）。树数据与值→参数映射由页面给，
+   * 面板渲染带搜索的层级单选树；值用 `{ kind: "tree", value }` 保存。
+   */
+  tree?: CrudColumnFilterTree;
 }
 
 export type SpecColumn<T> = ColumnType<T> & {
