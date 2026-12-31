@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { overlayPortalTarget } from "@/components/ui/overlay";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { OptionButtons } from "@/components/ui/OptionButtons";
-import { Button, Input } from "@/components/ui/primitives";
+import { Button, DecimalInput, Input } from "@/components/ui/primitives";
 import type { DateRangeValue } from "@/lib/date-range";
 import {
   isColumnFilterActive,
@@ -118,21 +118,17 @@ function NumberBody({
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-2">
-        <Input
+        <DecimalInput
           autoFocus
-          type="number"
-          inputMode="decimal"
           value={draft.start}
-          onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))}
+          onChange={(next) => setDraft((current) => ({ ...current, start: next }))}
           placeholder="最小值"
           aria-label={`「${label}」最小值`}
           className="h-8 text-[12.5px]"
         />
-        <Input
-          type="number"
-          inputMode="decimal"
+        <DecimalInput
           value={draft.end}
-          onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))}
+          onChange={(next) => setDraft((current) => ({ ...current, end: next }))}
           placeholder="最大值"
           aria-label={`「${label}」最大值`}
           className="h-8 text-[12.5px]"

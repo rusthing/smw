@@ -216,6 +216,41 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(fu
   );
 });
 
+/** 小数输入的合法中间态：空串、单独负号、前/后置小数点、结尾小数点都放行；提交时再由业务校验数值。 */
+export function isDecimalDraft(text: string): boolean {
+  return /^-?(?:\d+\.?\d*|\.\d*)?$/.test(text);
+}
+
+export interface DecimalInputProps extends Omit<InputProps, "type" | "value" | "onChange" | "inputMode"> {
+  value: string;
+  onChange?: (value: string) => void;
+}
+
+/**
+ * 小数输入：受控值保持字符串，允许 "12." / "-.5" 等编辑中间态。
+ * 不用 type="number"：Chrome 对 "12." 这类值会把 DOM value 清成空串，
+ * 受控回写后从末尾删过小数点就再也输不进小数点了。
+ */
+export const DecimalInput = forwardRef<HTMLInputElement, DecimalInputProps>(function DecimalInput(
+  { value, onChange, ...rest },
+  ref,
+) {
+  return (
+    <Input
+      ref={ref}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      {...rest}
+      value={value}
+      onChange={(event) => {
+        const next = event.target.value;
+        if (isDecimalDraft(next)) onChange?.(next);
+      }}
+    />
+  );
+});
+
 export interface NumberInputProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "min" | "max" | "step"> {
   value?: number | null;
@@ -224,38 +259,55 @@ export interface NumberInputProps
   min?: number;
   max?: number;
   step?: number;
-  /** 小数位；只用于推导 step，不做四舍五入（金额/计数由后端校验）。 */
+  /** 兼容旧调用方保留；现在输入按文本处理，不再推导原生 step。 */
   precision?: number;
 }
 
-/** 数字输入：受控值保持 `number | null`，其余属性透传给原生 input。 */
+/** 编辑草稿是否仍对应当前数值；允许 "12." / "01" 这类同值写法，外部改写数值后回到格式化文本。 */
+function draftMatchesNumber(draft: string, value: number | null | undefined): boolean {
+  if (draft === "") return value == null;
+  if (draft === "-" || draft === "." || draft === "-.") return value == null;
+  const parsed = Number(draft);
+  return Number.isFinite(parsed) && value != null && parsed === value;
+}
+
+/**
+ * 数字输入：对外仍收 `number | null`，内部用 `DecimalInput` 暂存编辑草稿，
+ * 避免输入 "1." 时数值立刻归一成 1 把小数点抹掉；失焦后回到格式化数值。
+ */
 export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, onChange, min, max, step, precision, className, ...rest },
+  { value, onChange, min, max, step: _step, precision: _precision, className, onBlur, ...rest },
   ref,
 ) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft !== null && draftMatchesNumber(draft, value)
+    ? draft
+    : value == null
+      ? ""
+      : String(value);
   return (
-    <input
+    <DecimalInput
       ref={ref}
-      type="number"
       role="spinbutton"
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={value ?? undefined}
-      min={min}
-      max={max}
-      step={step ?? (precision != null ? 10 ** -precision : undefined)}
-      value={value ?? ""}
-      onChange={(event) => {
-        const text = event.target.value;
-        if (text === "") {
+      className={className}
+      {...rest}
+      value={text}
+      onChange={(next) => {
+        setDraft(next);
+        if (next === "") {
           onChange?.(null);
           return;
         }
-        const next = Number(text);
-        onChange?.(Number.isFinite(next) ? next : null);
+        const parsed = Number(next);
+        onChange?.(Number.isFinite(parsed) ? parsed : null);
       }}
-      className={cn(INPUT_CLASS, className)}
-      {...rest}
+      onBlur={(event) => {
+        setDraft(null);
+        onBlur?.(event);
+      }}
     />
   );
 });

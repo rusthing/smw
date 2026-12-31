@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import dayjs, { type Dayjs } from "@/lib/dayjs";
 import {
   Badge as KitBadge, Button as KitButton, Checkbox as KitCheckbox, EmptyState, Hint, Input as KitInput,
-  Select as KitSelect, Spinner, Switch as KitSwitch, Textarea, type Tone,
+  NumberInput as KitNumberInput, Select as KitSelect, Spinner, Switch as KitSwitch, Textarea, type Tone,
 } from "./primitives";
 import { Drawer as KitDrawer, Modal as KitModal, overlayPortalTarget, useConfirm, useToast } from "./overlay";
 import { AuditPasswordField, verifyAuditPassword } from "./audit-password";
@@ -284,11 +284,17 @@ export function InputNumber({
   [key: string]: unknown;
 }) {
   return (
-    <KitInput
+    <KitNumberInput
       {...(props as Record<string, unknown>)}
-      type="number" inputMode="numeric" step={step ?? 1} min={min} max={max}
-      value={value ?? ""} placeholder={placeholder} disabled={disabled} style={style} className={className}
-      onChange={(event) => onChange?.(event.target.value === "" ? null : Number(event.target.value))}
+      value={value}
+      onChange={onChange}
+      min={min}
+      max={max}
+      step={step}
+      placeholder={placeholder}
+      disabled={disabled}
+      style={style}
+      className={className}
     />
   );
 }

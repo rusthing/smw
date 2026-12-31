@@ -1,5 +1,40 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { statCardColumns } from "./primitives";
+import { DecimalInput, isDecimalDraft, NumberInput, statCardColumns } from "./primitives";
+
+describe("小数输入", () => {
+  it("中间态放行：空串、负号、前/后置小数点与结尾小数点", () => {
+    for (const text of ["", "-", "12", "12.", "-12.", ".", ".5", "-.5", "0.25", "007"]) {
+      expect(isDecimalDraft(text), text).toBe(true);
+    }
+  });
+
+  it("非法文本与第二个小数点不放行", () => {
+    for (const text of ["12..5", "1e5", "abc", "1,5", " 1", "1 "]) {
+      expect(isDecimalDraft(text), text).toBe(false);
+    }
+  });
+
+  it("DecimalInput 用 text + decimal 键盘，避免 type=number 清空 12. 的受控值", () => {
+    const markup = renderToStaticMarkup(createElement(DecimalInput, { value: "12.", onChange: () => {} }));
+    expect(markup).toContain('type="text"');
+    expect(markup).toMatch(/inputmode="decimal"/i);
+    expect(markup).toContain('value="12."');
+  });
+
+  it("NumberInput 沿用文本口径并保留数值 aria 属性", () => {
+    const markup = renderToStaticMarkup(
+      createElement(NumberInput, { value: 12, min: 0, max: 100, step: 0.1, onChange: () => {} }),
+    );
+    expect(markup).toContain('type="text"');
+    expect(markup).toMatch(/inputmode="decimal"/i);
+    expect(markup).toContain('aria-valuenow="12"');
+    expect(markup).toContain('aria-valuemin="0"');
+    expect(markup).toContain('aria-valuemax="100"');
+    expect(markup).not.toContain('step="0.1"');
+  });
+});
 
 /**
  * 统计卡行列数口径（《前端表格统一规范》§4.2.1）：
