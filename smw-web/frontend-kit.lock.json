@@ -1,5 +1,5 @@
 {
-  "version": "1.1.67",
+  "version": "1.1.68",
   "profile": "full",
   "files": {
     "scripts/export-page-components.mjs": "28fa024e82a9506529fca49d6b30c5eb35ccf0a1c505498f216e109ec86135b3",
@@ -10,8 +10,8 @@
     "src/auth/RequireAuth.tsx": "e3a77183b19453f2a4f4fed142523fc199df58a1ebdfdfe6978f278e40510983",
     "src/auth/perm.test.ts": "2150f8afa987a4fd662f973f4df96f4692e5705406ab773b037eac1f5a5c0596",
     "src/auth/perm.ts": "f7c1091d7e54337e2a36fd2c3667840b0364505a9293fde7308d1958f5647f96",
-    "src/components/SpecTable.tsx": "19937fc73e622811ee6f09c1d2e4435453ce064649f22eae0b7242ec52d28b27",
-    "src/components/crud/CrudPage.tsx": "75b8b4a48b0136d6843381f7b53674151a33070ded715f129ee56016b6f1afb6",
+    "src/components/SpecTable.tsx": "7d33a9c5cd9a684577cb740ab90b41a3a3deb42a174a04e749927a983b34653d",
+    "src/components/crud/CrudPage.tsx": "fe9acd45b5dd44771b5ff4e65a3e81a2440768411171f81d281fd08addfbc477",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "63d9f0560d1d8af301fe401746b9e24e1a49ea62b89d3f8e3e490d538be03789",
     "src/components/crud/column-filter-panel.tsx": "25a06ec704c7f71a34fb1e56c651df1d879b242a7bc1a4e17432af325d55c78e",
@@ -20,7 +20,7 @@
     "src/components/crud/column-sort.test.ts": "dd6c65ed7f1a73502f43b7112b8200f455afe4473da7a347cdc829a7ccfe3a33",
     "src/components/crud/column-sort.ts": "02987fdfd86a88cdfe3daa693bb829299b38f702015840429683e16e4ff1787e",
     "src/components/crud/crud-stats.tsx": "7ef7a9819d18470600cdfcfa8e2fb0a8894180fd06e5b228bbccbd937016ea93",
-    "src/components/crud/export-menu.tsx": "b132fd03214bdbe62f95ecf4bc99a7318254cd9b194ae4396d274e45c39df2c2",
+    "src/components/crud/export-menu.tsx": "234b90a8f86cc4c82f8fd6fbd4b48a5d77cc78138e9f365c2326083bb188743f",
     "src/components/crud/import-menu.tsx": "c872933d25b6aa907269f4fb1550351be19700da1c8c6b9284a0e11f8557e1ea",
     "src/components/crud/fields.test.ts": "ee85f97ffdb036824aa41f388cc944de9a3d0c991afef95a59020ce832560c42",
     "src/components/crud/fields.ts": "14f7433b6d696a9c2d3af81cb3c213081e2f3c88d649063519efd5f7eb98d0d1",

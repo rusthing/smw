@@ -1230,8 +1230,9 @@ export function CrudPage<T extends { id: string }>({
     return ordered;
   };
 
-  const handleExport = async (format: ExportFormat) => {
+  const handleExport = async (format: ExportFormat, scope: "filtered" | "selected" = "filtered") => {
     if (!exportEndpoint || exporting) return;
+    if (scope === "selected" && selectedKeys.length === 0) return;
     const columns = exportColumnKeys();
     if (columns.length === 0) {
       toast.error("当前没有可见列，请先在列设置中至少保留一列再导出");
@@ -1249,6 +1250,13 @@ export function CrudPage<T extends { id: string }>({
       } else {
         query[key] = String(value);
       }
+    }
+    if (scope === "selected") {
+      // 导出所选：在当前筛选口径上叠加 id IN (已选)，跨页已选同样生效。
+      query["id-op"] = "il";
+      selectedKeys.forEach((id, index) => {
+        query[`id-${index}`] = id;
+      });
     }
     setExporting(format);
     try {
@@ -1287,6 +1295,12 @@ export function CrudPage<T extends { id: string }>({
     .map((id) => selectedRowsRef.current.get(id))
     .filter((row): row is T => Boolean(row));
   const hasSelectionBar = Boolean(selection) && selectedKeys.length > 0;
+  const customExportSelected = canExport && exportEndpoint && hasSelectionBar && selectedRows.length > 0
+    ? {
+        count: selectedRows.length,
+        onExport: (format: ExportFormat) => void handleExport(format, "selected"),
+      }
+    : undefined;
   // 没有新建权限就不给导入入口；真正的权限仍由 adm 在发起时按新增接口的 URN 再判一次。
   const activeImport = canCreate ? importConfig : null;
   const canImport = Boolean(activeImport && activeImport.columns.length > 0);
@@ -1309,7 +1323,11 @@ export function CrudPage<T extends { id: string }>({
         </div>
       ) : null}
       {canExport && exportEndpoint ? (
-        <ExportMenu onExport={(format) => void handleExport(format)} exporting={exporting} />
+        <ExportMenu
+          onExport={(format) => void handleExport(format)}
+          exporting={exporting}
+          selected={customExportSelected}
+        />
       ) : null}
       {canImport && activeImport ? (
         <ImportMenu config={activeImport} onImported={() => void refreshTable()} />
@@ -1988,6 +2006,7 @@ export function CrudPage<T extends { id: string }>({
             loadColumnValues={loadColumnValues}
             showActiveFilterChips={false}
             rowSelection={rowSelection}
+            selectedRows={selection ? selectedRows : undefined}
             rowClassName={(row) =>
               cn(
                 "group transition-colors duration-150 hover:bg-row-hover",

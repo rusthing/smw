@@ -317,11 +317,31 @@ export interface SpecTableProps<T> extends Omit<TableProps<T>, "columns" | "pagi
    */
   importConfig?: ListImportConfig | null;
   /**
-   * 自动多选：默认开启。带分页的数据表自动出现多选列与「导出所选」批量条；
-   * 已选按 rowKey 跨页保留（翻页 / 改排序都不清空，筛选口径变化才清空），
-   * 页面显式传 rowSelection 时由页面接管，不再叠加自动多选。
+   * 自动多选（未显式传 rowSelection）时，已选条数 > 0 时显示在「已选 N 条」汇总条里的
+   * 批量操作（如批量修改 / 批量删除）。导出不在汇总条出现，统一并入工具条唯一「导出」菜单。
+   */
+  batchActions?: (context: SpecBatchContext<T>) => ReactNode;
+  /**
+   * 显式 rowSelection 模式（页面接管多选）下，把跨页已选行交给表格，工具条统一「导出」
+   * 菜单的「已选 N 条」范围据此按当前可见列导出；不传则菜单只导出当前筛选结果。
+   */
+  selectedRows?: T[];
+  /**
+   * 自动多选：默认开启。带分页的数据表自动出现多选列；已选按 rowKey 跨页保留
+   * （翻页 / 改排序都不清空，筛选口径变化才清空），选中有可执行动作（自动导出或
+   * batchActions）时显示「已选 N 条」汇总条。页面显式传 rowSelection 时由页面接管，
+   * 不再叠加自动多选。
    */
   autoSelect?: boolean;
+}
+
+/** 自动多选汇总条交给页面批量操作的上下文；失败重试可用 setKeys 只保留失败行。 */
+export interface SpecBatchContext<T> {
+  keys: string[];
+  rows: T[];
+  clear: () => void;
+  setKeys: (keys: string[]) => void;
+  reload: () => void;
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -437,7 +457,7 @@ export function SpecTable<T extends object>({
   pageKey, columns, sortable = true, seq = true, fill = true, onReload, refreshing = false, toolbarLeft, toolbarRight, footerStats, toolbarRow = "inline",
   tools = ["refresh", "columns", "density", "fullscreen"], sort = null, onSortChange, sorts, onSortsChange,
   sortFields, minWidth = 960, pagination, loading, dataSource = [], rowKey, locale, showActiveFilterChips = true,
-  rowSelection, onRow, expandable, rowClassName, className, style,
+  rowSelection, selectedRows, batchActions, onRow, expandable, rowClassName, className, style,
   columnFilters = {}, onColumnFiltersChange, loadColumnValues,
   prefs, onPrefsChange, onSavePrefs, onResetPrefs, rowDrag,
   autoExport = true, autoSelect = true, importConfig = null,
@@ -451,7 +471,7 @@ export function SpecTable<T extends object>({
   const listMeta = useMemo(() => listMetaForRows(dataSource), [dataSource]);
   const listSignature = listQuerySignature(listMeta);
   const effectiveRowSelection: TableRowSelection<T> | undefined = rowSelection ?? (
-    autoSelect && Boolean(pagination) && listMeta
+    autoSelect && Boolean(pagination) && listMeta && (autoExport || Boolean(batchActions))
       ? {
           type: "checkbox",
           selectedRowKeys: autoSelectedKeys,
@@ -461,6 +481,17 @@ export function SpecTable<T extends object>({
       : undefined
   );
   const autoSelectionActive = !rowSelection && Boolean(effectiveRowSelection);
+  const clearAutoSelection = () => {
+    autoRowsRef.current.clear();
+    setAutoSelectedKeys([]);
+  };
+  const replaceAutoSelection = (keys: string[]) => {
+    const wanted = new Set(keys);
+    for (const id of [...autoRowsRef.current.keys()]) {
+      if (!wanted.has(id)) autoRowsRef.current.delete(id);
+    }
+    setAutoSelectedKeys(keys);
+  };
   const [localDensity, setLocalDensity] = useState<Density>(() => readJson<Density>(`${pageKey}.density`, "default"));
   const [fullscreen, setFullscreen] = useState(false);
   const [columnMenu, setColumnMenu] = useState(false);
@@ -767,11 +798,14 @@ export function SpecTable<T extends object>({
       setAutoExporting(null);
     }
   };
+  const externalSelectedRows = rowSelection ? selectedRows ?? [] : [];
+  const exportSelectedRows = autoSelectionActive ? autoSelectedRows : externalSelectedRows;
   const handleSelectedExport = async (format: AutoExportFormat) => {
-    if (autoExporting || autoSelectedRows.length === 0) return;
+    const rows = exportSelectedRows;
+    if (autoExporting || rows.length === 0) return;
     setAutoExporting(format);
     try {
-      const exported = await exportMatrixViaAdm(exportFileTitle(pageKey), autoExportColumns, autoSelectedRows, format);
+      const exported = await exportMatrixViaAdm(exportFileTitle(pageKey), autoExportColumns, rows, format);
       toast?.success(`已导出「${exported.filename}」`, `共 ${exported.rowCount} 行（已选）`);
     } catch (error) {
       toast?.error("导出失败", error instanceof Error ? error.message : "请稍后重试");
@@ -779,6 +813,9 @@ export function SpecTable<T extends object>({
       setAutoExporting(null);
     }
   };
+  const exportSelected = autoExportAvailable && exportSelectedRows.length > 0
+    ? { count: exportSelectedRows.length, onExport: (format: AutoExportFormat) => void handleSelectedExport(format) }
+    : undefined;
   const autoToolbar = autoSelectionActive && autoSelectedKeys.length > 0 || autoExportAvailable || importAvailable ? (
     <div className="mr-1 flex min-w-0 flex-wrap items-center gap-1.5">
       {autoSelectionActive && autoSelectedKeys.length > 0 ? (
@@ -786,13 +823,16 @@ export function SpecTable<T extends object>({
           <span className="whitespace-nowrap">
             已选 <b className="tnum">{autoSelectedKeys.length}</b> 条
           </span>
-          <ExportMenu label="导出所选" onExport={(format) => void handleSelectedExport(format)} exporting={autoExporting} />
+          {batchActions?.({
+            keys: autoSelectedKeys,
+            rows: autoSelectedRows,
+            clear: clearAutoSelection,
+            setKeys: replaceAutoSelection,
+            reload: () => onReload?.(),
+          })}
           <button
             type="button"
-            onClick={() => {
-              autoRowsRef.current.clear();
-              setAutoSelectedKeys([]);
-            }}
+            onClick={clearAutoSelection}
             className="rounded px-1 text-[12px] text-muted transition-colors hover:bg-surface hover:text-ink"
             title="清空已选"
           >
@@ -801,7 +841,11 @@ export function SpecTable<T extends object>({
         </div>
       ) : null}
       {autoExportAvailable ? (
-        <ExportMenu onExport={(format) => void handleAutoExport(format)} exporting={autoExporting} />
+        <ExportMenu
+          onExport={(format) => void handleAutoExport(format)}
+          exporting={autoExporting}
+          selected={exportSelected}
+        />
       ) : null}
       {importAvailable && importConfig ? (
         <ImportMenu config={importConfig} onImported={() => onReload?.()} />
